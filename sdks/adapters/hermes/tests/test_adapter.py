@@ -201,6 +201,8 @@ def _load_plugin():
 
 adapter_module, plugin = _load_plugin()
 
+from agent_workspace_runner import reading  # noqa: E402
+
 CONVERSATION = ENVELOPE["data"]["conversationId"]
 MESSAGE = ENVELOPE["data"]["messageId"]
 ASKER = ENVELOPE["actor"]["accountId"]
@@ -868,9 +870,9 @@ class PluginTest(PluginCase):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         head, *lines = self.adapter.handled[0].channel_context.split("\n")
         self.assertIn("the latest messages before this one", head)
-        self.assertEqual(len(lines), adapter_module.FIRST_CONTEXT_MESSAGES)
+        self.assertEqual(len(lines), reading.FIRST_CONTEXT_MESSAGES)
         self.assertEqual(lines[0], "[Ada (@ada)] note 5")
-        self.assertEqual(len(lines[-1]), len("[Ada (@ada)] ") + adapter_module.CONTEXT_MESSAGE_CHARS)
+        self.assertEqual(len(lines[-1]), len("[Ada (@ada)] ") + reading.CONTEXT_MESSAGE_CHARS)
         self.assertTrue(lines[-1].endswith("…"))
 
     async def test_more_said_than_a_claim_brings_says_so(self):
@@ -885,7 +887,7 @@ class PluginTest(PluginCase):
         await self.hear(reply_event("reply.requested", "r2", "e2"))
         head, *lines = self.adapter.handled[1].channel_context.split("\n")
         self.assertIn("Earlier messages are left out: conversation_get reads them.", head)
-        self.assertEqual(len(lines), adapter_module.CONTEXT_MESSAGES)
+        self.assertEqual(len(lines), reading.CONTEXT_MESSAGES)
         self.assertEqual(lines[-1], "[Bo (@bo)] note 29")
 
     async def test_a_follow_up_steered_into_a_turn_leaves_the_rest_for_the_next_turn(self):

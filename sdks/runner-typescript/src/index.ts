@@ -4,7 +4,6 @@
 // interim and final replies, and stop when a person presses Stop. No
 // dependencies; Node 22 or later.
 
-import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 
 import {
@@ -17,8 +16,11 @@ import {
   type HeaderBag,
   type WorkspaceEvent,
 } from './channel.ts'
+import { LiveAnswer, stepIdOf, type AskOptions, type StepOptions } from './live.ts'
 
 export * from './channel.ts'
+export * from './reading.ts'
+export { LiveAnswer, unsupported, type AskOption, type AskOptions, type LiveAnswerOptions, type StepOptions } from './live.ts'
 
 // ---------------------------------------------------------------------------
 // MCP over streamable HTTP
@@ -168,6 +170,8 @@ export type InboxItem = {
   replyConversationId: string
   threadId: string | null
   followsRequestId: string | null
+  /** What the sender wants of one sent while you work: `steer` takes it in now. */
+  whileWorking?: 'steer' | 'queue' | null
 }
 
 export type ContextMessage = {
@@ -181,11 +185,23 @@ export type ContextMessage = {
   at: string
   removed?: boolean
   edited?: boolean
+  /** Files that came with it: `file_get` opens one by its id. */
+  attachments?: { fileId: string; name?: string; contentType?: string; size?: number }[]
+  /** Links sent with it. */
+  links?: { url: string; title?: string | null }[]
+  /** The message it replies to. */
+  replyToMessageId?: string | null
+  /** The message it forwards, as you may see it: someone else's words. */
+  forwarded?: { author?: string | null; place?: string | null; text?: string | null; removed?: boolean } | null
+  /** A line an agent posted while it worked. */
+  interim?: boolean
 }
 
 export type Claim = {
   request: InboxItem
   recentMessages: ContextMessage[]
+  /** For a tag in a channel, what was said there just before it, oldest first. */
+  channelMessages?: ContextMessage[]
   instructions: string
   session: { externalRef: string; harness: string; url: string | null; state: string } | null
   /** The run a launch opened for this request; the reply calls move it. */
@@ -338,6 +354,16 @@ export type RequestContext = {
   /** Aborted when a person presses Stop. */
   signal: AbortSignal
   progress(status: string): Promise<void>
+  /**
+   * Shows the answer as you write it: the whole answer so far, as often as
+   * you like. `reply` with the finished text takes its place.
+   */
+  stream(text: string): void
+  /**
+   * Asks whoever asked you, on a card with buttons, and waits. Gives the
+   * picked option, or `null` for no answer (Stop, or too late): take it as no.
+   */
+  ask(title: string, options?: AskOptions): Promise<string | null>
   interim(text: string): Promise<void>
   reply(text: string): Promise<void>
   pass(reason?: string): Promise<void>
@@ -345,8 +371,11 @@ export type RequestContext = {
   bindSession(externalRef: string, options?: { url?: string; state?: 'active' | 'idle' }): Promise<void>
   /** The run a launch opened for this request, or null. */
   runId: string | null
-  /** One step of the work on the run (nothing without one). */
-  step(title: string, stepId?: string): Promise<void>
+  /**
+   * One step of the work, shown while you work and folded into the answer.
+   * Gives its id: name it again, with a state, to change that step.
+   */
+  step(title: string, stepId?: string, options?: StepOptions): Promise<string>
   /** Something the run produced, such as a pull request (nothing without a run). */
   result(kind: string, url: string, title?: string): Promise<void>
   /** Follow-ups people send in the thread while this request runs. */
@@ -381,7 +410,7 @@ export type RunnerOptions = {
   claimRetryDelays?: number[]
 }
 
-type Active = { context: RequestContext; controller: AbortController; listeners: ((followup: RequestContext) => void)[]; queued: RequestContext[] }
+type Active = { context: RequestContext; controller: AbortController; live: LiveAnswer; listeners: ((followup: RequestContext) => void)[]; queued: RequestContext[] }
 
 /** A reply request to handle: from an event, or found by `inbox_list`. */
 export type Asked = { requestId: string; cancelled?: boolean; followsRequestId?: string | null; sessionRef?: string | null }
@@ -433,6 +462,10 @@ export class Runner {
       // Not awaited: the work runs while the channel reads on.
       if (ask) void this.dispatch(ask).catch((error) => this.report(error))
     })
+    // A question was answered or withdrawn: whoever waits for one looks again.
+    this.channel.on('request.*', () => {
+      for (const { live } of this.active.values()) live.lookAgain()
+    })
   }
 
   /** Checks and handles one push. Answer the HTTP request with `status` right away. */
@@ -476,10 +509,12 @@ export class Runner {
       await this.options.onRequest(context.context)
     } catch (error) {
       if (!context.controller.signal.aborted) {
+        await context.live.end()
         await this.tools.release(claim.request.requestId, 'The runner hit an error and stopped.', claim.request.generation).catch(() => {})
         this.report(error)
       }
     } finally {
+      await context.live.end()
       this.active.delete(claim.request.requestId)
       for (const queued of context.queued) this.handedOff.delete(queued.request.requestId)
     }
@@ -532,8 +567,16 @@ export class Runner {
     const tools = this.tools
     const harness = this.options.harness
     const runId = claim.run?.runId ?? null
+    const live = new LiveAnswer({
+      tools: tools.mcp,
+      requestId: request.requestId,
+      generation: request.generation,
+      conversationId: request.replyConversationId,
+      signal: controller.signal,
+    })
     const active: Active = {
       controller,
+      live,
       listeners: [],
       queued: [],
       context: {
@@ -546,26 +589,36 @@ export class Runner {
         async progress(status) {
           await tools.progress(request.requestId, request.generation, status)
         },
+        stream(text) {
+          live.stream(text)
+        },
+        ask: (title, options) => live.ask(title, options),
         async interim(text) {
+          await live.settle()
           await tools.send(request.requestId, request.generation, text, { final: false })
         },
         async reply(text) {
+          await live.end()
           await tools.send(request.requestId, request.generation, text)
         },
         async pass(reason) {
+          await live.end()
           await tools.pass(request.requestId, request.generation, reason)
         },
         async release(reason) {
+          await live.end()
           await tools.release(request.requestId, reason, request.generation)
         },
         async bindSession(externalRef, options = {}) {
           await tools.sessionBind({ conversationId: request.replyConversationId, externalRef, harness, ...options })
         },
         runId,
-        async step(title, stepId) {
-          if (!runId) return
-          const id = stepId ?? `step:${createHash('sha256').update(title).digest('hex').slice(0, 16)}`
-          await tools.runActivity(runId, [{ id, kind: 'step_started', summary: title.slice(0, 200), payload: { title: title.slice(0, 200) } }])
+        async step(title, stepId, options) {
+          const id = stepId ?? stepIdOf(title)
+          if (runId) {
+            await tools.runActivity(runId, [{ id, kind: 'step_started', summary: title.slice(0, 200), payload: { title: title.slice(0, 200) } }])
+          }
+          return live.step(title, id, options)
         },
         async result(kind, url, title) {
           if (!runId) return

@@ -9,7 +9,7 @@ import time
 import unittest
 
 import agent_workspace_runner as aw
-from agent_workspace_runner import HttpResponse
+from agent_workspace_runner import HttpResponse, reading
 
 SECRET = "whsec_" + base64.b64encode(b"test-webhook-secret").decode()
 OTHER = "whsec_" + base64.b64encode(b"other").decode()
@@ -504,6 +504,19 @@ class LiveAnswerTests(unittest.TestCase):
         stopped, calls = self.ask("stop")
         self.assertIsNone(stopped)
         self.assertEqual(calls[-1], ("request_cancel", {"requestId": "q1"}))
+
+
+class ReadingTests(unittest.TestCase):
+    def test_every_agent_reads_the_same(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "reading", "cases.json")
+        with open(path, encoding="utf-8") as handle:
+            cases = json.load(handle)["cases"]
+        for case in cases:
+            with self.subTest(case["name"]):
+                self.assertEqual(
+                    reading.background(case["claim"], case["mark"], frozenset(case["seen"]), case["me"]), case["background"]
+                )
+                self.assertEqual(reading.said(reading.asked_message(case["claim"])), case["asked"])
 
 
 if __name__ == "__main__":
