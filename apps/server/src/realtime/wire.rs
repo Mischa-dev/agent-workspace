@@ -125,6 +125,18 @@ pub(crate) fn stream_delta(conversation: Option<Uuid>, payload: &Value) -> Strin
     .to_string()
 }
 
+/// What changed in an agent's work on a reply request: the frame
+/// `replies::live` made, with its kind.
+pub(crate) fn reply_live(payload: &Value) -> String {
+    let mut frame = json!({ "type": "ephemeral", "kind": "reply.live" });
+    if let (Some(frame), Some(payload)) = (frame.as_object_mut(), payload.as_object()) {
+        for (key, value) in payload {
+            frame.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
+    frame.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,11 +199,16 @@ mod tests {
                 )),
             ),
         ];
+        let live = reply_live(&json!({
+            "conversationId": Uuid::now_v7(), "requestId": Uuid::now_v7(),
+            "agentId": Uuid::now_v7(), "generation": 1, "text": {"at": 0, "words": "Hi"},
+        }));
         let page = DocumentRef {
             kind: super::super::documents::DocumentKind::Page,
             id: Uuid::now_v7(),
         };
         let written = written.into_iter().chain([
+            ("reply.live", parse(live)),
             (
                 "presence",
                 parse(presence(Uuid::now_v7(), Uuid::now_v7(), true)),

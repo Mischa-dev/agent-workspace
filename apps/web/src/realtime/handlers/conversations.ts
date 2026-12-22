@@ -85,10 +85,15 @@ const replyRequests: Handler = (event) => {
   if (!id) return []
   return [
     conversation(event.projectId, id),
+    // Which agent is writing where, beside its name.
+    direct,
     // Whether a casual group's round is still going.
     room(id),
     // An agent's page lists what it was asked lately.
     opAnswers('agent_settings_get'),
+    // Who is working now, and what waits for an answer, wherever that is shown.
+    opAnswers('working_list'),
+    opAnswers('request_list'),
     // An open "Why?" for a message here says what became of its request.
     {
       id: `op:reply_reason_get:${id}`,

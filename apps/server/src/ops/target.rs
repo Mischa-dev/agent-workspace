@@ -521,6 +521,8 @@ const PRIVATE_KINDS: &[&str] = &[
     "file",
     "link_attachment",
     "run",
+    // What an agent says and does while it answers in a conversation.
+    "reply_request_seen",
 ];
 
 async fn thing(
@@ -556,6 +558,25 @@ async fn thing(
             .await
             .map_err(|error| OpError::logged("locate", &error.into()))?;
         if theirs.is_none() {
+            return Err(OpError::not_found(what_of(kind)));
+        }
+    }
+    // What was asked in a conversation is as private as the conversation.
+    if kind == "request"
+        && let Some(requester) = crate::replies::asker::read_bound(&mut *connection, viewer)
+            .await
+            .map_err(|error| OpError::logged("locate", &error))?
+    {
+        let hidden = sqlx::query_scalar::<_, bool>(
+            "SELECT conversation_id IS NOT NULL AND NOT conversation_visible_to(conversation_id, $2) \
+             FROM requests WHERE id = $1",
+        )
+        .bind(id)
+        .bind(requester)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| OpError::logged("locate", &error.into()))?;
+        if hidden {
             return Err(OpError::not_found(what_of(kind)));
         }
     }
@@ -605,6 +626,18 @@ async fn thing(
         .fetch_optional(&mut *connection)
         .await
         .map_err(|error| OpError::logged("locate", &error.into()))?,
+        // What was asked in a DM or group; any other request with no space
+        // is the workspace's.
+        ("request", None) => sqlx::query_scalar::<_, Option<Uuid>>(
+            "-- visibility: the request was just found through request_visible_to\n\
+                 SELECT conversation_id FROM requests \
+                 WHERE id = $1 AND workspace_id = direct_scope_id()",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|error| OpError::logged("locate", &error.into()))?
+        .flatten(),
         // A registry thing with no space: a DM's or group's conversation,
         // message or file is located at it.
         ("thing", None) => sqlx::query_scalar::<_, Option<Uuid>>(

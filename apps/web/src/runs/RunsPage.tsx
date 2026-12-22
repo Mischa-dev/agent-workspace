@@ -139,7 +139,7 @@ export function RunsPage({ project }: { project?: Project } = {}) {
   // Where a new run starts: the chosen project, or the first one you're in.
   const launchProject = projectId ?? choices[0]?.id
 
-  useShellPage({ home: !project, mainClassName: 'aw-main--page', project })
+  useShellPage({ mainClassName: 'aw-main--page', project })
 
   const update = (key: string, value: string | null) => {
     const next = new URLSearchParams(params)

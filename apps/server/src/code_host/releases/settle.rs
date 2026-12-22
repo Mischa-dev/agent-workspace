@@ -278,7 +278,7 @@ pub async fn settle_due(pool: &PgPool, job_id: Uuid) -> Result<usize, AppError> 
         )
         .await;
         if let Err(error) = settled {
-            crate::jobs::row_failed(SETTLE_KIND, *task_id, error)?;
+            crate::jobs::row_failed(pool, SETTLE_KIND, *task_id, error).await?;
             // It goes to the back of the line rather than holding it up.
             sqlx::query(
                 "UPDATE code_release_tasks SET look_again_at = now() + interval '10 minutes' \

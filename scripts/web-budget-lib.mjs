@@ -20,9 +20,9 @@ import { join, relative } from 'node:path'
 // the first-paint scripts on 2026-12-22, when the modules added since had used
 // up the 10% (71 bytes were left before Standing jobs added its row).
 export const WEB_ASSET_LIMITS = Object.freeze({
-  // index.html's scripts and module preloads: 589,060 raw / 186,994 gzip.
-  initialJavascriptRawBytes: 647_966,
-  initialJavascriptGzipBytes: 205_693,
+  // index.html's scripts and module preloads: 594,176 raw / 188,728 gzip.
+  initialJavascriptRawBytes: 653_594,
+  initialJavascriptGzipBytes: 207_601,
   // index.html's stylesheets (tokens, base, components, shell, kit): 66,701.
   initialCssRawBytes: 73_371,
   // Any other script (each lazy route or shared lazy chunk, sw.js). The

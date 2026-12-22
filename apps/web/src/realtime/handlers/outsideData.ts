@@ -9,7 +9,7 @@ const queryChanged: Handler = () => [opAnswers('data_query_list'), opAnswers('da
 const connectionChanged: Handler = () => [opAnswers('data_connection_list'), opAnswers('data_query_list'), opAnswers('data_query_get')]
 
 /** The Docs tree changed: a folder, where something sits, or who can see it. */
-const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_access_get'), opAnswers('doc_upkeep_get')]
+const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_recent_list'), opAnswers('doc_access_get'), opAnswers('doc_upkeep_get')]
 
 /** Something went live, or when a finished task closes changed: the releases, and what tasks wait on. */
 const releasesChanged: Handler = () => [opAnswers('release_list'), waitingTasks]

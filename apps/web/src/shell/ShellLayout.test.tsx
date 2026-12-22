@@ -20,24 +20,18 @@ const user: SessionUser = {
 
 vi.mock('../auth/session', () => ({ useAuthenticatedSession: () => ({ user }) }))
 
-vi.mock('./ProjectRail', () => ({
-  ProjectRail: ({ homeActive, mobileOpen, onSpaceSelected }: { homeActive: boolean; mobileOpen: boolean; onSpaceSelected: () => void }) => (
-    <nav data-home-active={homeActive} data-mobile-open={mobileOpen} id="project-rail">
-      <button onClick={onSpaceSelected} type="button">
-        Pick a space
+vi.mock('./Sidebar', () => ({
+  Sidebar: ({ mobileOpen, onKeepOpen, project, thread }: { mobileOpen: boolean; onKeepOpen: () => void; project: Project | null; thread?: { name: string } | null }) => (
+    <nav data-mobile-open={mobileOpen} id="project-sidebar" style={{ overflow: 'auto' }}>
+      {project?.name}
+      {thread ? ` / ${thread.name}` : ''}
+      <button onClick={onKeepOpen} type="button">
+        Unfold a project
       </button>
     </nav>
   ),
 }))
-
-vi.mock('./ProjectSidebar', () => ({
-  ProjectSidebar: ({ project, thread }: { project: Project; thread?: { name: string } | null }) => (
-    <aside id="project-sidebar" style={{ overflow: 'auto' }}>
-      {project.name}
-      {thread ? ` / ${thread.name}` : ''}
-    </aside>
-  ),
-}))
+vi.mock('./PlaceTabs', () => ({ PlaceTabs: () => null }))
 
 const project = {
   id: 'project-a',
@@ -114,10 +108,10 @@ afterEach(() => {
 })
 
 describe('the persistent shell', () => {
-  it('keeps the same sidebar, and its scroll, from channel to thread to page', () => {
+  it('keeps the same sidebar, and its scroll, from channel to thread to page', async () => {
     renderShell('/projects/project-a/channels/c1')
+    await screen.findByRole('button', { name: 'Unfold a project' })
     const sidebar = document.getElementById('project-sidebar')
-    const rail = document.getElementById('project-rail')
     expect(sidebar).toHaveTextContent('Agent Workspace')
     if (!sidebar) throw new Error('no sidebar')
     sidebar.scrollTop = 40
@@ -128,7 +122,6 @@ describe('the persistent shell', () => {
 
     fireEvent.click(screen.getByRole('link', { name: 'Pages' }))
     expect(document.getElementById('project-sidebar')).toBe(sidebar)
-    expect(document.getElementById('project-rail')).toBe(rail)
     expect(sidebar.scrollTop).toBe(40)
     expect(sidebar).not.toHaveTextContent('Walking skeleton')
   })
@@ -148,24 +141,21 @@ describe('the persistent shell', () => {
       removeEventListener: vi.fn(),
     }))
     renderShell('/projects/project-a/pages')
-    const rail = document.getElementById('project-rail')
+    const sidebar = document.getElementById('project-sidebar')
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Agent Workspace: open navigation' })))
-    expect(rail).toHaveAttribute('data-mobile-open', 'true')
+    expect(sidebar).toHaveAttribute('data-mobile-open', 'true')
 
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Pick a space' })))
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Unfold a project' })))
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Go to search' })))
-    expect(document.getElementById('project-rail')).toBe(rail)
-    expect(rail).toHaveAttribute('data-mobile-open', 'true')
+    expect(document.getElementById('project-sidebar')).toBe(sidebar)
+    expect(sidebar).toHaveAttribute('data-mobile-open', 'true')
   })
 
   it('shows the space the route names until the page names its own', () => {
     renderShell('/projects/project-a/pages')
     expect(document.getElementById('project-sidebar')).toHaveTextContent('Agent Workspace')
-    expect(document.getElementById('project-rail')).toHaveAttribute('data-home-active', 'false')
 
     fireEvent.click(screen.getByRole('link', { name: 'Inbox' }))
     expect(document.getElementById('project-sidebar')?.textContent ?? '').not.toContain('Agent Workspace')
-    expect(document.querySelector('.aw-shell')).toHaveAttribute('data-has-sidebar', 'true')
-    expect(document.getElementById('project-rail')).toHaveAttribute('data-home-active', 'true')
   })
 })

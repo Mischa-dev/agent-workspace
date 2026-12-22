@@ -267,6 +267,90 @@ pub async fn entries(
     Ok(entries)
 }
 
+/// A document as a list across spaces names it: where it is, when it last
+/// changed and who changed it.
+#[derive(Clone, Debug, Serialize, JsonSchema, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentDoc {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    #[sqlx(try_from = "String")]
+    pub kind: DocKind,
+    pub title: String,
+    /// The space it is in.
+    #[schemars(with = "String")]
+    pub space_id: Uuid,
+    pub space_name: String,
+    /// Only the people named on it, or on what it is inside, can see it.
+    pub restricted: bool,
+    #[schemars(with = "String")]
+    pub updated_at: DateTime<Utc>,
+    /// Who changed it last, when that is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub updated_by_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_by_name: Option<String>,
+    /// How a page starts, as Markdown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
+}
+
+impl TryFrom<String> for DocKind {
+    type Error = String;
+
+    fn try_from(key: String) -> Result<Self, String> {
+        Self::from_key(&key).ok_or(key)
+    }
+}
+
+/// How much of a page's text comes with it: enough for a small picture of it.
+const EXCERPT: i32 = 400;
+
+/// The documents `viewer` sees across spaces, newest change first. `places`
+/// says, kind by kind, which spaces the viewer sees that kind in.
+pub async fn recent(
+    connection: &mut PgConnection,
+    viewer: Uuid,
+    places: &[(DocKind, Vec<Uuid>)],
+    words: Option<&str>,
+    limit: i64,
+) -> Result<Vec<RecentDoc>, AppError> {
+    let (kinds, spaces): (Vec<&str>, Vec<Uuid>) = places
+        .iter()
+        .flat_map(|(kind, spaces)| spaces.iter().map(|space| (kind.key(), *space)))
+        .unzip();
+    if kinds.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_, RecentDoc>(&format!(
+        "SELECT doc.id, doc.kind, doc.title, doc.space_id, space.name AS space_name, \
+                NOT doc_open_to(doc.id, NULL) AS restricted, doc.updated_at, \
+                thing.updated_by_account_id AS updated_by_id, \
+                profile.display_name AS updated_by_name, \
+                left(page.body, {EXCERPT}) AS excerpt \
+         FROM ({SOURCES}) doc \
+         JOIN unnest($1::text[], $3::uuid[]) AS place(kind, space_id) \
+           ON place.kind = doc.kind AND place.space_id = doc.space_id \
+         JOIN projects space ON space.id = doc.space_id \
+         LEFT JOIN things thing ON thing.id = doc.id AND thing.kind = doc.kind \
+         LEFT JOIN project_pages page ON page.id = doc.id AND doc.kind = 'page' \
+         LEFT JOIN LATERAL account_profile(thing.updated_by_account_id, doc.workspace_id) profile \
+           ON thing.updated_by_account_id IS NOT NULL \
+         WHERE doc.space_id = ANY($3) AND doc_open_to(doc.id, $2) \
+           AND ($4::text IS NULL OR strpos(lower(doc.title), lower($4)) > 0) \
+         ORDER BY doc.updated_at DESC, doc.id \
+         LIMIT $5"
+    ))
+    .bind(&kinds)
+    .bind(viewer)
+    .bind(&spaces)
+    .bind(words)
+    .bind(limit)
+    .fetch_all(&mut *connection)
+    .await?)
+}
+
 /// A folder or document found by id.
 #[derive(Clone, Debug)]
 pub struct Found {

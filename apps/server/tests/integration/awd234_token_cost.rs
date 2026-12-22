@@ -581,7 +581,8 @@ async fn what_an_agent_pays_for_its_everyday_work() {
     for (journey, calls, bytes) in [
         ("connect", 2, 170_000),
         ("orient", 2, 4_000),
-        ("answer a request", 2, 3_500),
+        // The claim brings what was said in the channel before the tag.
+        ("answer a request", 2, 10_000),
         ("take a task", 5, 12_500),
         ("catch up", 3, 15_500),
         ("pages", 3, 12_500),

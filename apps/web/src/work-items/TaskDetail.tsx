@@ -64,6 +64,7 @@ const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ def
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
 const TaskWaitingLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskWaitingLine })))
+const TaskWork = lazy(() => import('./TaskWork').then((module) => ({ default: module.TaskWork })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
 // What to do about a save that stopped loads only when one does.
@@ -271,6 +272,7 @@ function TaskDetailBody({
     runs: experience.shows('task.runs'),
     wakes: experience.shows('task.wakes'),
     waiting: experience.shows('task.waiting') && (isWaitingCategory(item.status.semanticCategory) || item.status.semanticCategory === 'completed'),
+    liveWork: experience.shows('task.live_work'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
@@ -429,6 +431,11 @@ function TaskDetailBody({
         <BlockerPriorityNotice item={item} onDone={() => setRaised(null)} priority={raisedTo} />
       ) : null}
       <ClaimNotice item={item} projectArchived={projectArchived} />
+      {shown.liveWork ? (
+        <Suspense fallback={null}>
+          <TaskWork taskId={item.id} title={item.title} />
+        </Suspense>
+      ) : null}
       {item.blocked ? (
         <BlockedNotice blocked={item.blocked} onUnblock={disabled ? undefined : () => save.save('blocked', { blockedReason: null })} />
       ) : null}

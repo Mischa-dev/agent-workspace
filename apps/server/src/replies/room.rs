@@ -464,6 +464,7 @@ async fn may_tell(
         note: false,
         reply_to_message_id: None,
         asker: Some(asker),
+        while_working: None,
         by_hand: false,
     };
     let shape = wakes::Message {
@@ -722,7 +723,7 @@ pub(super) async fn sweep_here(pool: &PgPool) -> Result<(), AppError> {
     .await?;
     for conversation_id in due {
         if let Err(error) = sweep_one(pool, conversation_id).await {
-            crate::jobs::row_failed(super::SWEEP, conversation_id, error)?;
+            crate::jobs::row_failed(pool, super::SWEEP, conversation_id, error).await?;
         }
     }
     Ok(())

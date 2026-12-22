@@ -106,6 +106,8 @@ export type ArtifactTemplateUse = { inputs: unknown; key: string; version: numbe
 
 export type ArtifactView = { archivedAt?: string | null; archivedReason?: string | null; byteSize: number; createdAt: string; createdBy: string; createdByName: string; expiresAt?: string | null; fileCount: number; id: string; isTemplate?: boolean; manifest: ArtifactManifest; owner: string; ownerName: string; restorableUntil?: string | null; retention: ArtifactRetention; revision: number; revisionCount: number; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateUse | null; title: string; updatedAt: string; url: string; version: number }
 
+export type Asked = { by: string; text: string }
+
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
 
 export type AssistantAccount = { accountId: string; handle: string; name: string; spaces: AssistantSpace[] }
@@ -218,7 +220,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
+export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -342,6 +344,8 @@ export type FilterWrite = { field: string; op: FieldOp; values?: string[] }
 
 export type FinishOn = "live" | "merge" | "off"
 
+export type FirstLookView = { accountId: string; name: string }
+
 export type FollowKind = "space" | "task" | "page" | "sheet" | "record" | "whiteboard" | "conversation"
 
 export type FollowLevel = "changes" | "everything"
@@ -406,7 +410,7 @@ export type HostView = { actions: unknown[]; agents: HostAgentView[]; builtin: b
 
 export type InboxFilter = { category?: Category; spaces?: string[]; view?: View }
 
-export type InboxItem = { conversationId: string; conversationKind: string; conversationName: string; createdAt: string; followsRequestId?: string | null; generation: number; leaseExpiresAt?: string | null; mentioned: boolean; messageAuthor: string; messageExcerpt: string; messageId: string; otherMembers: string; projectId: string; replyConversationId: string; requestId: string; required: boolean; status: string; threadId?: string | null }
+export type InboxItem = { conversationId: string; conversationKind: string; conversationName: string; createdAt: string; followsRequestId?: string | null; generation: number; leaseExpiresAt?: string | null; mentioned: boolean; messageAuthor: string; messageExcerpt: string; messageId: string; otherMembers: string; projectId: string; replyConversationId: string; requestId: string; required: boolean; status: string; threadId?: string | null; whileWorking?: string | null }
 
 export type InboxViewItem = { density: Density; filter: InboxFilter; id: string; name: string; position: number }
 
@@ -708,6 +712,8 @@ export type ReasonDelivery = { attempts?: number | null; connectionName: string;
 
 export type RecentAsk = { askedBecause?: string | null; conversationId: string; conversationKind: string; conversationName?: string | null; createdAt: string; messageId: string; reason?: string | null; requestId: string; required: boolean; spaceId?: string | null; status: string; threadId?: string | null; updatedAt: string }
 
+export type RecentDoc = { excerpt?: string | null; id: string; kind: DocKind; restricted: boolean; spaceId: string; spaceName: string; title: string; updatedAt: string; updatedById?: string | null; updatedByName?: string | null }
+
 export type RecipeView = { id: string; title: string }
 
 export type Recipients = "owner" | "assignee" | "project_admins"
@@ -744,6 +750,8 @@ export type ReplyQuote = { author?: string | null; messageId: string; removed?: 
 
 export type ReplyRequestLine = { at: string; from: string; in: string; requestId: string; required?: boolean; status: string; text: string; until?: string | null }
 
+export type ReplyStep = { at: string; detail?: string | null; endedAt?: string | null; id: string; kind?: string | null; state: StepState; title: string }
+
 export type RepositoryItem = { activeRuns: number; archived?: boolean; cloneUrl: string; defaultBranch: string; enabled: boolean; github: string; id: string; name: string; notReadyBecause?: string | null; openPullRequests: number; preparationFailure?: string | null; preparationState: string; preparedAt?: string | null; project: string; projectId: string; projectKey: string; readyForRuns: boolean; settingsUrl: string; trusted: boolean; version: number }
 
 export type RepositoryLine = { defaultBranch: string; id: string; name: string }
@@ -758,7 +766,7 @@ export type RequestOption = { id: string; label: string; style?: string | null }
 
 export type RequestOptionInput = { id: string; label: string; style?: string | null }
 
-export type RequestView = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
+export type RequestView = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; changes?: string[]; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; messageId?: string | null; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
 export type Requires = { contract?: string | null; modules?: string[] }
 
@@ -769,6 +777,8 @@ export type ResolutionAction = "leave" | "set"
 export type Resolved = { default: unknown; fallbackValue?: unknown; key: string; layers: Layer[]; overrides?: Source | null; source: Source; value: unknown }
 
 export type ResultType = "number" | "text" | "boolean" | "date" | "list"
+
+export type ReviewArguments = { changes?: string[]; title?: string | null }
 
 export type ReviewState = "draft" | "reviewed"
 
@@ -853,6 +863,8 @@ export type SectionShow = "all" | "unread"
 export type SectionSort = "manual" | "alpha" | "recent"
 
 export type SentMessage = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
+
+export type ServerProblemView = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
 
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
@@ -948,6 +960,10 @@ export type StatusView = { accountId: string; awayUntil?: string | null; clearAt
 
 export type Step = { arguments: Record<string, unknown>; tool: string; why: string }
 
+export type StepInput = { detail?: string | null; id: string; kind?: string | null; state?: StepState | null; title?: string | null }
+
+export type StepState = "running" | "done" | "failed"
+
 export type StoredKind = SpaceKind
 
 export type SubjectKind = "page" | "sheet" | "whiteboard" | "record" | "task"
@@ -998,7 +1014,7 @@ export type TemplateSubtask = { description?: string | null; title: string }
 
 export type TemplateView = { archived?: boolean; collectionId: string; fields: Record<string, unknown>; id: string; name: string; title: string; version: number }
 
-export type ThemeDocument = { css?: string; dark: ThemeMode; format: number; light: ThemeMode }
+export type ThemeDocument = { choices?: Record<string, string>; css?: string; dark: ThemeMode; format: number; light: ThemeMode }
 
 export type ThemeMode = { base: string; tokens?: Record<string, string> }
 
@@ -1088,6 +1104,8 @@ export type WatchView = { createdAt: string; event: string; id: string; kind: Wa
 
 export type WatcherRef = { handle: string; kind: string; name: string }
 
+export type WhileWorking = "steer" | "queue"
+
 export type WhiteboardCardOf = { id: string; kind: string }
 
 export type WhiteboardLine = { createdAt: string; createdBy?: string | null; deleted: boolean; elementCount: number; id: string; isTemplate: boolean; linkCount: number; organizationId: string; organizationName: string; projectId?: string | null; projectName?: string | null; sceneSeq: number; sceneUpdatedAt: string; title: string; updatedAt: string; updatedBy?: string | null; updatedByKind?: string | null; url: string; version: number }
@@ -1106,6 +1124,12 @@ export type WordLine = { many: string; noun: string; one: string }
 
 export type WorkItemProjection = { acceptanceCriteria: AcceptanceCriterionProjection[]; archived: boolean; assignee?: AssigneeProjection | null; blocked?: BlockedProjection | null; canonicalUrl: string; delegate?: AssigneeProjection | null; description: string; descriptionTruncated: boolean; id: string; itemType: NamedProjection; key: string; labels: string[]; linkedPullRequests: PullRequestProjection[]; linkedRepositories: LinkedRepositoryProjection[]; parentWorkItemId?: string | null; priority: string; projectId: string; status: StatusProjection; title: string; version: number }
 
+export type WorkToCheck = { files: FileSummary[]; links: LinkAttachment[]; text: string }
+
+export type WorkedTask = { id: string; key: string; spaceId: string; title: string }
+
+export type Worker = { handle: string; id: string; kind: string; name: string }
+
 export type WorkflowStatus = { category: string; id: string; isDefault: boolean; name: string }
 
 export type WorkflowStatusDraft = { category: string; id?: string | null; isDefault?: boolean | null; key?: string | null; name: string }
@@ -1119,6 +1143,10 @@ export type WorkflowType = { id: string; isDefault: boolean; name: string }
 export type WorkflowTypeDraft = { id?: string | null; isDefault?: boolean | null; key?: string | null; name: string }
 
 export type WorkflowValue = { estimateUnit?: string; statuses: WorkflowStatus[]; transitions: WorkflowTransition[]; types: WorkflowType[]; version?: number }
+
+export type WorkingAnswer = { agent: Worker; asked: Asked; conversationId: string; conversationKind: string; conversationName?: string | null; generation: number; href: string; mayPost: boolean; progress?: string | null; requestId: string; startedAt: string; stepCount: number; task?: WorkedTask | null; waiting: boolean }
+
+export type WorkingClaim = { href: string; note?: string | null; startedAt: string; task: WorkedTask; worker: Worker }
 
 export type WorkspaceStoreView = { bucket: string; endpoint: string; pathStyle: boolean; prefix: string; region: string; storeId: string; verifiedAt: string }
 
@@ -1786,6 +1814,10 @@ export type DocMoveInput = { folderId?: string | null; id: string; toSpaceId?: s
 
 export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; linksEnded: number; parentId?: string | null; restricted: boolean; sharesEnded: number; spaceId: string; title: string; wasRestricted: boolean }
 
+export type DocRecentListInput = { kinds?: DocKind[] | null; limit?: number | null; query?: string | null; spaceId?: string | null }
+
+export type DocRecentListOutput = { docs: RecentDoc[] }
+
 export type DocSettingsSetInput = { reportsKeptDays?: number | null; spaceId: string }
 
 export type DocSettingsSetOutput = { reportsKeptDays?: number | null }
@@ -2158,7 +2190,7 @@ export type MessageScheduleInput = { content?: MessageContent | null; conversati
 
 export type MessageScheduleOutput = { idempotentReplay?: boolean; scheduled: ScheduledLine }
 
-export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToMessageId?: string | null; text?: string | null }
+export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToMessageId?: string | null; text?: string | null; whileWorking?: WhileWorking | null }
 
 export type MessageSendOutput = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
 
@@ -2484,13 +2516,13 @@ export type ReleaseSettingsSetOutput = { finishOn: FinishOn }
 
 export type ReplyClaimInput = { requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; instructions: string; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
+export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
 
-export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
+export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
 
-export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status: string }
+export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status?: string | null; steps?: StepInput[] | null }
 
 export type ReplyProgressReportOutput = { leaseExpiresAt: string; requestId: string; status: string }
 
@@ -2500,15 +2532,15 @@ export type ReplyReasonGetOutput = { agent: string; asked: boolean; because?: st
 
 export type ReplyReleaseInput = { generation?: number | null; reason: string; requestId: string }
 
-export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
+export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
 
 export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; review?: ReviewArguments | null; text: string }
 
-export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
+export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
 
 export type ReplyStopInput = { requestId: string }
 
@@ -2517,6 +2549,14 @@ export type ReplyStopOutput = { requestId: string; status: string; stoppedReques
 export type ReplyStopAllInput = { conversationId: string }
 
 export type ReplyStopAllOutput = { stoppedRequestIds: string[] }
+
+export type ReplyStreamInput = { generation?: number | null; requestId: string; text: string }
+
+export type ReplyStreamOutput = { leaseExpiresAt: string; requestId: string; status: string }
+
+export type ReplyWorkGetInput = { requestId: string }
+
+export type ReplyWorkGetOutput = { agentId: string; conversationId: string; draft?: string | null; endedAt?: string | null; generation: number; progress?: string | null; replyMessageId?: string | null; requestId: string; startedAt?: string | null; status: string; stepCount: number; steps: ReplyStep[] }
 
 export type RepositoryArchiveInput = { expectedVersion?: number | null; projectId: string; repository: string }
 
@@ -2540,23 +2580,23 @@ export type RepositoryPrepareOutput = { done: string; repository: Record<string,
 
 export type RequestCancelInput = { requestId: string }
 
-export type RequestCancelOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
+export type RequestCancelOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; changes?: string[]; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; messageId?: string | null; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
-export type RequestCreateInput = { allowText?: boolean | null; audience: AudienceInput; conversationId?: string | null; detail?: string | null; expiresInSeconds?: number | null; kind?: string | null; onExpiry?: string | null; options?: RequestOptionInput[]; sensitive?: boolean | null; spaceId?: string | null; taskId?: string | null; title: string }
+export type RequestCreateInput = { allowText?: boolean | null; audience?: AudienceInput; changes?: string[]; conversationId?: string | null; detail?: string | null; expiresInSeconds?: number | null; kind?: string | null; messageId?: string | null; onExpiry?: string | null; options?: RequestOptionInput[]; sensitive?: boolean | null; spaceId?: string | null; taskId?: string | null; title: string }
 
-export type RequestCreateOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
+export type RequestCreateOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; changes?: string[]; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; messageId?: string | null; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
 export type RequestGetInput = { requestId: string }
 
-export type RequestGetOutput = { mayAnswer: boolean; request: RequestView }
+export type RequestGetOutput = { mayAnswer: boolean; raiser?: Worker | null; request: RequestView; work?: WorkToCheck | null }
 
-export type RequestListInput = { cursor?: string | null; limit?: number | null; role?: string | null; spaceId?: string | null; status?: string | null }
+export type RequestListInput = { cursor?: string | null; limit?: number | null; role?: string | null; spaceId?: string | null; status?: string | null; taskId?: string | null }
 
 export type RequestListOutput = { nextCursor?: string | null; requests: RequestView[] }
 
 export type RequestRespondInput = { optionId?: string | null; requestId: string; text?: string | null }
 
-export type RequestRespondOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
+export type RequestRespondOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; changes?: string[]; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; messageId?: string | null; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
 export type RoleAssignInput = { account: string; applyToProjects?: boolean; expectedVersion?: number | null; role: string }
 
@@ -2697,6 +2737,18 @@ export type ScheduledMessageUpdateOutput = { canceled: boolean; scheduled?: Sche
 export type SearchAnswerInput = { projectId?: string | null; question: string }
 
 export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; sources: SearchResult[] }
+
+export type ServerFirstLookSetInput = { account?: string | null }
+
+export type ServerFirstLookSetOutput = { firstLook?: FirstLookView | null }
+
+export type ServerProblemHideInput = { hidden?: boolean; problemId: string }
+
+export type ServerProblemHideOutput = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
+
+export type ServerProblemListInput = Record<string, never>
+
+export type ServerProblemListOutput = { cleared: ServerProblemView[]; firstLook?: FirstLookView | null; firstLookMinutes: number; open: ServerProblemView[] }
 
 export type SessionBindInput = { conversationId: string; externalRef: string; harness?: string | null; state?: string | null; url?: string | null }
 
@@ -2942,9 +2994,9 @@ export type TaskDraftInput = { spaceId: string; words: string }
 
 export type TaskDraftOutput = { draft?: TaskDraftView | null }
 
-export type TaskFinishInput = { outcome?: string | null; result: string; taskId: string }
+export type TaskFinishInput = { attachmentIds?: string[]; changes?: string[]; links?: LinkAttachmentInput[]; outcome?: string | null; result: string; taskId: string }
 
-export type TaskFinishOutput = { outcome: string; released: boolean; resultCommentId: string; taskId: string; url?: string | null; version: number }
+export type TaskFinishOutput = { outcome: string; released: boolean; resultCommentId: string; reviewRequestId?: string | null; taskId: string; url?: string | null; version: number }
 
 export type TaskFromTemplateInput = { assignee?: string | null; clientRequestId?: string | null; dueDate?: string | null; milestone?: string | null; projectId: string; startDate?: string | null; template: string; title?: string | null }
 
@@ -3238,6 +3290,10 @@ export type WorkflowUpdateInput = { allTransitions?: boolean | null; estimateUni
 
 export type WorkflowUpdateOutput = { statusesAdded: number; statusesRetired: number; tasksMoved: number; typesAdded: number; typesRetired: number; workflow: WorkflowValue }
 
+export type WorkingListInput = { spaceId?: string | null; taskId?: string | null }
+
+export type WorkingListOutput = { answers: WorkingAnswer[]; tasks: WorkingClaim[] }
+
 export type WorkspaceDeleteInput = { confirm: string }
 
 export type WorkspaceDeleteOutput = { deleteAfter?: string | null; lifecycle: Lifecycle; ownedAccounts: number }
@@ -3464,6 +3520,7 @@ export type Operations = {
   doc_folder_update: { input: DocFolderUpdateInput; output: DocFolderUpdateOutput }
   doc_list: { input: DocListInput; output: DocListOutput }
   doc_move: { input: DocMoveInput; output: DocMoveOutput }
+  doc_recent_list: { input: DocRecentListInput; output: DocRecentListOutput }
   doc_settings_set: { input: DocSettingsSetInput; output: DocSettingsSetOutput }
   doc_upkeep_get: { input: DocUpkeepGetInput; output: DocUpkeepGetOutput }
   doc_upkeep_set: { input: DocUpkeepSetInput; output: DocUpkeepSetOutput }
@@ -3647,6 +3704,8 @@ export type Operations = {
   reply_send: { input: ReplySendInput; output: ReplySendOutput }
   reply_stop: { input: ReplyStopInput; output: ReplyStopOutput }
   reply_stop_all: { input: ReplyStopAllInput; output: ReplyStopAllOutput }
+  reply_stream: { input: ReplyStreamInput; output: ReplyStreamOutput }
+  reply_work_get: { input: ReplyWorkGetInput; output: ReplyWorkGetOutput }
   repository_archive: { input: RepositoryArchiveInput; output: RepositoryArchiveOutput }
   repository_create: { input: RepositoryCreateInput; output: RepositoryCreateOutput }
   repository_get: { input: RepositoryGetInput; output: RepositoryGetOutput }
@@ -3692,6 +3751,9 @@ export type Operations = {
   schedule_update: { input: ScheduleUpdateInput; output: ScheduleUpdateOutput }
   scheduled_message_update: { input: ScheduledMessageUpdateInput; output: ScheduledMessageUpdateOutput }
   search_answer: { input: SearchAnswerInput; output: SearchAnswerOutput }
+  server_first_look_set: { input: ServerFirstLookSetInput; output: ServerFirstLookSetOutput }
+  server_problem_hide: { input: ServerProblemHideInput; output: ServerProblemHideOutput }
+  server_problem_list: { input: ServerProblemListInput; output: ServerProblemListOutput }
   session_bind: { input: SessionBindInput; output: SessionBindOutput }
   setting_list: { input: SettingListInput; output: SettingListOutput }
   setting_update: { input: SettingUpdateInput; output: SettingUpdateOutput }
@@ -3827,6 +3889,7 @@ export type Operations = {
   whiteboard_voting_stop: { input: WhiteboardVotingStopInput; output: WhiteboardVotingStopOutput }
   workflow_get: { input: WorkflowGetInput; output: WorkflowGetOutput }
   workflow_update: { input: WorkflowUpdateInput; output: WorkflowUpdateOutput }
+  working_list: { input: WorkingListInput; output: WorkingListOutput }
   workspace_delete: { input: WorkspaceDeleteInput; output: WorkspaceDeleteOutput }
   workspace_delete_cancel: { input: WorkspaceDeleteCancelInput; output: WorkspaceDeleteCancelOutput }
   workspace_export_start: { input: WorkspaceExportStartInput; output: WorkspaceExportStartOutput }

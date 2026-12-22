@@ -47,7 +47,7 @@ test('an open DM keeps its way out and says things once', async ({ page, context
 
   await page.goto(at(`/messages/${conversationId}`))
   const header = page.locator('.aw-convhead')
-  const back = page.getByRole('link', { name: 'Back to messages' })
+  const back = page.getByRole('link', { name: 'Back to chats' })
   await expect(page.getByText('Line 40 of a long synthetic conversation')).toBeVisible()
   // One DM opened from the list: a back arrow, and no tab bar under the composer.
   await expect(back).toBeVisible()

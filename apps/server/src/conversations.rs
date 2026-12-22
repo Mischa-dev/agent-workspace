@@ -430,6 +430,10 @@ pub struct MessageView {
     /// folded with the rest of its work, under the answer it led to.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub interim: bool,
+    /// The work behind it, when it answers a reply request the agent showed
+    /// its steps for (AWD-350): "Worked 2m, 6 steps".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<replies::live::AnswerWork>,
 }
 
 /// The viewer's own saved-for-later mark on a message.
@@ -1560,6 +1564,8 @@ pub(crate) struct AppendExtras {
     /// External links sent with it (AWD-339), checked by
     /// `link_attachments::clean_all`. A message with links may have no text.
     pub(crate) links: Vec<crate::link_attachments::CleanLink>,
+    /// What it is for where an agent is at work already (AWD-350).
+    pub(crate) while_working: Option<replies::WhileWorking>,
 }
 
 /// `append_message_command` with files the sender uploaded to this
@@ -1642,6 +1648,13 @@ pub(crate) async fn append_message_command_with(
             "request": request_hash.as_bytes(),
             "links": &extras.links,
         }))?
+    };
+    let request_hash = match extras.while_working {
+        Some(while_working) => RequestHash::for_value(&serde_json::json!({
+            "request": request_hash.as_bytes(),
+            "whileWorking": while_working,
+        }))?,
+        None => request_hash,
     };
     let scope = idempotency::resource_bound_scope("conversation", conversation_id, "message_send")?;
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
@@ -1995,6 +2008,7 @@ pub(crate) async fn append_message_command_with(
         made_into: Vec::new(),
         note,
         interim: reply.as_ref().is_some_and(|reply| !reply.final_reply),
+        work: None,
     };
     let body = MessageAppendResponse {
         conversation_id: conversation.id,
@@ -2009,6 +2023,20 @@ pub(crate) async fn append_message_command_with(
             system: None,
         },
     };
+    // Any post answers what its author was asked here, except a working
+    // note and an interim message on a claim (more is coming). Before the
+    // claim ends: that is when what was sent to be answered next has its
+    // turn, and this message is no answer to it.
+    let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
+    if !note && !interim {
+        replies::close_answered(
+            &mut transaction,
+            actor.actor_id,
+            conversation.id,
+            message_id,
+        )
+        .await?;
+    }
     if let Some(reply) = &reply {
         if reply.final_reply {
             replies::complete_with_reply(
@@ -2030,18 +2058,6 @@ pub(crate) async fn append_message_command_with(
             )
             .await?;
         }
-    }
-    // Any post answers what its author was asked here, except a working
-    // note and an interim message on a claim (more is coming).
-    let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
-    if !note && !interim {
-        replies::close_answered(
-            &mut transaction,
-            actor.actor_id,
-            conversation.id,
-            message_id,
-        )
-        .await?;
     }
     enqueue_external_message_events(
         &mut transaction,
@@ -2071,6 +2087,7 @@ pub(crate) async fn append_message_command_with(
                 && actor.via_grant_id.is_none()
                 && actor.run_id.is_none(),
             asker: None,
+            while_working: extras.while_working,
         },
     ))
     .await?;
@@ -2739,6 +2756,7 @@ async fn conversation_timeline(
     crate::later::attach_saved(&state.pool, &mut entries, principal.actor_id).await?;
     system_entries::attach_made_into(&state.pool, conversation.id, &mut entries, sees_tasks)
         .await?;
+    replies::live::attach_answer_work(&state.pool, &mut entries).await?;
     let read_state = fetch_read_state(&state, conversation.id, principal.actor_id).await?;
     let mut linked_work_items: Vec<ConversationWorkItemReferenceView> =
         if conversation.kind == "thread" {
@@ -4191,6 +4209,7 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
                 made_into: Vec::new(),
                 note: row.note.unwrap_or(false),
                 interim: row.interim.unwrap_or(false),
+                work: None,
             })
         }
         None => None,
@@ -4265,8 +4284,19 @@ async fn fetch_run_projection(
     ),
     AppError,
 > {
+    let requests = {
+        let caller = crate::access::Caller::person(
+            principal.actor_id,
+            parse_actor_kind(&principal.actor_kind)?,
+        );
+        let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+        let requests =
+            crate::requests::in_conversation(&mut transaction, conversation.id, &caller).await?;
+        transaction.commit().await?;
+        requests
+    };
     if conversation.kind != "thread" {
-        return Ok((None, None, Vec::new()));
+        return Ok((None, None, requests));
     }
     let active_run = sqlx::query_as::<_, RunRow>(&crate::runs::sql::thread_card(true))
         .bind(conversation.id)
@@ -4315,17 +4345,6 @@ async fn fetch_run_projection(
             .await?
         }
         _ => false,
-    };
-    let requests = {
-        let caller = crate::access::Caller::person(
-            principal.actor_id,
-            parse_actor_kind(&principal.actor_kind)?,
-        );
-        let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        let requests =
-            crate::requests::in_conversation(&mut transaction, conversation.id, &caller).await?;
-        transaction.commit().await?;
-        requests
     };
     let active_run = active_run.map(|run| {
         let interrupt = policy_allows(

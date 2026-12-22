@@ -240,7 +240,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
             ) : null}
           </>
         }
-        icon="list"
+        icon="page"
         title="Pages"
       />
       <MemoryTabs current="pages" projectId={projectId} />
@@ -255,7 +255,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
               </Button>
             ) : null
           }
-          icon="list"
+          icon="page"
           title="No pages yet"
         >
           {space
@@ -494,7 +494,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   if (page.isPending) return <DocumentSkeleton label="Loading page" />
   if (page.isError && isApiError(page.error) && page.error.status === 404) {
     return (
-      <EmptyState action={<ButtonLink to={pagesHref(projectId)}>All pages</ButtonLink>} icon="list" title="This page isn’t here">
+      <EmptyState action={<ButtonLink to={pagesHref(projectId)}>All pages</ButtonLink>} icon="page" title="This page isn’t here">
         It may have been archived, or it’s in a project you’re not in.
       </EmptyState>
     )
@@ -631,7 +631,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
               </>
             )
           }
-          icon="list"
+          icon="page"
           level={inChannel ? 2 : 1}
           title={current.title}
         >

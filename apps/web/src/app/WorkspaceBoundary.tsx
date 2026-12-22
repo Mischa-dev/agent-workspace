@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
 
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession, type OrganizationSummary } from '../auth/session'
+import { AgentMoodsProvider } from '../profiles/AgentMoodsProvider'
 import { AvatarSourcesProvider } from '../profiles/AvatarSourcesProvider'
 import { useOnlineMark } from '../realtime/realtimeContext'
 import { useProject, useProjects } from '../projects/hooks'
@@ -15,6 +16,8 @@ import { rememberWorkspace, resolveWorkspace, useWorkspace, WorkspaceContext } f
 
 // Loads after the page: it keeps recent reading on this device when the person and workspace allow it (W1.31).
 const OfflineReading = lazy(() => import('../data/OfflineReading'))
+// Loads after the page: it reads what's likely to be opened next.
+const Ahead = lazy(() => import('./Ahead'))
 
 /** The workspace of the space with this id (`''`: none), from the rail's list or the space's own read. */
 function useSpaceWorkspace(spaceId: string | null): string | undefined {
@@ -54,11 +57,14 @@ export function WorkspaceProvider() {
     <WorkspaceContext.Provider value={workspace}>
       <AvatarSourcesProvider workspaceId={workspace?.id}>
         <AvatarPresence.Provider value={useOnlineMark}>
-          <Outlet />
+          <AgentMoodsProvider>
+            <Outlet />
+          </AgentMoodsProvider>
           {/* Shortcuts and the palette follow the workspace in the address, so they live inside it. */}
           <CommandCenter />
           <Suspense fallback={null}>
             <OfflineReading actorId={session.user.actorId} workspaceId={workspace?.id} workspaces={session.organizations} />
+            <Ahead />
           </Suspense>
         </AvatarPresence.Provider>
       </AvatarSourcesProvider>

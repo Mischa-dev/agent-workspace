@@ -61,7 +61,7 @@ export function JobsPage() {
   })
   const [open, setOpen] = useState<Open | null>(null)
   const [asked, setAsked] = useState<ReadonlySet<string>>(() => new Set())
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
 
   const refresh = async (job?: Job) => {
     await Promise.all([

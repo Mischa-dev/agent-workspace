@@ -20,6 +20,7 @@ function send(target: OutboxTarget, item: QueuedSend) {
       attachments: item.attachments,
       links: item.links,
       replyTo: item.replyTo,
+      whileWorking: item.whileWorking,
     })
   }
   return createWorkItemComment({

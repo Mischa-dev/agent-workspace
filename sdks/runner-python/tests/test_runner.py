@@ -9,7 +9,7 @@ import time
 import unittest
 
 import agent_workspace_runner as aw
-from agent_workspace_runner import HttpResponse
+from agent_workspace_runner import HttpResponse, reading
 
 SECRET = "whsec_" + base64.b64encode(b"test-webhook-secret").decode()
 OTHER = "whsec_" + base64.b64encode(b"other").decode()
@@ -393,6 +393,168 @@ class RunnerTests(unittest.TestCase):
         runner.dispatch({"requestId": "r1"})
         self.assertEqual(fake.calls[-1], ("reply_release", {"requestId": "r1", "reason": "The runner hit an error and stopped.", "generation": 3}))
         self.assertEqual(len(errors), 1)
+
+
+class LiveAnswerTests(unittest.TestCase):
+    """What people see while an agent works, and the questions it asks."""
+
+    def runner(self, tools, on_request):
+        return aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", on_request,
+            transport=FakeMcp(tools), on_error=lambda error: None,
+        )
+
+    def test_an_answer_is_streamed_whole_and_nothing_follows_the_reply(self):
+        calls = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args))
+            return {"outcome": "ok", "value": {}}
+
+        def on_request(context):
+            for end in range(1, 40):
+                context.stream("x" * end)
+            deadline = time.time() + 5
+            while time.time() < deadline and ("reply_stream", {"requestId": "r1", "generation": 3, "text": "x" * 39}) not in calls:
+                time.sleep(0.01)
+            context.stream("x" * 40)
+            context.reply("x" * 41)
+            context.stream("late")
+
+        self.runner(tools, on_request).dispatch({"requestId": "r1"})
+        time.sleep(0.05)
+        self.assertIn(("reply_stream", {"requestId": "r1", "generation": 3, "text": "x" * 39}), calls)
+        self.assertLess(len(calls), 10)  # not one call a word
+        self.assertEqual(calls[-1][0], "reply_send")
+
+    def test_a_message_on_the_way_takes_the_place_of_what_was_streamed(self):
+        calls = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args.get("text")))
+            return {"outcome": "ok", "value": {}}
+
+        def on_request(context):
+            context.interim("No words shown yet.")
+            context.stream("The plan is")
+            deadline = time.time() + 5
+            while time.time() < deadline and ("reply_stream", "The plan is") not in calls:
+                time.sleep(0.01)
+            context.interim("The plan is ready.")
+            context.reply("Done.")
+
+        self.runner(tools, on_request).dispatch({"requestId": "r1"})
+        self.assertEqual(
+            calls,
+            [("reply_send", "No words shown yet."), ("reply_stream", "The plan is"), ("reply_send", "The plan is ready."),
+             ("reply_stream", ""), ("reply_send", "Done.")],
+        )
+
+    def test_an_answer_can_hand_work_in_with_what_changed(self):
+        calls = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args))
+            return {"outcome": "ok", "value": {}}
+
+        self.runner(tools, lambda context: context.reply("Here it is", changes=["A larger title"], title="The cover")).dispatch({"requestId": "r1"})
+        review = {"changes": ["A larger title"], "title": "The cover"}
+        self.assertEqual(calls, [("reply_send", {"requestId": "r1", "generation": 3, "text": "Here it is", "review": review})])
+
+    def test_steps_are_shown_without_a_run_and_become_a_line_on_an_older_server(self):
+        for older in (False, True):
+            calls = []
+
+            def tools(name, args):
+                if name == "reply_claim":
+                    return request("r1", "go")
+                calls.append((name, args))
+                if older and "steps" in args:
+                    return {"outcome": "invalid_request", "field": "steps"}
+                return {"outcome": "ok", "value": {}}
+
+            def on_request(context):
+                step = context.step("Read the notes", kind="read", detail="docs/notes.md")
+                context.step("Read the notes", step, state="done")
+
+            self.runner(tools, on_request).dispatch({"requestId": "r1"})
+            first = calls[0][1]["steps"][0]
+            self.assertEqual({k: first[k] for k in ("title", "kind", "detail")}, {"title": "Read the notes", "kind": "read", "detail": "docs/notes.md"})
+            lines = [args["status"] for _, args in calls if "status" in args]
+            self.assertEqual(lines, ["Read the notes"] if older else [])
+            if not older:
+                self.assertEqual(calls[1][1]["steps"], [{"id": first["id"], "title": "Read the notes", "state": "done"}])
+
+    def ask(self, settled, **asking):
+        """What `ask` gives when the card ends as `settled`, and the calls it made."""
+        calls, given = [], []
+        card = {"id": "q1", "status": "open"}
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args))
+            if name == "request_create":
+                return {"outcome": "ok", "value": dict(card)}
+            if name == "request_get":
+                return {"outcome": "ok", "value": {"request": dict(card), "mayAnswer": False}}
+            return {"outcome": "ok", "value": {}}
+
+        runner = self.runner(tools, lambda context: given.append(context.ask("Deploy it?", **asking)))
+        work = threading.Thread(target=runner.dispatch, args=({"requestId": "r1"},))
+        work.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and not any(name == "request_create" for name, _ in calls):
+            time.sleep(0.005)
+        if settled == "stop":
+            runner.dispatch({"requestId": "r1", "cancelled": True})
+        else:
+            card.update(settled)
+            runner.channel.deliver({"id": "e1", "type": "request.answered", "data": {"thing": {"kind": "request", "id": "q1"}}})
+        work.join(5)
+        self.assertFalse(work.is_alive())
+        return given[0], calls
+
+    def test_a_question_gives_the_picked_answer(self):
+        picked, calls = self.ask({"status": "answered", "answer": {"optionId": "approve"}})
+        self.assertEqual(picked, "approve")
+        name, asked = calls[0]
+        self.assertEqual(name, "request_create")
+        self.assertEqual(asked["conversationId"], "thread-1")
+        self.assertEqual(asked["context"], {"replyRequestId": "r1"})
+        self.assertEqual([option["style"] for option in asked["options"]], ["approve", "deny"])
+        self.assertFalse(asked["allowText"])
+
+        picked, _ = self.ask({"status": "answered", "answer": {"optionId": "option-2"}}, options=["Now", "Tonight"])
+        self.assertEqual(picked, "Tonight")
+        typed, _ = self.ask({"status": "answered", "answer": {"text": "After lunch"}}, options=["Now"], allow_text=True)
+        self.assertEqual(typed, "After lunch")
+
+    def test_a_question_nobody_answers_is_none(self):
+        self.assertIsNone(self.ask({"status": "expired"}, timeout=5)[0])
+        self.assertIsNone(self.ask({"status": "cancelled"})[0])
+        stopped, calls = self.ask("stop")
+        self.assertIsNone(stopped)
+        self.assertEqual(calls[-1], ("request_cancel", {"requestId": "q1"}))
+
+
+class ReadingTests(unittest.TestCase):
+    def test_every_agent_reads_the_same(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "reading", "cases.json")
+        with open(path, encoding="utf-8") as handle:
+            cases = json.load(handle)["cases"]
+        for case in cases:
+            with self.subTest(case["name"]):
+                self.assertEqual(
+                    reading.background(case["claim"], case["mark"], frozenset(case["seen"]), case["me"]), case["background"]
+                )
+                self.assertEqual(reading.said(reading.asked_message(case["claim"])), case["asked"])
 
 
 if __name__ == "__main__":

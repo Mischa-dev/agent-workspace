@@ -286,6 +286,25 @@ async fn check(world: &Workspace, who: &str, space: &str, docs: &Docs, sees: boo
         let access = op(world, who, "doc_access_get", json!({"id": id})).await;
         assert_eq!(access["outcome"] == "ok", sees, "{who}: {access}");
     }
+    // The newest documents of every space, and of this one, hold the same.
+    for input in [
+        json!({"query": docs.word}),
+        json!({"spaceId": space, "limit": 200}),
+    ] {
+        let answer = op(world, who, "doc_recent_list", input).await;
+        let recent = ok(&answer)["docs"].as_array().expect("docs");
+        for (kind, id) in docs.all() {
+            let found = entry(recent, id);
+            assert_eq!(found.is_some(), sees, "{who} and the newest {kind}");
+            if let Some(found) = found {
+                assert_eq!(found["kind"], kind, "{found}");
+                assert_eq!(found["spaceId"], space, "{found}");
+            }
+        }
+        if let Some(page) = entry(recent, &docs.page) {
+            assert_eq!(page["excerpt"], format!("About {}.", docs.word), "{page}");
+        }
+    }
     // Search finds a title only for someone who may open the document.
     let found = op(
         world,

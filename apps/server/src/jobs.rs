@@ -404,11 +404,7 @@ pub fn default_registry() -> JobRegistry {
         Ok(())
     });
     registry.every(PRUNE_KIND, Duration::from_secs(6 * 60 * 60));
-    registry.register(HEALTH_CHECK_KIND, |context| async move {
-        metrics::health_check(&context.state).await?;
-        Ok(())
-    });
-    registry.every(HEALTH_CHECK_KIND, Duration::from_secs(5 * 60));
+    crate::server_problems::register_jobs(&mut registry);
     crate::usage::register_jobs(&mut registry);
     crate::push::register_jobs(&mut registry);
     crate::notifications::register_jobs(&mut registry);
@@ -444,8 +440,6 @@ pub fn default_registry() -> JobRegistry {
     crate::tenancy::backfill::register_jobs(&mut registry);
     registry
 }
-
-const HEALTH_CHECK_KIND: &str = "ops.health_check";
 
 const PRUNE_KIND: &str = "jobs.prune_finished";
 
@@ -1011,7 +1005,7 @@ fn bounded(reason: &str) -> String {
 /// failed every round, for every workspace, until someone read the log
 /// (AWD-276 was a request in a DM doing this to the reply sweep for six
 /// days). `work` runs in a savepoint instead: when it fails only its own
-/// changes are undone, [`row_failed`] tells the operator, and the answer is
+/// changes are undone, the operators are told, and the answer is
 /// `None`. The sweep still fails when the database is out of reach.
 pub async fn row_apart<T>(
     transaction: &mut Transaction<'_, Postgres>,
@@ -1027,23 +1021,39 @@ pub async fn row_apart<T>(
         }
         Err(error) => {
             savepoint.rollback().await?;
-            row_failed(sweep, row, error)?;
+            let problem = row_left_out(sweep, row, error)?;
+            crate::server_problems::note(transaction, problem).await?;
             Ok(None)
         }
     }
 }
 
 /// A sweep's work on one row failed, and the sweep goes on with the rest:
-/// the operator is alerted, at most once an hour for a sweep. For a sweep
-/// that gives each row a transaction of its own; one that shares a
-/// transaction uses [`row_apart`]. With the database out of reach no other
-/// row would do better, so the error comes back for the sweep to stop on.
-pub fn row_failed(sweep: &'static str, row: Uuid, error: AppError) -> Result<(), AppError> {
+/// the operators are told, once for as long as it goes on. For a sweep that
+/// gives each row a transaction of its own; one that shares a transaction
+/// uses [`row_apart`]. With the database out of reach no other row would do
+/// better, so the error comes back for the sweep to stop on.
+pub async fn row_failed(
+    pool: &PgPool,
+    sweep: &'static str,
+    row: Uuid,
+    error: AppError,
+) -> Result<(), AppError> {
+    let problem = row_left_out(sweep, row, error)?;
+    crate::server_problems::report(pool, problem).await;
+    Ok(())
+}
+
+fn row_left_out(
+    sweep: &'static str,
+    row: Uuid,
+    error: AppError,
+) -> Result<metrics::Alert, AppError> {
     if error.database_unreachable() {
         return Err(error);
     }
     tracing::debug!(sweep, %row, category = error.log_category(), "a sweep left a row out");
-    metrics::alert(metrics::Alert {
+    Ok(metrics::Alert {
         key: "sweep_row_failing",
         subject: sweep.to_owned(),
         detail: format!(
@@ -1051,8 +1061,7 @@ pub fn row_failed(sweep: &'static str, row: Uuid, error: AppError) -> Result<(),
              It may be leaving out others the same way.",
             error.log_category()
         ),
-    });
-    Ok(())
+    })
 }
 
 /// Delete finished jobs: succeeded and canceled after a week, dead after a

@@ -1,6 +1,6 @@
-import type { RequestView } from '../api/generated/operations'
 import type {
   ConversationCapabilities,
+  ConversationRequest,
   ConversationTimelineEntry,
   ConversationTimelinePage,
   ConversationWorkItemChip,
@@ -61,7 +61,7 @@ export type Run = {
   }
 }
 /** A request a run in this thread raised, and whether you may answer it. */
-export type ThreadRequest = RequestView & { mayAnswer: boolean }
+export type ThreadRequest = ConversationRequest
 
 /** An answer to a request: an option, words, or both. */
 export type RequestAnswer = { optionId?: string; text?: string }

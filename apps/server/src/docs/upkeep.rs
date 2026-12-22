@@ -383,7 +383,7 @@ pub async fn put_away(pool: &PgPool) -> Result<usize, AppError> {
         )
         .await;
         if let Err(error) = archived {
-            crate::jobs::row_failed(PUT_AWAY_KIND, *page, error)?;
+            crate::jobs::row_failed(pool, PUT_AWAY_KIND, *page, error).await?;
         }
     }
     Ok(due.len())

@@ -580,6 +580,12 @@ const WORKSPACE_PAGES: &[&str] = &[
     "share",
 ];
 
+/// Whether `path` is an address inside a workspace (`/w/<ws>/…`) already,
+/// as the web's `isWorkspacePath` says.
+pub(crate) fn is_workspace_path(path: &str) -> bool {
+    path.starts_with("/w/")
+}
+
 /// The `?query#hash` part of a path, kept apart.
 pub(crate) fn split_path(path: &str) -> (&str, &str) {
     match path.find(['?', '#']) {

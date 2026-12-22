@@ -1,19 +1,15 @@
 /* Loaded with PausedMark, outside the first page load. */
-.aw-rail__me {
-  position: relative;
-}
-
 /* Notifications paused by hand: a moon on the avatar, where presence would be. */
-.aw-rail__paused {
+.aw-sidebar__paused {
   position: absolute;
-  top: 0;
-  right: 0;
+  right: -5px;
+  bottom: -4px;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--rail-bg);
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--r-bg);
   border-radius: var(--radius-full);
   background: var(--warning);
-  color: var(--rail-bg);
+  color: var(--r-bg);
 }

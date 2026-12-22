@@ -1,16 +1,18 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import bootSource from '../../public/theme-boot.js?raw'
 import { CONTRAST_PAIRS, SLOT_GROUPS, contrastRatio } from './slotEditing'
-import { ALL_SLOTS, THEME_PRESETS, type Rgb } from './slots'
+import { lookAttributes, lookFrom } from './looks'
+import { APPEARANCE_STORAGE_KEY, resolvePreset } from './preferences'
+import { ALL_SLOTS, THEME_PRESETS, presetChoices, type Rgb, type ThemePreset } from './slots'
 
 // Read from disk: vitest hands CSS imports over empty, even with ?raw.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const tokensCss = read('../styles/tokens.css')
-const classicCss = read('../../public/themes/classic.css') + read('../../public/themes/paper-frame.css')
+const classicCss = read('../../public/themes/classic.css') + read('../../public/themes/paper-frame.css') + read('../../public/themes/looks.css')
 
 /** Custom properties declared for each [data-theme="…"] selector. */
 function themeBlocks(css: string) {
@@ -54,12 +56,32 @@ describe('theme presets', () => {
   it('defines every preset in a stylesheet and in the boot script', () => {
     for (const preset of THEME_PRESETS) {
       expect(blocks.has(preset.id), preset.id).toBe(true)
-      expect(bootSource).toContain(`'${preset.id}'`)
       // Classic presets stand alone: none borrows a meaningful color from Indigo underneath.
       if (preset.group !== 'workspace') {
         for (const [fg, bg] of CONTRAST_PAIRS) expect(Object.keys(blocks.get(preset.id) ?? {}), preset.id).toEqual(expect.arrayContaining([fg, bg]))
       }
     }
+  })
+
+  it('paints every preset, with its look, before the app loads as the app does after', () => {
+    const root = document.documentElement
+    const written = vi.spyOn(document, 'write').mockImplementation(() => undefined)
+    const boot = new Function(bootSource)
+    const boots = (saved: object) => {
+      for (const { name } of [...root.attributes]) root.removeAttribute(name)
+      window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(saved))
+      boot()
+      return [root.dataset.theme, ...lookAttributes(lookFrom()).map(([name]) => root.getAttribute(name))]
+    }
+    const app = (id: ThemePreset, choices = {}) => [id, ...lookAttributes(lookFrom(presetChoices(id), choices)).map(([, value]) => value)]
+    for (const { id } of THEME_PRESETS) {
+      expect(boots({ theme: id })).toEqual(app(id))
+      expect(boots({ theme: id, choices: { side: 'right', faces: 'letters', chat: 'no such' } })).toEqual(app(id, { side: 'right', faces: 'letters' }))
+    }
+    for (const id of ['system', 'system-studio', 'system-desk', 'system-paper'] as const) expect(boots({ theme: id })).toEqual(app(resolvePreset(id, false)))
+    expect(boots({ theme: 'system-nowhere' })).toEqual(app('quiet'))
+    written.mockRestore()
+    window.localStorage.clear()
   })
 
   it('lists the same slots, in the same order, for the shell and the Appearance page', () => {

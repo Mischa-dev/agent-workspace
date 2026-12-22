@@ -70,7 +70,8 @@ pub async fn check_live(state: &AppState) -> Result<usize, AppError> {
         )
         .await;
         if let Err(error) = recorded {
-            crate::jobs::row_failed(super::CHECK_KIND, source.repository_id, error)?;
+            crate::jobs::row_failed(&state.pool, super::CHECK_KIND, source.repository_id, error)
+                .await?;
         }
     }
     Ok(due.len())

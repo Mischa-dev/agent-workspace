@@ -62,6 +62,37 @@
       "delta": "next words"
     },
     {
+      "type": "ephemeral",
+      "kind": "reply.live",
+      "conversationId": "0193a0aa-0000-7000-8000-000000000003",
+      "requestId": "0193a0aa-0000-7000-8000-00000000000d",
+      "agentId": "0192a0aa-0000-7000-8000-000000000005",
+      "generation": 1,
+      "text": {
+        "at": 12,
+        "words": "next words"
+      }
+    },
+    {
+      "type": "ephemeral",
+      "kind": "reply.live",
+      "conversationId": "0193a0aa-0000-7000-8000-000000000003",
+      "requestId": "0193a0aa-0000-7000-8000-00000000000d",
+      "agentId": "0192a0aa-0000-7000-8000-000000000005",
+      "generation": 1,
+      "progress": "Running the tests",
+      "stepCount": 3,
+      "steps": [
+        {
+          "id": "tool-3",
+          "title": "Running the tests",
+          "kind": "run",
+          "state": "running",
+          "at": "2026-11-14T10:02:03.120000Z"
+        }
+      ]
+    },
+    {
       "type": "reconnect",
       "afterMs": 1800,
       "reason": "server_draining"

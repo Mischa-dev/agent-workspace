@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH, upkeep};
+use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH, RecentDoc, upkeep};
 use crate::spaces::moving::Audience;
 use crate::{
     access::{self, Need, Target as AccessTarget},
@@ -24,6 +24,7 @@ use crate::{
 pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<DocList>()
+        .add::<DocRecentList>()
         .add::<DocFolderCreate>()
         .add::<DocFolderUpdate>()
         .add::<DocMove>()
@@ -332,6 +333,145 @@ impl Operation for DocList {
             put_away: upkeep::put_away_lately(tx, space, viewer).await?,
             reports_kept_days: upkeep::reports_kept_days(tx, space).await?,
         })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// doc_recent_list
+
+const MAX_RECENT: u32 = 200;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocRecentListInput {
+    /// Only this space (a project): its id, link or key. Left out, every
+    /// space you are in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_id: Option<IdRef>,
+    /// Only these kinds: page, sheet, whiteboard, collection, dashboard.
+    /// Left out, all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<DocKind>>,
+    /// Only documents with these words in their title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// How many, 60 by default and 200 at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+impl Targeted for DocRecentListInput {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocRecentListView {
+    /// Newest change first.
+    pub docs: Vec<RecentDoc>,
+}
+
+pub struct DocRecentList;
+
+impl Operation for DocRecentList {
+    const NAME: &'static str = "doc_recent_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const SPANS_WORKSPACES: bool = true;
+    // Its transaction sees every workspace the caller is in; the query
+    // keeps to the ones the call reaches.
+    const ACROSS_WORKSPACES: bool = true;
+    const TITLE: &'static str = "List recent documents";
+    const DESCRIPTION: &'static str = "The pages, sheets, whiteboards, collections and \
+        dashboards of every space you are in, the latest change first, with the space each one \
+        is in and who changed it last. Narrow to one space (spaceId), by kinds or by words in the \
+        title (query). For one space's folders and everything in them, use doc_list.";
+
+    type Input = DocRecentListInput;
+    type Output = DocRecentListView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocRecentListInput,
+    ) -> Result<DocRecentListView, OpError> {
+        let caller = call.ctx.caller.clone();
+        let workspace_id = call.ctx.workspace_id;
+        let words = input
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|words| !words.is_empty())
+            .map(str::to_owned);
+        if words
+            .as_deref()
+            .is_some_and(|words| words.chars().count() > MAX_TITLE)
+        {
+            return Err(invalid(
+                "query",
+                format!("Search for {MAX_TITLE} characters at most."),
+            ));
+        }
+        let limit = input.limit.unwrap_or(60).clamp(1, MAX_RECENT);
+        let only = input.space_id.map(IdRef::id);
+        let tx = call.tx().await?;
+        let workspaces = if workspace_id.is_nil() {
+            access::workspaces(&mut *tx, &caller)
+                .await
+                .map_err(|error| OpError::logged(Self::NAME, &error))?
+        } else {
+            vec![workspace_id]
+        };
+        let mut places = Vec::new();
+        for kind in DocKind::DOCUMENTS {
+            if input
+                .kinds
+                .as_ref()
+                .is_some_and(|only| !only.contains(&kind))
+            {
+                continue;
+            }
+            // A kind with no permission of its own is seen by whoever
+            // sees the space.
+            let need = kind.see().unwrap_or(Perm::ProjectsView);
+            let filter = access::sql_filter(&caller, need, "space.id", 3);
+            let sql = format!(
+                "SELECT space.id FROM projects space \
+                 WHERE space.organization_id = ANY($1) AND space.archived_at IS NULL \
+                   AND ($2::uuid IS NULL OR space.id = $2) AND {}",
+                filter.sql
+            );
+            let mut query = sqlx::query_scalar::<_, Uuid>(&sql)
+                .bind(&workspaces)
+                .bind(caller.confined_space)
+                .bind(filter.account_id)
+                .bind(filter.connection_id)
+                .bind(filter.permission);
+            if let Some(limited) = &filter.limited_to {
+                query = query.bind(limited);
+            }
+            let mut spaces = query.fetch_all(&mut **tx).await.map_err(AppError::from)?;
+            if let Some(only) = only {
+                spaces.retain(|space| *space == only);
+            }
+            let modules =
+                crate::modules::state::ProjectModules::load(tx, caller.account_id, &spaces).await?;
+            if let Some(module) = kind.module() {
+                places.push((kind, modules.with(&spaces, module)));
+            }
+        }
+        let docs = super::recent(
+            tx,
+            caller.account_id,
+            &places,
+            words.as_deref(),
+            i64::from(limit),
+        )
+        .await?;
+        Ok(DocRecentListView { docs })
     }
 }
 

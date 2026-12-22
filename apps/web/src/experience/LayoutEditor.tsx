@@ -45,12 +45,6 @@ export function MiniPreview({ shape }: { shape: Shape }) {
             <span>{row.label}</span>
           </span>
         ))}
-        {shape.visible.has('area.agents') ? (
-          <span className="aw-minipreview__row">
-            <Icon name="bot" size={12} />
-            <span>Agents</span>
-          </span>
-        ) : null}
         {shape.visible.has('area.chat') ? (
           <>
             <span className="aw-minipreview__head">{capital(shapeWord(shape, 'channel', 'many'))}</span>
@@ -162,15 +156,6 @@ export function SidebarPreview({ projectName, shape }: { projectName: string; sh
             {row.label}
           </span>
         ))}
-        {shape.visible.has('area.agents') ? (
-          <>
-            <span className="aw-layoutpreview__head">Agents</span>
-            <span className="aw-layoutpreview__row">
-              <Icon name="bot" size={16} />
-              Reviewer
-            </span>
-          </>
-        ) : null}
         {shape.visible.has('area.chat') ? (
           <>
             <span className="aw-layoutpreview__head">{capital(shapeWord(shape, 'channel', 'many'))}</span>
