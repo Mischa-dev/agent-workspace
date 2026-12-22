@@ -27,7 +27,7 @@ async fn creating_a_project_again_creates_it_once() {
         &codex,
         &session,
         "space_create",
-        json!({"key": "WEB", "name": "Website", "clientRequestId": "project-retry-1"}),
+        json!({"key": "WEB", "name": "Website", "clientRequestId": "project-retry-1", "shape": {}}),
         json!({"key": "APP", "name": "App", "clientRequestId": "project-retry-1"}),
         "SELECT count(*) FROM projects",
     )
@@ -1658,7 +1658,7 @@ async fn people_create_projects_through_their_apps() {
             token,
             session,
             "space_create",
-            json!({"key": "NOPE", "name": "Not allowed"}),
+            json!({"key": "NOPE", "name": "Not allowed", "shape": {}}),
         )
         .await;
         assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -1668,7 +1668,7 @@ async fn people_create_projects_through_their_apps() {
         &codex,
         &session,
         "space_create",
-        json!({"key": "1x", "name": "Bad key"}),
+        json!({"key": "1x", "name": "Bad key", "shape": {}}),
     )
     .await;
     assert_eq!(bad_key["outcome"], "invalid_request", "{bad_key}");
@@ -1678,7 +1678,7 @@ async fn people_create_projects_through_their_apps() {
         &codex,
         &session,
         "space_create",
-        json!({"key": "web", "name": "Website", "clientRequestId": "make-web"}),
+        json!({"key": "web", "name": "Website", "clientRequestId": "make-web", "shape": {}}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -1692,7 +1692,7 @@ async fn people_create_projects_through_their_apps() {
         &codex,
         &session,
         "space_create",
-        json!({"key": "web", "name": "Website", "clientRequestId": "make-web"}),
+        json!({"key": "web", "name": "Website", "clientRequestId": "make-web", "shape": {}}),
     )
     .await;
     assert_eq!(retried["value"]["id"], project_id.as_str(), "{retried}");
@@ -1701,7 +1701,7 @@ async fn people_create_projects_through_their_apps() {
         &codex,
         &session,
         "space_create",
-        json!({"key": "WEB", "name": "Something else"}),
+        json!({"key": "WEB", "name": "Something else", "shape": {}}),
     )
     .await;
     assert_eq!(taken["outcome"], "conflict", "{taken}");

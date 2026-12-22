@@ -155,18 +155,21 @@
   }
 
   .aw-wb__bar {
-    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
   }
 
   /* Only the arrow shows here, so give it a whole fingertip. */
   .aw-wb__back {
     justify-content: center;
     min-width: 44px;
-    margin-left: calc(-1 * var(--space-3));
+    margin-left: calc(-1 * var(--space-1));
   }
 
   .aw-wb__title {
-    max-width: 50vw;
+    flex: 1 1 8ch;
+    max-width: none;
+    font: var(--t-ui-strong);
   }
 }
 
@@ -251,10 +254,10 @@
   min-width: 24px;
   height: 24px;
   padding: 0 var(--space-1);
-  border: 1px solid var(--border);
+  border: 1px solid var(--content-border);
   border-radius: var(--radius-full);
-  background: var(--surface);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--content-fg);
   font: var(--t-small);
   box-shadow: var(--shadow-card);
   cursor: pointer;
@@ -276,8 +279,313 @@
   display: flex;
   gap: var(--space-1);
   padding: var(--space-1);
-  border: 1px solid var(--border);
+  border: 1px solid var(--content-border);
   border-radius: var(--radius-md);
-  background: var(--surface);
+  background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
+}
+
+/* Frames (AWD-340): the list to jump by. */
+.aw-wb__frame-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background: var(--content-hover);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-wb__frame-name {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.aw-wb__frame-name:hover {
+  color: var(--accent);
+}
+
+.aw-wb__frame-name:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+/* Presenting: the board fills the window and only the steps show. */
+.aw-wb.is-presenting {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal);
+  background: var(--content-bg);
+}
+
+.aw-wb.is-presenting .aw-wb__bar {
+  display: none;
+}
+
+.aw-wb__present {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  /* Above the canvas and what Excalidraw still draws over it. */
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - var(--space-6));
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  transform: translateX(-50%);
+}
+
+.aw-wb__present-where {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-1);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  white-space: nowrap;
+}
+
+.aw-wb__present-where strong {
+  overflow: hidden;
+  max-width: 32ch;
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+}
+
+/* What is going on at the board (AWD-340): the timer and the voting. */
+.aw-wb__session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-1-5) var(--space-4);
+  border-bottom: 1px solid var(--content-border);
+  background: var(--surface-sunken);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-wb__timer,
+.aw-wb__voting {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.aw-wb__timer strong {
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-wb__timer.is-up,
+.aw-wb__timer.is-up strong {
+  color: var(--danger);
+}
+
+.aw-wb__voting strong {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-wb__voting-count {
+  white-space: nowrap;
+}
+
+/* A vote on the board: this person's own while voting is open, the count
+   once it has ended. It hangs on the element's top left corner. */
+.aw-wb__vote {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+  color: var(--content-fg);
+  font: var(--t-caption-strong);
+  white-space: nowrap;
+  box-shadow: var(--shadow-card);
+  transform: translate(-8px, -50%);
+}
+
+.aw-wb__vote.is-mine {
+  pointer-events: auto;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.aw-wb__vote.is-mine:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.aw-wb__vote.is-mine:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-wb__vote.is-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-wb__results-note {
+  margin: 0 0 var(--space-3);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-wb__results-votes {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A card for a page, task, sheet, board or artifact: its face is drawn over
+   the box the board keeps for it. The board takes every press but Open. */
+.aw-wb__cards {
+  /* Under the pins and the votes, which share the layer. */
+  z-index: 3;
+}
+
+.aw-wb-card {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  box-sizing: border-box;
+  padding: var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--content-fg);
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
+.aw-wb-card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--content-hover);
+  color: var(--content-fg-muted);
+}
+
+.aw-wb-card__words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-wb-card__words strong {
+  overflow: hidden;
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-wb-card__words span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-wb-card__open {
+  flex: none;
+  pointer-events: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-sm);
+  background: var(--content-bg);
+  color: var(--content-fg);
+  font: var(--t-small);
+  text-decoration: none;
+}
+
+.aw-wb-card__open:hover {
+  background: var(--content-hover);
+}
+
+.aw-wb-card__open:focus-visible {
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-wb-card-search {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.aw-wb-card-search > :first-child {
+  flex: 1;
+}
+
+/* The canvas with a panel beside it (frames, results, comments); under it on a phone. */
+.aw-wb__stage {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.aw-wb__stage > .aw-wb__canvas {
+  min-width: 0;
+}
+
+.aw-wb__stage > .aw-k-sidepanel {
+  flex: none;
+  width: 360px;
+  height: auto;
+}
+
+@media (max-width: 640px) {
+  .aw-wb__stage {
+    flex-direction: column;
+  }
+
+  .aw-wb__stage > .aw-k-sidepanel {
+    width: auto;
+    max-height: 50%;
+    border-top: var(--border-width) solid var(--content-border);
+    border-left: 0;
+  }
 }

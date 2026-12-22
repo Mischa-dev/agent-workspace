@@ -315,10 +315,28 @@ fn decode_entities(text: &str) -> String {
     out
 }
 
+/// Some sites escape their titles twice, so the quotes and ampersands in them
+/// survive one decoding as `&#39;` and `&amp;`. Only those: an article about
+/// `&lt;` keeps it.
+fn undouble(text: &str) -> String {
+    let mut out = text.to_owned();
+    for (escaped, plain) in [
+        ("&#39;", "'"),
+        ("&#x27;", "'"),
+        ("&apos;", "'"),
+        ("&#34;", "\""),
+        ("&quot;", "\""),
+        ("&amp;", "&"),
+    ] {
+        out = out.replace(escaped, plain);
+    }
+    out
+}
+
 /// Whitespace collapsed, control characters dropped, cut at `max` characters
 /// with an ellipsis. None when nothing is left.
 fn clean(text: String, max: usize) -> Option<String> {
-    let collapsed = text
+    let collapsed = undouble(&text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -367,6 +385,18 @@ mod tests {
             page.image_url.as_deref(),
             Some("https://example.com/img/card.png")
         );
+    }
+
+    #[test]
+    fn a_title_escaped_twice_reads_as_written() {
+        let html = r#"<head><meta property="og:title"
+            content="Don&amp;#39;t drop &amp;quot;it&amp;quot; &amp;amp; run; escape &amp;lt;"></head>"#;
+        let page = parse(
+            html,
+            &Url::parse("https://example.com/post/1").expect("test fixture"),
+        )
+        .expect("test fixture");
+        assert_eq!(page.title, "Don't drop \"it\" & run; escape &lt;");
     }
 
     #[test]

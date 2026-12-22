@@ -286,6 +286,25 @@ async fn check(world: &Workspace, who: &str, space: &str, docs: &Docs, sees: boo
         let access = op(world, who, "doc_access_get", json!({"id": id})).await;
         assert_eq!(access["outcome"] == "ok", sees, "{who}: {access}");
     }
+    // The newest documents of every space, and of this one, hold the same.
+    for input in [
+        json!({"query": docs.word}),
+        json!({"spaceId": space, "limit": 200}),
+    ] {
+        let answer = op(world, who, "doc_recent_list", input).await;
+        let recent = ok(&answer)["docs"].as_array().expect("docs");
+        for (kind, id) in docs.all() {
+            let found = entry(recent, id);
+            assert_eq!(found.is_some(), sees, "{who} and the newest {kind}");
+            if let Some(found) = found {
+                assert_eq!(found["kind"], kind, "{found}");
+                assert_eq!(found["spaceId"], space, "{found}");
+            }
+        }
+        if let Some(page) = entry(recent, &docs.page) {
+            assert_eq!(page["excerpt"], format!("About {}.", docs.word), "{page}");
+        }
+    }
     // Search finds a title only for someone who may open the document.
     let found = op(
         world,
@@ -518,7 +537,7 @@ async fn a_restricted_folder_hides_what_it_holds_from_everyone_not_named() {
         json!({"kind": "page", "id": docs.page, "public": true}),
     )
     .await;
-    let link = format!("/api/v1/public/pages/{}", id_at(&link, "/token"));
+    let link = format!("/api/v1/public/things/{}", id_at(&link, "/token"));
     assert_eq!(link_opens(&world, &link).await, StatusCode::OK);
     for who in ["lena", "mara"] {
         assert!(watches(&world, who, &docs).await, "{who}");

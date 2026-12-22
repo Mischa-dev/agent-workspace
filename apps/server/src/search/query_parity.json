@@ -190,6 +190,15 @@
     }
   },
   {
+    "query": "kind:artifact kind:links",
+    "parsed": {
+      "kinds": [
+        "artifacts",
+        "links"
+      ]
+    }
+  },
+  {
     "query": "kind:spreadsheet",
     "parsed": {
       "errors": [

@@ -28,8 +28,10 @@ impl CoreModule for Module {
         module.operations(crate::hosts::builtin::assistant::register_ops);
         module.routes(crate::agent_setup_links::router);
         module.routes(crate::agent_plugin::router);
+        module.routes(crate::computer_link::router);
         module.operations(crate::agent_plugin::register_ops);
         module.operations(crate::accounts::ops::register_ops);
+        module.operations(crate::replies::agents::register_ops);
         module.operations(crate::runs::tool_ops::register_agent_ops);
         module.operations(crate::accounts::refs::register_ops);
         module.operations(crate::statuses::ops::register_agent_ops);

@@ -81,7 +81,9 @@ export function normalizeProject(value: unknown): Project {
     id,
     organizationId: asString(record.organizationId),
     key: asString(record.key, asString(record.projectKey)),
-    name: asString(record.name),
+    // Someone's own space is stored under their name, and only they ever
+    // read it: to them it is My space, wherever a space is named.
+    name: record.kind === 'personal' ? 'My space' : asString(record.name),
     icon: typeof record.icon === 'string' && record.icon ? record.icon : null,
     archivedAt,
     role: asString(record.role),
@@ -127,6 +129,9 @@ export async function createProject(input: {
   organizationId: string
   key: string
   name: string
+  icon?: string
+  /** What it's about, in a few sentences. */
+  description?: string
   templateId?: string
   /** The project it goes inside, and whether it takes that project's people. */
   parentId?: string
@@ -138,6 +143,8 @@ export async function createProject(input: {
     {
       key: input.key,
       name: input.name,
+      ...(input.icon ? { icon: input.icon } : {}),
+      ...(input.description ? { description: input.description } : {}),
       ...(input.templateId ? { templateId: input.templateId } : {}),
       ...(input.parentId ? { parentId: input.parentId, people: input.people ?? 'parent' } : {}),
     },

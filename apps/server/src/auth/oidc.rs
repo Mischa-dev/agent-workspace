@@ -1,23 +1,27 @@
-//! Plain OpenID Connect sign-in (H1.18): one issuer the operator
-//! configures (`AGENT_WORKSPACE_OIDC_*`), found by discovery, with PKCE and
-//! a nonce, its ID token checked against the issuer's published keys.
+//! OpenID Connect sign-in (H1.18, AWD-336): any number of issuers the
+//! operator configures (`config::SignInConfig`), each found by discovery,
+//! with PKCE and a nonce, its ID token checked against the issuer's
+//! published keys.
 //!
-//! An identity is the issuer's `sub`, linked to one account here
-//! (`oidc_identities`). The first time it signs in it links to the account
-//! whose verified email matches, to the signed-in account when someone
-//! links it from Account settings, or, where the operator allows it, to a
-//! new account. An email the issuer hasn't verified never links and never
-//! makes an account. A person whose verified email is in the configured
-//! domain joins the configured workspace.
+//! What the issuer vouched for goes to `auth::identity`, which decides the
+//! account as for every provider: an identity is the issuer's `sub`, linked
+//! to one account here (`sign_in_identities`).
 //!
 //! A sign-in's state lives in the database (`oidc_login_attempts`), bound
-//! to the browser by a cookie, and is taken once; the PKCE verifier and the
-//! nonce are derived from it under the client secret, so neither is stored.
-//! Nothing is cached in the process: every start and callback reads the
-//! issuer's discovery document and keys again.
+//! to the browser by a cookie, names the provider it is for, and is taken
+//! once; the PKCE verifier and the nonce are derived from it under the
+//! client secret, so neither is stored. Nothing is cached in the process:
+//! every start and callback reads the issuer's discovery document and keys
+//! again.
+//!
+//! Signing out here can sign out at the issuer too (RP-initiated logout,
+//! `end_session_endpoint`), and an issuer that signs someone out tells this
+//! server at `/auth/oidc/backchannel-logout`, which ends the sessions it
+//! started.
 
+use agent_workspace_kernel::sign_in::Refused;
 use axum::{
-    Json, Router,
+    Form, Router,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
@@ -26,36 +30,52 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, Mac};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, jwk::JwkSet};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    SessionIdentity, append_cookie, cookie_value, establish_session_in_transaction, hash_secret,
-    load_authenticated_actor, normalize_login_name, random_token, require_allowed_origin,
-    require_authenticated_write, respond_with_established_session,
+    append_cookie, cookie_value, hash_secret, identity, random_token,
+    respond_with_established_session,
 };
 use crate::{
     AppState,
-    config::{Environment, OidcConfig},
+    config::{Environment, OidcSettings, Provider, ProviderKind},
     error::{ApiQuery, AppError},
 };
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/auth/oidc/start", get(start))
-        .route("/api/v1/auth/oidc/link", post(link))
         .route("/auth/oidc/callback", get(callback))
+        .route("/auth/oidc/backchannel-logout", post(backchannel_logout))
 }
 
-fn config(state: &AppState) -> Result<&OidcConfig, AppError> {
-    state
+/// The OpenID Connect provider with this id; with none named, the only one
+/// there is.
+fn provider<'a>(
+    state: &'a AppState,
+    id: Option<&str>,
+) -> Result<(&'a Provider, &'a OidcSettings), AppError> {
+    let mut oidc = state
         .config
-        .oidc
-        .as_ref()
-        .ok_or(AppError::NotFound("OpenID Connect sign-in"))
+        .sign_in
+        .providers
+        .iter()
+        .filter_map(|provider| match &provider.kind {
+            ProviderKind::Oidc(settings) => Some((provider, settings)),
+            ProviderKind::WorkOs => None,
+        });
+    let found = match id {
+        Some(id) => oidc.find(|(provider, _)| provider.id == id),
+        None => match (oidc.next(), oidc.next()) {
+            (Some(only), None) => Some(only),
+            _ => None,
+        },
+    };
+    found.ok_or(AppError::NotFound("OpenID Connect sign-in"))
 }
 
 fn public_origin(state: &AppState) -> String {
@@ -93,8 +113,8 @@ fn browser_cookie(state: &AppState, value: &str, expire: bool) -> String {
 
 /// A value derived from the sign-in's state under the client secret: the
 /// PKCE verifier and the nonce, so neither needs storing.
-fn derived(config: &OidcConfig, purpose: &str, login_state: &str) -> Result<String, AppError> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(config.client_secret.expose().as_bytes())
+fn derived(settings: &OidcSettings, purpose: &str, login_state: &str) -> Result<String, AppError> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(settings.client_secret.expose().as_bytes())
         .map_err(|_| AppError::Internal("sign-in key"))?;
     mac.update(b"agent-workspace/oidc/");
     mac.update(purpose.as_bytes());
@@ -110,6 +130,7 @@ struct Discovery {
     authorization_endpoint: String,
     token_endpoint: String,
     jwks_uri: String,
+    end_session_endpoint: Option<String>,
 }
 
 async fn fetch_json<T: serde::de::DeserializeOwned>(
@@ -156,14 +177,14 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&bytes).map_err(|_| AppError::InvalidCredentials)
 }
 
-async fn discover(state: &AppState, config: &OidcConfig) -> Result<Discovery, AppError> {
+async fn discover(state: &AppState, provider: &Provider) -> Result<Discovery, AppError> {
     let found: Discovery = fetch_json(
         state,
-        &format!("{}/.well-known/openid-configuration", config.issuer),
+        &format!("{}/.well-known/openid-configuration", provider.issuer),
         None,
     )
     .await?;
-    if found.issuer.trim_end_matches('/') != config.issuer {
+    if found.issuer.trim_end_matches('/') != provider.issuer {
         return Err(AppError::Internal("issuer names another issuer"));
     }
     Ok(found)
@@ -171,6 +192,7 @@ async fn discover(state: &AppState, config: &OidcConfig) -> Result<Discovery, Ap
 
 #[derive(Deserialize)]
 struct StartQuery {
+    provider: Option<String>,
     #[serde(rename = "returnTo")]
     return_to: Option<String>,
 }
@@ -188,7 +210,7 @@ fn safe_return(value: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// `GET /auth/oidc/start`: off to the issuer to sign in.
+/// `GET /auth/oidc/start?provider=<id>`: off to the issuer to sign in.
 async fn start(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -196,8 +218,15 @@ async fn start(
 ) -> Result<Response, AppError> {
     let address = crate::rate_limit::client_address(&state.config, &headers);
     state.rate_limits.check_oidc_ceremony(address).await?;
-    let url = begin(&state, None, safe_return(query.return_to.as_deref())).await?;
-    let (location, cookie) = url;
+    let (provider, settings) = provider(&state, query.provider.as_deref())?;
+    let (location, cookie) = begin(
+        &state,
+        provider,
+        settings,
+        None,
+        safe_return(query.return_to.as_deref()),
+    )
+    .await?;
     let mut response = Redirect::to(&location).into_response();
     append_cookie(response.headers_mut(), cookie)?;
     response
@@ -206,47 +235,39 @@ async fn start(
     Ok(response)
 }
 
-#[derive(Serialize)]
-struct LinkResponse {
-    url: String,
-}
-
-/// `POST /api/v1/auth/oidc/link`: link the issuer's identity to the
-/// signed-in account; answers with where to send the browser.
-async fn link(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
-    require_allowed_origin(&state.config, &headers)?;
-    let principal = load_authenticated_actor(&state, &headers)
-        .await?
-        .ok_or(AppError::AuthenticationRequired)?;
-    require_authenticated_write(&state, &headers, &principal).await?;
-    let (url, cookie) = begin(&state, Some(principal.session_id), None).await?;
-    let mut response = Json(LinkResponse { url }).into_response();
-    append_cookie(response.headers_mut(), cookie)?;
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(response)
+/// Linking the issuer's identity to the account signed in with
+/// `session_id`: where to send the browser, and its cookie.
+pub(super) async fn begin_link(
+    state: &AppState,
+    provider: &Provider,
+    session_id: Uuid,
+) -> Result<(String, String), AppError> {
+    let ProviderKind::Oidc(settings) = &provider.kind else {
+        return Err(AppError::NotFound("OpenID Connect sign-in"));
+    };
+    begin(state, provider, settings, Some(session_id), None).await
 }
 
 /// Stores a sign-in's state and returns the issuer's address for it and
 /// the browser's cookie.
 async fn begin(
     state: &AppState,
+    provider: &Provider,
+    settings: &OidcSettings,
     link_session: Option<Uuid>,
     return_to: Option<String>,
 ) -> Result<(String, String), AppError> {
-    let config = config(state)?;
-    let discovery = discover(state, config).await?;
+    let discovery = discover(state, provider).await?;
     let login_state = random_token();
     let browser = random_token();
-    let verifier = Zeroizing::new(derived(config, "pkce", &login_state)?);
-    let nonce = derived(config, "nonce", &login_state)?;
+    let verifier = Zeroizing::new(derived(settings, "pkce", &login_state)?);
+    let nonce = derived(settings, "nonce", &login_state)?;
     let mut url = url::Url::parse(&discovery.authorization_endpoint)
         .map_err(|_| AppError::Internal("issuer authorization address"))?;
     url.query_pairs_mut().extend_pairs([
-        ("client_id", config.client_id.as_str()),
+        ("client_id", settings.client_id.as_str()),
         ("response_type", "code"),
-        ("scope", "openid email profile"),
+        ("scope", settings.scopes.as_str()),
         ("redirect_uri", &redirect_uri(state)),
         ("state", &login_state),
         ("nonce", &nonce),
@@ -266,13 +287,14 @@ async fn begin(
             .await?;
         sqlx::query(
             "INSERT INTO oidc_login_attempts \
-             (state_hash, browser_hash, link_session_id, return_to, expires_at) \
-             VALUES ($1, $2, $3, $4, now() + interval '10 minutes')",
+             (state_hash, browser_hash, link_session_id, return_to, provider_id, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, now() + interval '10 minutes')",
         )
         .bind(hash_secret(&login_state).to_vec())
         .bind(hash_secret(&browser).to_vec())
         .bind(link_session)
         .bind(return_to)
+        .bind(&provider.id)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
@@ -286,53 +308,26 @@ async fn begin(
 struct Callback {
     code: Option<String>,
     state: Option<String>,
+    /// RFC 9207: the issuer that answered, when it says.
+    iss: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
 struct Attempt {
     link_session_id: Option<Uuid>,
     return_to: Option<String>,
+    provider_id: String,
 }
 
 #[derive(Deserialize)]
 struct Tokens {
     id_token: String,
-}
-
-/// The ID token's claims this server reads.
-#[derive(Deserialize)]
-struct Claims {
-    sub: String,
-    nonce: Option<String>,
-    email: Option<String>,
-    #[serde(default)]
-    email_verified: Option<serde_json::Value>,
-    name: Option<String>,
-    preferred_username: Option<String>,
-}
-
-impl Claims {
-    /// The email, only when the issuer says it verified it.
-    fn verified_email(&self) -> Option<String> {
-        let verified = match &self.email_verified {
-            Some(serde_json::Value::Bool(value)) => *value,
-            // Some issuers send it as a string.
-            Some(serde_json::Value::String(value)) => value == "true",
-            _ => false,
-        };
-        self.email
-            .as_deref()
-            .map(|email| email.trim().to_lowercase())
-            .filter(|email| verified && email.len() <= 320 && email.contains('@'))
-    }
+    access_token: Option<String>,
 }
 
 /// Why a sign-in didn't finish, as the sign-in page says it.
 enum Failure {
-    /// No account here for this identity, and none may be made.
-    Unlinked,
-    /// The identity belongs to another account.
-    LinkedElsewhere,
+    Refused(Refused),
     Other,
 }
 
@@ -350,8 +345,9 @@ async fn callback(
         Ok(response) => response,
         Err(failure) => {
             let reason = match failure {
-                Failure::Unlinked => "unlinked",
-                Failure::LinkedElsewhere => "linked_elsewhere",
+                Failure::Refused(Refused::Unlinked) => "unlinked",
+                Failure::Refused(Refused::LinkedElsewhere) => "linked_elsewhere",
+                Failure::Refused(Refused::NotAllowed) => "not_allowed",
                 Failure::Other => "1",
             };
             let page = if linking {
@@ -380,7 +376,6 @@ async fn finish(
     query: Callback,
     linking: &mut bool,
 ) -> Result<Response, Failure> {
-    let config = config(state).map_err(other)?;
     let login_state = Zeroizing::new(
         query
             .state
@@ -396,7 +391,7 @@ async fn finish(
         let attempt = sqlx::query_as::<_, Attempt>(
             "DELETE FROM oidc_login_attempts \
              WHERE state_hash = $1 AND browser_hash = $2 AND expires_at > now() \
-             RETURNING link_session_id, return_to",
+             RETURNING link_session_id, return_to, provider_id",
         )
         .bind(hash_secret(&login_state).to_vec())
         .bind(hash_secret(&browser).to_vec())
@@ -409,14 +404,24 @@ async fn finish(
     .map_err(other)?
     .ok_or(Failure::Other)?;
     *linking = attempt.link_session_id.is_some();
+    // The provider the sign-in began with, if it is still configured.
+    let (provider, settings) = provider(state, Some(&attempt.provider_id)).map_err(other)?;
+    // An issuer that says who answered must be the one asked (mix-up).
+    if query
+        .iss
+        .as_deref()
+        .is_some_and(|iss| iss.trim_end_matches('/') != provider.issuer)
+    {
+        return Err(other("the callback came from another issuer"));
+    }
     let code = Zeroizing::new(
         query
             .code
             .filter(|value| value.len() <= 4096)
             .ok_or(Failure::Other)?,
     );
-    let discovery = discover(state, config).await.map_err(other)?;
-    let verifier = Zeroizing::new(derived(config, "pkce", &login_state).map_err(other)?);
+    let discovery = discover(state, provider).await.map_err(other)?;
+    let verifier = Zeroizing::new(derived(settings, "pkce", &login_state).map_err(other)?);
     let redirect = redirect_uri(state);
     let tokens: Tokens = fetch_json(
         state,
@@ -425,67 +430,88 @@ async fn finish(
             ("grant_type", "authorization_code"),
             ("code", code.as_str()),
             ("redirect_uri", redirect.as_str()),
-            ("client_id", config.client_id.as_str()),
-            ("client_secret", config.client_secret.expose()),
+            ("client_id", settings.client_id.as_str()),
+            ("client_secret", settings.client_secret.expose()),
             ("code_verifier", verifier.as_str()),
         ]),
     )
     .await
     .map_err(other)?;
-    let claims = verify_id_token(state, config, &discovery, &tokens.id_token)
+    let keys: JwkSet = fetch_json(state, &discovery.jwks_uri, None)
         .await
         .map_err(other)?;
-    let expected_nonce = derived(config, "nonce", &login_state).map_err(other)?;
-    if claims.nonce.as_deref() != Some(expected_nonce.as_str()) {
+    let mut claims = verify(
+        provider,
+        &discovery,
+        &keys,
+        &tokens.id_token,
+        Some(&settings.client_id),
+    )
+    .map_err(other)?;
+    let expected_nonce = derived(settings, "nonce", &login_state).map_err(other)?;
+    if claims.get("nonce").and_then(Value::as_str) != Some(expected_nonce.as_str()) {
         return Err(Failure::Other);
     }
-    if claims.sub.is_empty() || claims.sub.len() > 255 {
-        return Err(Failure::Other);
+    let subject = claims
+        .get("sub")
+        .and_then(Value::as_str)
+        .filter(|sub| !sub.is_empty() && sub.len() <= 255)
+        .ok_or(Failure::Other)?
+        .to_owned();
+    // Claims the issuer put only in the access token, such as a client's
+    // roles: read when it is a token the issuer signed, never over the ID
+    // token's own.
+    if let Some(access) = tokens.access_token.as_deref()
+        && access.split('.').count() == 3
+        && let Ok(Value::Object(extra)) = verify(provider, &discovery, &keys, access, None)
+        && let Value::Object(own) = &mut claims
+    {
+        for (key, value) in extra {
+            own.entry(key).or_insert(value);
+        }
     }
-    let established = crate::tenancy::system("auth.oidc", async {
+    let (email, email_verified) = identity::email_of(provider, &claims);
+    let verified = identity::Verified {
+        provider_session_id: claims.get("sid").and_then(Value::as_str).map(str::to_owned),
+        subject,
+        claims,
+        email,
+        email_verified,
+    };
+    let (established, fresh) = crate::tenancy::system("auth.oidc", async {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        let user_id = match resolve(&mut transaction, config, &claims, &attempt).await? {
-            Ok(user_id) => user_id,
-            Err(failure) => return Ok(Err(failure)),
-        };
-        let row = sqlx::query_as::<_, (Uuid, String, String, i64)>(
-            "SELECT person.actor_id, person.login_name, person.display_name, \
-                 person.authentication_epoch \
-             FROM users person JOIN actors account ON account.id = person.actor_id \
-             WHERE person.id = $1 AND person.status = 'active' AND account.status = 'active' \
-             FOR SHARE OF person, account",
+        let (user_id, fresh) = match identity::resolve(
+            &mut transaction,
+            provider,
+            &verified,
+            attempt.link_session_id,
+            identity::SignUp::FromClaims,
         )
-        .bind(user_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((actor_id, login_name, display_name, authentication_epoch)) = row else {
-            return Ok(Err(Failure::Other));
+        .await?
+        {
+            Ok(found) => found,
+            Err(refused) => return Ok(Err(Failure::Refused(refused))),
         };
-        let established = establish_session_in_transaction(
-            &state.config,
+        let Some(established) = identity::establish(
+            state,
             headers,
             &mut transaction,
-            SessionIdentity {
-                user_id,
-                actor_id,
-                actor_kind: "human".into(), // kind-check: mechanical (a person signing in with a browser)
-                login_name,
-                display_name,
-                authentication_epoch,
-            },
+            provider,
+            &verified,
+            user_id,
         )
-        .await?;
-        crate::account_security::record_sign_in_method(
-            &mut transaction,
-            established.principal.session_id,
-            "oidc",
-        )
-        .await?;
+        .await?
+        else {
+            return Ok(Err(Failure::Other));
+        };
         transaction.commit().await?;
-        Ok::<_, AppError>(Ok(established))
+        Ok::<_, AppError>(Ok((established, fresh.then_some(user_id))))
     })
     .await
     .map_err(other)??;
+    if let Some(user_id) = fresh {
+        identity::take_picture(state, provider, &verified.claims, user_id).await;
+    }
     let location = if attempt.link_session_id.is_some() {
         "/settings/account/profile".to_owned()
     } else {
@@ -514,14 +540,17 @@ async fn finish(
     Ok(response)
 }
 
-/// Checks the ID token's signature against the issuer's published keys,
-/// its issuer, audience and expiry.
-async fn verify_id_token(
-    state: &AppState,
-    config: &OidcConfig,
+/// Checks a token's signature against the issuer's published keys, its
+/// issuer and expiry, and its audience when one is given (an access token
+/// is often meant for another audience, and came straight from the token
+/// endpoint). Its claims, as sent.
+fn verify(
+    provider: &Provider,
     discovery: &Discovery,
+    keys: &JwkSet,
     token: &str,
-) -> Result<Claims, AppError> {
+    audience: Option<&str>,
+) -> Result<Value, AppError> {
     let header = jsonwebtoken::decode_header(token).map_err(|_| AppError::InvalidCredentials)?;
     let algorithm = header.alg;
     if !matches!(
@@ -529,12 +558,14 @@ async fn verify_id_token(
         Algorithm::RS256
             | Algorithm::RS384
             | Algorithm::RS512
+            | Algorithm::PS256
+            | Algorithm::PS384
+            | Algorithm::PS512
             | Algorithm::ES256
             | Algorithm::ES384
     ) {
         return Err(AppError::InvalidCredentials);
     }
-    let keys: JwkSet = fetch_json(state, &discovery.jwks_uri, None).await?;
     let key = match header.kid.as_deref() {
         Some(kid) => keys.find(kid),
         None if keys.keys.len() == 1 => keys.keys.first(),
@@ -543,206 +574,186 @@ async fn verify_id_token(
     .ok_or(AppError::InvalidCredentials)?;
     let key = DecodingKey::from_jwk(key).map_err(|_| AppError::InvalidCredentials)?;
     let mut validation = Validation::new(algorithm);
-    validation.set_issuer(&[config.issuer.as_str(), discovery.issuer.as_str()]);
-    validation.set_audience(&[config.client_id.as_str()]);
-    validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+    validation.set_issuer(&[provider.issuer.as_str(), discovery.issuer.as_str()]);
+    match audience {
+        Some(audience) => {
+            validation.set_audience(&[audience]);
+            validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        }
+        None => {
+            validation.validate_aud = false;
+            validation.set_required_spec_claims(&["exp", "iss"]);
+        }
+    }
     validation.leeway = 60;
-    jsonwebtoken::decode::<Claims>(token, &key, &validation)
+    let claims = jsonwebtoken::decode::<Value>(token, &key, &validation)
         .map(|data| data.claims)
-        .map_err(|_| AppError::InvalidCredentials)
+        .map_err(|_| AppError::InvalidCredentials)?;
+    if !claims.is_object() {
+        return Err(AppError::InvalidCredentials);
+    }
+    Ok(claims)
 }
 
-/// The account this identity signs in to, linking or making one as the
-/// rules say.
-async fn resolve(
-    transaction: &mut Transaction<'_, Postgres>,
-    config: &OidcConfig,
-    claims: &Claims,
-    attempt: &Attempt,
-) -> Result<Result<Uuid, Failure>, AppError> {
-    let existing = sqlx::query_scalar::<_, Uuid>(
-        "SELECT user_id FROM oidc_identities WHERE issuer = $1 AND subject = $2 FOR UPDATE",
-    )
-    .bind(&config.issuer)
-    .bind(&claims.sub)
-    .fetch_optional(&mut **transaction)
-    .await?;
-    let linking = match attempt.link_session_id {
-        Some(session) => Some(
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT session.user_id FROM sessions session \
-                 JOIN users person ON person.id = session.user_id \
-                 WHERE session.id = $1 AND session.revoked_at IS NULL \
-                   AND session.absolute_expires_at > now() AND session.idle_expires_at > now() \
-                   AND session.authentication_epoch = person.authentication_epoch \
-                   AND person.status = 'active'",
-            )
-            .bind(session)
-            .fetch_optional(&mut **transaction)
-            .await?
-            .ok_or(AppError::AuthenticationRequired)?,
+/// Where the browser goes to sign out at the issuer too, after signing out
+/// here, when the provider is set to and the issuer offers it. Back here
+/// afterwards, to the sign-in page, which then doesn't start a sign-in by
+/// itself.
+pub(super) async fn logout_address(state: &AppState, provider: &Provider) -> Option<String> {
+    let ProviderKind::Oidc(settings) = &provider.kind else {
+        return None;
+    };
+    if !settings.logout_at_provider {
+        return None;
+    }
+    let discovery = match discover(state, provider).await {
+        Ok(discovery) => discovery,
+        Err(error) => {
+            tracing::warn!(%error, provider = %provider.id, "the issuer's sign-out address wasn't found");
+            return None;
+        }
+    };
+    let mut url = url::Url::parse(discovery.end_session_endpoint.as_deref()?).ok()?;
+    let local = state.config.environment == Environment::Development
+        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
+    if url.scheme() != "https" && !local {
+        return None;
+    }
+    url.query_pairs_mut().extend_pairs([
+        ("client_id", settings.client_id.as_str()),
+        (
+            "post_logout_redirect_uri",
+            &format!("{}/sign-in?signedOut=1", public_origin(state)),
         ),
-        None => None,
-    };
-    if let Some(existing) = existing {
-        if linking.is_some_and(|user| user != existing) {
-            return Ok(Err(Failure::LinkedElsewhere));
-        }
-        return Ok(Ok(existing));
+    ]);
+    Some(url.to_string())
+}
+
+#[derive(Deserialize)]
+struct LogoutForm {
+    logout_token: Option<String>,
+}
+
+const BACKCHANNEL_EVENT: &str = "http://schemas.openid.net/event/backchannel-logout";
+
+/// `POST /auth/oidc/backchannel-logout`: an issuer telling this server that
+/// someone signed out there (OpenID Connect Back-Channel Logout 1.0). The
+/// logout token is checked like an ID token, against the configured
+/// provider whose issuer it names; then the sessions it started for that
+/// identity, or that one session (`sid`), end.
+async fn backchannel_logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Form(form): Form<LogoutForm>,
+) -> Response {
+    let address = crate::rate_limit::client_address(&state.config, &headers);
+    if let Err(error) = state.rate_limits.check_oidc_ceremony(address).await {
+        return error.into_response();
     }
-    let email = claims.verified_email();
-    let user_id = if let Some(user) = linking {
-        user
-    } else if let Some(user) = match &email {
-        Some(email) => {
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT address.user_id FROM user_email_addresses address \
-                 JOIN users person ON person.id = address.user_id \
-                 WHERE lower(address.address) = $1 AND address.verified_at IS NOT NULL \
-                   AND person.status = 'active'",
-            )
-            .bind(email)
-            .fetch_optional(&mut **transaction)
-            .await?
+    let answer = |status: StatusCode| {
+        let mut response = status.into_response();
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    };
+    match end_by_logout_token(&state, form.logout_token.as_deref()).await {
+        Ok(()) => answer(StatusCode::OK),
+        Err(error) => {
+            tracing::info!(%error, "a back-channel logout was refused");
+            answer(StatusCode::BAD_REQUEST)
         }
+    }
+}
+
+async fn end_by_logout_token(state: &AppState, token: Option<&str>) -> Result<(), AppError> {
+    let token = token
+        .filter(|token| token.len() <= 16 * 1024)
+        .ok_or(AppError::Validation("logout_token"))?;
+    // Which issuer: read unverified, then verified against that issuer's
+    // own keys below.
+    let payload = token
+        .split('.')
+        .nth(1)
+        .and_then(|part| URL_SAFE_NO_PAD.decode(part).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .ok_or(AppError::InvalidCredentials)?;
+    let issuer = payload
+        .get("iss")
+        .and_then(Value::as_str)
+        .map(|iss| iss.trim_end_matches('/'))
+        .ok_or(AppError::InvalidCredentials)?;
+    let provider = state
+        .config
+        .sign_in
+        .by_issuer(issuer)
+        .ok_or(AppError::InvalidCredentials)?;
+    let ProviderKind::Oidc(settings) = &provider.kind else {
+        return Err(AppError::InvalidCredentials);
+    };
+    let discovery = discover(state, provider).await?;
+    let keys: JwkSet = fetch_json(state, &discovery.jwks_uri, None).await?;
+    let header = jsonwebtoken::decode_header(token).map_err(|_| AppError::InvalidCredentials)?;
+    let key = match header.kid.as_deref() {
+        Some(kid) => keys.find(kid),
+        None if keys.keys.len() == 1 => keys.keys.first(),
         None => None,
-    } {
-        user
-    } else if config.allow_signup
-        && let Some(email) = &email
+    }
+    .ok_or(AppError::InvalidCredentials)?;
+    let key = DecodingKey::from_jwk(key).map_err(|_| AppError::InvalidCredentials)?;
+    let mut validation = Validation::new(header.alg);
+    validation.set_issuer(&[provider.issuer.as_str(), discovery.issuer.as_str()]);
+    validation.set_audience(&[settings.client_id.as_str()]);
+    // A logout token need not expire; it must say when it was made.
+    validation.set_required_spec_claims(&["iss", "aud", "iat"]);
+    validation.validate_exp = false;
+    validation.leeway = 60;
+    let claims = jsonwebtoken::decode::<Value>(token, &key, &validation)
+        .map_err(|_| AppError::InvalidCredentials)?
+        .claims;
+    let iat = claims.get("iat").and_then(Value::as_i64).unwrap_or(0);
+    let now = chrono::Utc::now().timestamp();
+    if (now - iat).abs() > 5 * 60
+        || claims.get("nonce").is_some()
+        || !claims
+            .get("events")
+            .and_then(|events| events.get(BACKCHANNEL_EVENT))
+            .is_some_and(Value::is_object)
     {
-        new_person(transaction, claims, email).await?
-    } else {
-        return Ok(Err(Failure::Unlinked));
-    };
-    sqlx::query(
-        "INSERT INTO oidc_identities (issuer, subject, user_id, email) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(&config.issuer)
-    .bind(&claims.sub)
-    .bind(user_id)
-    .bind(email.as_deref())
-    .execute(&mut **transaction)
-    .await?;
-    if let (Some(email), Some((domain, workspace))) = (&email, &config.join) {
-        let in_domain = email
-            .rsplit_once('@')
-            .is_some_and(|(_, at)| at.eq_ignore_ascii_case(domain));
-        if in_domain {
-            join(transaction, user_id, workspace).await?;
-        }
+        return Err(AppError::InvalidCredentials);
     }
-    Ok(Ok(user_id))
-}
-
-/// A new person for a verified email the issuer vouched for, with a login
-/// name from the issuer's preferred name or the email, made unique.
-async fn new_person(
-    transaction: &mut Transaction<'_, Postgres>,
-    claims: &Claims,
-    email: &str,
-) -> Result<Uuid, AppError> {
-    let wanted = claims
-        .preferred_username
-        .as_deref()
-        .and_then(|name| normalize_login_name(name).ok())
-        .or_else(|| {
-            let local = email.split('@').next().unwrap_or_default();
-            let cleaned = local
-                .chars()
-                .filter(|character| {
-                    character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
-                })
-                .collect::<String>();
-            normalize_login_name(cleaned.trim_matches(|c: char| !c.is_ascii_alphanumeric())).ok()
-        })
-        .unwrap_or_else(|| "person".to_owned());
-    let mut login = wanted.clone();
-    for suffix in 2..1000 {
-        let taken = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM users WHERE login_name = $1)",
-        )
-        .bind(&login)
-        .fetch_one(&mut **transaction)
-        .await?;
-        if !taken {
-            break;
-        }
-        login = format!("{}{suffix}", wanted.chars().take(58).collect::<String>());
+    let subject = claims.get("sub").and_then(Value::as_str);
+    let sid = claims.get("sid").and_then(Value::as_str);
+    if subject.is_none() && sid.is_none() {
+        return Err(AppError::InvalidCredentials);
     }
-    let name = claims
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|name| {
-            !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(char::is_control)
-        })
-        .unwrap_or(login.as_str())
-        .to_owned();
-    // One way to create a person (K1.29).
-    let person = crate::accounts::create_person(
-        transaction,
-        crate::accounts::NewPerson {
-            login_name: &login,
-            display_name: &name,
-            default_workspace: None,
-            created_by: None,
-            claimed: true,
-        },
-    )
+    let ended = crate::tenancy::system("auth.oidc", async {
+        let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+        let user_id = match subject {
+            Some(subject) => {
+                let linked = sqlx::query_scalar::<_, Uuid>(
+                    "SELECT user_id FROM sign_in_identities WHERE issuer = $1 AND subject = $2",
+                )
+                .bind(&provider.issuer)
+                .bind(subject)
+                .fetch_optional(&mut *transaction)
+                .await?;
+                match linked {
+                    Some(user_id) => Some(user_id),
+                    // Nobody here: nothing to end.
+                    None => return Ok(Vec::new()),
+                }
+            }
+            None => None,
+        };
+        let ended =
+            identity::end_sessions(&mut transaction, &provider.issuer, user_id, sid).await?;
+        transaction.commit().await?;
+        Ok::<_, AppError>(ended)
+    })
     .await?;
-    // The issuer verified the address; it is theirs here too.
-    sqlx::query(
-        "INSERT INTO user_email_addresses (user_id, address, verified_at) VALUES ($1, $2, now()) \
-         ON CONFLICT DO NOTHING",
-    )
-    .bind(person.user_id)
-    .bind(email)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(person.user_id)
-}
-
-/// Joins the configured workspace, by its address, as a member.
-async fn join(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: Uuid,
-    workspace_slug: &str,
-) -> Result<(), AppError> {
-    let Some(workspace) = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM organizations WHERE slug = $1 AND lifecycle = 'active'",
-    )
-    .bind(workspace_slug)
-    .fetch_optional(&mut **transaction)
-    .await?
-    else {
-        return Ok(());
-    };
-    let (account, name, login) = sqlx::query_as::<_, (Uuid, String, String)>(
-        "SELECT actor_id, display_name, login_name FROM users WHERE id = $1",
-    )
-    .bind(user_id)
-    .fetch_one(&mut **transaction)
-    .await?;
-    crate::invitations::engine::admit(
-        transaction,
-        crate::invitations::engine::Admission {
-            workspace_id: workspace,
-            account_id: account,
-            role: "member",
-            role_id: None,
-            display_name: &name,
-            handle: &login,
-        },
-    )
-    .await?;
-    sqlx::query(
-        "UPDATE users SET default_organization_id = COALESCE(default_organization_id, $2) \
-         WHERE id = $1",
-    )
-    .bind(user_id)
-    .bind(workspace)
-    .execute(&mut **transaction)
-    .await?;
+    for session in ended {
+        crate::realtime::ephemeral::revoke_session(state, session).await;
+    }
     Ok(())
 }

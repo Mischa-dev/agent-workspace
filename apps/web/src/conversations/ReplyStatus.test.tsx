@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ReplyStatusList } from './ReplyStatus'
 import type { ReplyRequest } from './types'
 
-const agent = { id: 'agent-1', kind: 'external_agent', displayName: 'Codex', handle: 'codex', avatarUrl: null }
+const agent = { id: 'agent-1', kind: 'external_agent' as const, displayName: 'Codex', handle: 'codex', avatarUrl: null }
 
 function request(overrides: Partial<ReplyRequest>): ReplyRequest {
   return {
@@ -47,6 +47,33 @@ describe('ReplyStatusList', () => {
     expect(onRetry).toHaveBeenCalledWith('request-1')
   })
 
+  it('takes back what waits its turn, and leaves the Stop to the answer being written', async () => {
+    const onStop = vi.fn().mockResolvedValue(undefined)
+    const { rerender } = render(
+      <ReplyStatusList
+        conversationId="c-1"
+        onRetry={vi.fn()}
+        onStop={onStop}
+        requests={[request({ status: 'pending', progress: null, queued: true, followsRequestId: 'request-0' })]}
+      />,
+    )
+    expect(screen.getByText('Codex will do this next')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Why?' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t ask Codex this next' }))
+    await waitFor(() => expect(onStop).toHaveBeenCalledWith('request-1'))
+
+    rerender(
+      <ReplyStatusList
+        conversationId="c-1"
+        onRetry={vi.fn()}
+        onStop={onStop}
+        requests={[request({ status: 'pending', progress: null, followsRequestId: 'request-0' })]}
+      />,
+    )
+    expect(screen.getByText('Passed on to Codex while it works')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
   it('has no Stop for people who can’t post, and says when a follow-up waits', () => {
     render(
       <ReplyStatusList
@@ -54,7 +81,27 @@ describe('ReplyStatusList', () => {
         requests={[request({ id: 'request-2', status: 'pending', required: false, followsRequestId: 'request-1' })]}
       />,
     )
-    expect(screen.getByText('Codex will pick this up after what it’s working on')).toBeVisible()
+    expect(screen.getByText('Passed on to Codex while it works')).toBeVisible()
     expect(screen.queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps an optional pass quiet, and folds several agents into one line that opens', () => {
+    const mara = { ...agent, id: 'agent-2', displayName: 'Mara', handle: 'mara' }
+    const { rerender } = render(
+      <ReplyStatusList onRetry={vi.fn()} requests={[request({ status: 'passed', required: false, progress: null })]} />,
+    )
+    expect(screen.queryByRole('list', { name: 'Replies' })).not.toBeInTheDocument()
+
+    rerender(
+      <ReplyStatusList
+        onRetry={vi.fn()}
+        requests={[request({}), request({ id: 'request-2', agent: mara, status: 'pending', progress: null })]}
+      />,
+    )
+    const summary = screen.getByRole('button', { name: /Codex is working · 1 waiting/ })
+    expect(screen.queryByText(/Waiting for Mara/)).not.toBeInTheDocument()
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/Waiting for Mara/)).toBeVisible()
   })
 })

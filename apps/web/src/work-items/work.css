@@ -232,6 +232,10 @@
   color: var(--content-fg-muted);
 }
 
+.aw-tasks__summary .aw-btn {
+  margin-inline-start: auto;
+}
+
 .aw-tasks__table .aw-table__body .aw-table__row {
   cursor: default;
 }
@@ -309,7 +313,7 @@
   flex: 1;
   min-width: 0;
   color: var(--content-fg);
-  font: var(--t-ui-strong);
+  font: var(--t-ui);
   text-decoration: none;
 }
 
@@ -1233,13 +1237,25 @@
 }
 
 .aw-taskprops--pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--content-border);
 }
 
 .aw-pills__item {
-  display: contents;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.aw-fieldname {
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+  overflow-wrap: anywhere;
 }
 
 /* A read-only task leaves out the fields nobody filled in. */
@@ -1253,12 +1269,12 @@
   gap: var(--space-1-5);
   min-width: 0;
   max-width: 100%;
-  height: 28px;
+  height: 32px;
   min-height: 0;
-  padding: 0 var(--space-2-5);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
-  background: var(--surface-raised);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
   font: var(--t-small);
   font-weight: var(--weight-medium);
   color: var(--content-fg);
@@ -1267,7 +1283,7 @@
 }
 
 .aw-taskprops .aw-pill:hover:not(:disabled, .is-static) {
-  background: var(--content-hover);
+  border-color: var(--control-border);
 }
 
 .aw-taskprops .aw-pill.is-empty {
@@ -1283,11 +1299,23 @@
 }
 
 .aw-pill .aw-prop__text {
-  max-width: 180px;
+  max-width: 100%;
+}
+
+.aw-taskprops .aw-pill:has(.aw-labels) {
+  height: auto;
+  min-height: 32px;
+  padding-block: var(--space-1);
+}
+
+.aw-pill .aw-label {
+  padding: 0;
+  background: transparent;
 }
 
 .aw-pill .aw-labels {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  max-height: 44px;
   overflow: hidden;
 }
 
@@ -1625,7 +1653,7 @@ span.aw-taskstart__fix {
   }
 
   .aw-taskprops--pills {
-    align-items: center;
+    align-items: start;
   }
 
   .aw-task__saving:not(:empty) {
@@ -2109,136 +2137,6 @@ span.aw-taskstart__fix {
     flex-direction: column;
   }
 }
-
-/* Workflow settings */
-.aw-wf {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.aw-wf__entries {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.aw-wf__entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.aw-wf__position {
-  width: 20px;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-  text-align: right;
-}
-
-.aw-wf__name {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-
-.aw-wf__category {
-  flex: 0 1 160px;
-}
-
-.aw-wf__default,
-.aw-wf__count {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-  white-space: nowrap;
-}
-
-.aw-wf__count {
-  min-width: 64px;
-}
-
-/* The kit's checkbox look, for the default radio and the matrix's checkboxes. */
-.aw-wf__mark {
-  position: relative;
-  display: inline-grid;
-  vertical-align: middle;
-}
-
-.aw-wf__mark .aw-check__input {
-  top: 0;
-}
-
-.aw-wf__mark .aw-check__box {
-  margin-top: 0;
-}
-
-.aw-wf__radio {
-  border-radius: var(--radius-full);
-}
-
-.aw-check__input:checked + .aw-wf__radio {
-  box-shadow: inset 0 0 0 3.5px var(--surface-raised);
-}
-
-.aw-wf__buttons {
-  display: inline-flex;
-  margin-left: auto;
-}
-
-.aw-wf__moves {
-  display: grid;
-  gap: var(--space-3);
-  max-width: 420px;
-}
-
-.aw-wf__matrix-scroll {
-  max-width: 100%;
-  margin-top: var(--space-3);
-  overflow-x: auto;
-}
-
-.aw-wf__matrix {
-  border-collapse: collapse;
-  font: var(--t-small);
-}
-
-.aw-wf__matrix th,
-.aw-wf__matrix td {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--content-border);
-  text-align: center;
-  white-space: nowrap;
-}
-
-.aw-wf__matrix th[scope='row'] {
-  text-align: left;
-}
-
-.aw-wf__corner,
-.aw-wf__self {
-  color: var(--content-fg-muted);
-}
-
-.aw-wf__save {
-  position: sticky;
-  bottom: 0;
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--content-border);
-  background: var(--content-bg);
-}
-
-.aw-wf__savebuttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
 
 /* A custom field's list cell (AWD-89): one line, clipped, like the other cells. */
 .aw-tasks__field {

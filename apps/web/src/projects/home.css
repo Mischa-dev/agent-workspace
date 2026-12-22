@@ -1,15 +1,340 @@
 /* Home (P3). Loads with the Home page. */
 
-.aw-home__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-  gap: 0 var(--space-8);
-  align-items: start;
+/* Two panes that scroll on their own: what is going on, and the one you have open. */
+.aw-main--home {
+  overflow: hidden;
 }
 
-.aw-home__column {
+.aw-home {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.aw-home__queue,
+.aw-home__pane {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.aw-home__queue {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2) var(--space-8);
+  border-inline-end: 1px solid var(--content-border);
+}
+
+.aw-home__item,
+.aw-home__day {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+.aw-home__day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.aw-home__day .aw-pagesection {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.aw-home__day > .aw-pagehead + .aw-pagesection,
+.aw-home__day > .aw-home__setup + .aw-pagesection {
+  border: 0;
+  padding-top: 0;
+}
+
+/* The opened item is the page here, not a card beside a list. */
+.aw-home__item .aw-inbox__card {
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.aw-home__item .aw-inbox__card-title,
+.aw-home__item .aw-inbox__card > .aw-decision .aw-decision__title {
+  font: var(--t-title);
+  text-wrap: pretty;
+}
+
+.aw-home__item .aw-inbox__card > .aw-decision {
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.aw-home__item .aw-inbox__actions {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--content-border);
+}
+
+/* The queue beside it does what closing would. */
+.aw-home__item .aw-inbox__close {
+  display: none;
+}
+
+/* The queue: one kind of row for questions, people at work and news. */
+.aw-queue {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.aw-queue ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-queue__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-queue__label a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.aw-queue__label a:hover {
+  color: var(--content-fg);
+}
+
+.aw-queue__label span {
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-queue__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: var(--space-2-5);
+  align-items: start;
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--content-fg);
+  font: var(--t-ui);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.aw-queue__row:hover {
+  background: var(--content-hover);
+}
+
+.aw-queue__row[aria-current] {
+  background: var(--accent-soft);
+}
+
+.aw-queue__row:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-queue__today {
+  align-items: center;
+  padding-block: var(--space-1-5);
+}
+
+.aw-queue__words {
   display: grid;
   min-width: 0;
+}
+
+.aw-queue__words > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-queue__words > strong {
+  font: var(--t-ui);
+}
+
+.aw-queue__row.is-new .aw-queue__words > strong {
+  font: var(--t-ui-strong);
+}
+
+.aw-queue__words > span,
+.aw-queue__row > time {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-queue__row > time {
+  line-height: calc(20px * var(--text-scale));
+  white-space: nowrap;
+}
+
+.aw-queue__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--content-fg-muted);
+}
+
+.aw-queue__icon.is-failed {
+  color: var(--danger);
+}
+
+.aw-queue__none {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-queue__rest {
+  display: block;
+  padding-inline-start: calc(24px + var(--space-2) + var(--space-2-5));
+  color: var(--content-fg-muted);
+}
+
+.aw-queue__more {
+  padding-inline: var(--space-2);
+  font: var(--t-small);
+}
+
+/* Hand something over: a box to write in, and who gets it. */
+.aw-handover {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+
+.aw-handover:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+.aw-handover textarea {
+  width: 100%;
+  min-height: 28px;
+  max-height: 12lh;
+  padding: var(--space-1);
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--content-fg);
+  font: var(--t-body);
+  resize: none;
+}
+
+.aw-handover textarea::placeholder {
+  color: var(--content-fg-muted);
+}
+
+.aw-handover__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.aw-handover__who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-control-sm);
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--content-fg);
+  font: var(--t-ui);
+  cursor: pointer;
+}
+
+.aw-handover__who:hover {
+  background: var(--content-hover);
+}
+
+.aw-handover__who:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+}
+
+/* Projects: small cards, so six fit without a scroll. */
+.aw-home__projects {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-projectcard {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  text-decoration: none;
+}
+
+.aw-projectcard:hover {
+  background: var(--content-hover);
+}
+
+.aw-projectcard:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.aw-projectcard > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.aw-projectcard strong,
+.aw-projectcard span span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-projectcard strong {
+  font: var(--t-ui-strong);
+}
+
+.aw-projectcard span span {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-projectcard span .is-waiting {
+  color: var(--warning);
 }
 
 .aw-home__quiet {
@@ -18,53 +343,118 @@
   color: var(--content-fg-muted);
 }
 
-.aw-home__key {
-  font: var(--t-code);
-  color: var(--content-fg-muted);
-}
-
-/* Empty sections folded into one line: "Nothing needs you and no agents are working." */
-.aw-home__allquiet {
-  margin: 0 0 var(--space-2);
-  font: var(--t-body);
-  color: var(--content-fg-muted);
-}
-
-/* "And 3 more in the inbox." under a list. */
 .aw-home__more {
   margin: var(--space-2) 0 0;
   font: var(--t-small);
   color: var(--content-fg-muted);
 }
 
-.aw-home__setup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-  padding: var(--space-4);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+@media (max-width: 860px) {
+  .aw-main--home {
+    overflow-y: auto;
+  }
+
+  .aw-home {
+    display: block;
+    height: auto;
+  }
+
+  .aw-home__queue,
+  .aw-home__pane {
+    overflow: visible;
+  }
+
+  .aw-home__queue {
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    border: 0;
+  }
+
+  .aw-home__item,
+  .aw-home__day {
+    padding: var(--space-4) var(--space-4) var(--space-12);
+  }
+
+  .aw-queue__group:has(> .aw-queue__today),
+  .aw-home[data-showing='item'] .aw-home__queue {
+    display: none;
+  }
+
+  .aw-queue__row {
+    min-height: 52px;
+    padding-inline: var(--space-1);
+  }
+
+  .aw-queue__label,
+  .aw-queue__none {
+    padding-inline: var(--space-1);
+  }
+
+  .aw-handover textarea {
+    min-height: 40px;
+    font-size: 16px; /* design-exception: smaller than this and a phone zooms in when it is tapped */
+  }
+
+  .aw-handover__who {
+    min-height: 44px;
+  }
 }
 
-.aw-home__setup-title {
-  margin: 0;
+.aw-home__setup,
+.aw-home__continue {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aw-home__setup {
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-5);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+
+.aw-home__continue {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  text-decoration: none;
+}
+
+.aw-home__continue > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.aw-home__continue strong {
+  color: var(--content-fg);
   font: var(--t-ui-strong);
 }
 
-.aw-home__setup-text {
-  margin: var(--space-1) 0 0;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
+.aw-home__continue:hover strong {
+  text-decoration: underline;
 }
 
-.aw-home__setup-actions {
-  display: flex;
-  gap: var(--space-2);
+.aw-home__progress,
+.aw-home__next {
+  margin-inline-start: var(--space-3);
+}
+
+@media (max-width: 860px) {
+  .aw-home__next {
+    display: block;
+    margin-inline-start: 0;
+  }
+
+  .aw-home__setup {
+    margin-bottom: var(--space-3);
+  }
+
+  .aw-home__continue {
+    min-height: 44px;
+  }
 }
 
 .aw-home__capacity {

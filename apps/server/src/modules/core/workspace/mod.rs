@@ -27,6 +27,7 @@ impl CoreModule for Module {
         module.operations(crate::settings::ops::register_ops);
         module.operations(crate::workspace::admin_ops::register_ops);
         module.operations(crate::notifications::ops::register_ops);
+        module.operations(crate::server_problems::ops::register_ops);
         module.routes(crate::profiles::router);
         module.operations(crate::modules::built::ops::register_ops);
         module.operations(crate::modules::connected::ops::register_ops);
@@ -38,6 +39,7 @@ impl CoreModule for Module {
         module.operations(crate::links::ops::register_ops);
         module.operations(crate::files::ops::register_ops);
         module.operations(crate::files::tool_ops::register_ops);
+        module.operations(crate::link_attachments::ops::register_ops);
         module.operations(crate::export::ops::register_ops);
         module.operations(crate::metering::ops::register_ops);
         module.operations(crate::budgets::ops::register_ops);
@@ -49,6 +51,9 @@ impl CoreModule for Module {
         module.operations(crate::spaces::ops::register_ops);
         module.operations(crate::spaces::members::register_ops);
         module.operations(crate::docs::ops::register_ops);
+        module.operations(crate::shared::register_ops);
+        module.operations(crate::template_library::ops::register_ops);
+        module.routes(crate::shared::router);
         module.operations(crate::memberships::expiry::register_ops);
         module.routes(crate::spaces::invite_links::router);
         module.operations(crate::workspace::ops::register_ops);

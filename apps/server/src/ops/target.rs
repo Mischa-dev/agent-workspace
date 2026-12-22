@@ -279,6 +279,13 @@ const KINDS: &[(&str, &str)] = &[
          WHERE proposal.id = $1 \
            AND subject_visible_to(proposal.thing_kind, proposal.thing_id, $2)",
     ),
+    // AWD-340: an artifact, for whoever reads its space (a private one
+    // lives in someone's own space).
+    (
+        "artifact",
+        "SELECT workspace_id, space_id FROM artifacts \
+         WHERE id = $1 AND space_readable_by(space_id, $2)",
+    ),
     (
         "sheet",
         "SELECT project.organization_id, project.id FROM sheets sheet \
@@ -392,6 +399,23 @@ const KINDS: &[(&str, &str)] = &[
          WHERE file.id = $1 AND $2::uuid IS NOT NULL \
            AND (conversation.id IS NULL OR conversation_visible_to(conversation.id, $2))",
     ),
+    // AWD-339: an attached link, where what it is on is seen: a message's
+    // in its conversation (not removed), a page's by page_visible_to, a
+    // task's in its space (the operation checks seeing tasks there). One in
+    // a DM or group is found as its conversation is.
+    (
+        "link_attachment",
+        "SELECT link.workspace_id, link.space_id FROM link_attachments link \
+         WHERE link.id = $1 AND link.removed_at IS NULL AND $2::uuid IS NOT NULL \
+           AND (link.message_id IS NULL OR (EXISTS ( \
+                    SELECT 1 FROM messages message \
+                    WHERE message.id = link.message_id AND message.removed_at IS NULL) \
+                AND conversation_visible_to(link.conversation_id, $2) \
+                AND (link.space_id IS NULL OR EXISTS (SELECT 1 FROM project_memberships membership \
+                  WHERE membership.project_id = link.space_id AND membership.actor_id = $2 \
+                    AND membership.enabled)))) \
+           AND (link.page_id IS NULL OR page_visible_to(link.page_id, $2))",
+    ),
     // A1.8: a request goes by request_visible_to, which holds its
     // conversation's and run's visibility.
     (
@@ -491,10 +515,14 @@ const PRIVATE_KINDS: &[&str] = &[
     "change_set",
     "proposal",
     "sheet",
+    "artifact",
     "whiteboard",
     "thing",
     "file",
+    "link_attachment",
     "run",
+    // What an agent says and does while it answers in a conversation.
+    "reply_request_seen",
 ];
 
 async fn thing(
@@ -533,6 +561,25 @@ async fn thing(
             return Err(OpError::not_found(what_of(kind)));
         }
     }
+    // What was asked in a conversation is as private as the conversation.
+    if kind == "request"
+        && let Some(requester) = crate::replies::asker::read_bound(&mut *connection, viewer)
+            .await
+            .map_err(|error| OpError::logged("locate", &error))?
+    {
+        let hidden = sqlx::query_scalar::<_, bool>(
+            "SELECT conversation_id IS NOT NULL AND NOT conversation_visible_to(conversation_id, $2) \
+             FROM requests WHERE id = $1",
+        )
+        .bind(id)
+        .bind(requester)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| OpError::logged("locate", &error.into()))?;
+        if hidden {
+            return Err(OpError::not_found(what_of(kind)));
+        }
+    }
     // A conversation or message with no space is in a DM or group.
     let direct = match (kind, space_id) {
         ("conversation", None) => Some(id),
@@ -547,6 +594,15 @@ async fn thing(
         ("file", None) => sqlx::query_scalar::<_, Option<Uuid>>(
             "-- visibility: the file's conversation was just checked through conversation_visible_to\n\
                  SELECT conversation_id FROM files WHERE id = $1 AND project_id IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|error| OpError::logged("locate", &error.into()))?
+        .flatten(),
+        ("link_attachment", None) => sqlx::query_scalar::<_, Option<Uuid>>(
+            "-- visibility: the link's conversation was just checked through conversation_visible_to\n\
+                 SELECT conversation_id FROM link_attachments WHERE id = $1 AND space_id IS NULL",
         )
         .bind(id)
         .fetch_optional(&mut *connection)
@@ -570,6 +626,18 @@ async fn thing(
         .fetch_optional(&mut *connection)
         .await
         .map_err(|error| OpError::logged("locate", &error.into()))?,
+        // What was asked in a DM or group; any other request with no space
+        // is the workspace's.
+        ("request", None) => sqlx::query_scalar::<_, Option<Uuid>>(
+            "-- visibility: the request was just found through request_visible_to\n\
+                 SELECT conversation_id FROM requests \
+                 WHERE id = $1 AND workspace_id = direct_scope_id()",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(|error| OpError::logged("locate", &error.into()))?
+        .flatten(),
         // A registry thing with no space: a DM's or group's conversation,
         // message or file is located at it.
         ("thing", None) => sqlx::query_scalar::<_, Option<Uuid>>(
@@ -614,6 +682,7 @@ fn what_of(kind: &str) -> &'static str {
         "proposal" => "That proposal",
         "change_set" => "That change",
         "sheet" => "That sheet",
+        "artifact" => "That artifact",
         "record" => "That record",
         "form" => "That form",
         "record_template" => "That template",
@@ -627,6 +696,7 @@ fn what_of(kind: &str) -> &'static str {
         "pull_request" => "That pull request",
         "code_watch" => "That watch",
         "file" => "That file",
+        "link_attachment" => "That link",
         _ => "That",
     }
 }

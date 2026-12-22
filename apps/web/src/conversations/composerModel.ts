@@ -1,4 +1,4 @@
-import type { FileAttachment } from '../files/model'
+import type { ComposerLink, FileAttachment } from '../files/model'
 import type {
   ConversationActor,
   ConversationKind,
@@ -6,6 +6,7 @@ import type {
   MessageContentV1,
   MessageNode,
   ReplyTarget,
+  WhileWorking,
 } from './types'
 
 export type ComposerSubmission = {
@@ -15,14 +16,20 @@ export type ComposerSubmission = {
   text?: string
   /** Files uploaded with it, sent by id. */
   attachments?: FileAttachment[]
+  /** External links sent with it (AWD-339). */
+  links?: ComposerLink[]
   /** The people and tasks it names, for showing it formatted while it sends. */
   mentions?: ConversationActor[]
   workItems?: ConversationWorkItemChip[]
   /** The message it replies to, quoted above it. */
   replyTo?: ReplyTarget
+  /** With an agent at work: whether it takes this in now or does it next. */
+  whileWorking?: WhileWorking
 }
 
-/** The content of a message that is only files. */
+export type { ComposerLink }
+
+/** The content of a message that is only files or links. */
 export const BLANK_MESSAGE_CONTENT: MessageContentV1 = { version: 1, nodes: [{ type: 'text', text: '' }] }
 
 export const MAX_MESSAGE_SCALAR_VALUES = 20_000

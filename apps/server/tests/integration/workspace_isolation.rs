@@ -87,7 +87,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/accounts/{id}/avatar",
     "/api/v1/auth/password-reset",
     "/api/v1/auth/session",
-    "/api/v1/auth/workos",
+    "/api/v1/account/sign-in",
     "/api/v1/conversations/{id}/messages/{message_id}",
     "/api/v1/conversations/{id}/messages/{message_id}/revisions",
     "/api/v1/conversations/{id}/notification-level",
@@ -132,6 +132,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/organizations/{organization_id}/secrets",
     "/api/v1/organizations/{organization_id}/transfers/{transfer_id}/archive",
     "/api/v1/organizations/{organization_id}/server",
+    "/api/v1/organizations/{organization_id}/server/sign-in",
     "/api/v1/pages/{id}",
     "/api/v1/pages/{id}/discussion",
     "/api/v1/pages/{id}/document",
@@ -215,6 +216,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/search",
     "/api/v1/settings/effective",
     "/api/v1/settings/registry",
+    "/api/v1/start",
     "/api/v1/things/{id}",
     "/api/v1/things/{kind}/{id}",
     "/api/v1/usage",
@@ -248,6 +250,12 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
          covered in first_run",
     ),
     (
+        "/api/v1/host/agents",
+        "the agents a linked computer was given (AWD-351), signed in with the host's key, \
+         never a person's session; it lists only that computer's agents; covered in \
+         awd351_connect_agents",
+    ),
+    (
         "/api/v1/host/commands",
         "a host's own command queue (A1.12), signed in with the host's key, never a \
          person's session; it lists only that host's commands; covered in a1_host_protocol",
@@ -259,13 +267,24 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
     ),
     (
         "/api/v1/shared/{token}",
-        "a page opened by a link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "a thing opened by a link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
     ),
     (
-        "/api/v1/public/pages/{token}",
-        "a page opened by a public link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "/api/v1/public/things/{token}",
+        "a thing opened by a public link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
+    ),
+    (
+        "/api/v1/shared/{token}/files/{file_id}",
+        "a picture of a page opened by a link's secret token: only a file that page shows, \
+         for whoever the link opens the page for; covered in awd340_sharing \
+         (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
+    ),
+    (
+        "/api/v1/public/things/{token}/files/{file_id}",
+        "the same picture by a public link's secret token, with no session at all; covered \
+         in awd340_sharing (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
     ),
     (
         "/api/v1/forms/{token}",
@@ -638,8 +657,8 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec![],
         ),
         case(
-            "/api/v1/auth/workos",
-            vec!["/api/v1/auth/workos".to_owned()],
+            "/api/v1/account/sign-in",
+            vec!["/api/v1/account/sign-in".to_owned()],
             vec![],
             vec![],
         ),
@@ -793,6 +812,21 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec!["/api/v1/home".to_owned()],
             vec![],
             vec![],
+        ),
+        // AWD-348: a page's reads, each through its own route or operation;
+        // naming another workspace opens none of it (awd348_start).
+        case(
+            "/api/v1/start",
+            vec![
+                "/api/v1/start?path=/".to_owned(),
+                format!("/api/v1/start?path=/projects/{}/work-items", a.project),
+            ],
+            vec![],
+            vec![
+                format!("/api/v1/start?path=/w/{}/home", b.organization),
+                format!("/api/v1/start?path=/projects/{}/work-items", b.project),
+                format!("/api/v1/start?path=/dm/{}", b.dm),
+            ],
         ),
         // A2: what the caller hears, across its own workspaces only.
         case(
@@ -1007,6 +1041,18 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             "/api/v1/organizations/{organization_id}/server",
             vec![format!("/api/v1/organizations/{}/server", a.organization)],
             vec![format!("/api/v1/organizations/{}/server", b.organization)],
+            vec![],
+        ),
+        case(
+            "/api/v1/organizations/{organization_id}/server/sign-in",
+            vec![format!(
+                "/api/v1/organizations/{}/server/sign-in",
+                a.organization
+            )],
+            vec![format!(
+                "/api/v1/organizations/{}/server/sign-in",
+                b.organization
+            )],
             vec![],
         ),
         case(
@@ -2070,6 +2116,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "connected_module_list",
     "file_source_get",
     "file_source_list",
+    "file_store_list",
     "module_panel_list",
     "module_panel_get",
     "my_work_get",
@@ -2485,6 +2532,12 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
                 json!({"workspace": b.organization, "moduleId": b.module.to_string(), "panel": "main"}),
                 json!({"moduleId": b.module.to_string(), "panel": "main", "spaceId": b.project}),
             ],
+            vec![],
+        ),
+        case(
+            "file_store_list",
+            vec![json!({})],
+            vec![json!({"workspace": b.organization})],
             vec![],
         ),
         case(
@@ -3724,6 +3777,91 @@ async fn check_token(
         (0, saved.len() as i64),
         "A's token changed B's saved items"
     );
+
+    // A plain reminder saved through A's token is filed in A, which the
+    // token reaches, not in B (the account's default workspace): it reads
+    // back at once, and nothing is filed where the token can't see it.
+    let (_, body) = call_tool(
+        app,
+        &token,
+        &session,
+        "later_save",
+        json!({"text": "Filed through A's token"}),
+    )
+    .await;
+    let reminder = structured(&body);
+    assert!(
+        succeeded(&reminder["outcome"]),
+        "later_save through A's token: {body}"
+    );
+    let filed_in = sqlx::query_scalar::<_, uuid::Uuid>(
+        "SELECT organization_id FROM saved_items WHERE actor_id = $1 AND note = $2",
+    )
+    .bind(b_owner)
+    .bind("Filed through A's token")
+    .fetch_all(pool)
+    .await
+    .expect("the reminder saved through A's token");
+    assert_eq!(
+        filed_in,
+        vec![a.organization],
+        "filed outside A's token's reach"
+    );
+    // A token held to one space reaches neither workspace's own space: its
+    // plain reminder is refused, not filed in its space, where Inbox may be
+    // off, nor anywhere it can't see.
+    let (status, made) = send_json(
+        app,
+        b.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/credential_create", a.organization),
+            Some("b-owner-in-a-space"),
+            json!({"name": "one space", "space": a.project, "reach": "space"}),
+        ),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{status} {made}");
+    let secret = made["value"]["secret"].as_str().expect("secret");
+    let (status, exchanged) = send_json(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/oauth/token")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "grant_type=client_credentials&client_secret={}",
+                url_encode(secret)
+            )))
+            .expect("token request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    let space_token = exchanged["access_token"]
+        .as_str()
+        .expect("token")
+        .to_owned();
+    let space_session = initialize(app, &space_token).await.expect("token MCP");
+    let (_, body) = call_tool(
+        app,
+        &space_token,
+        &space_session,
+        "later_save",
+        json!({"text": "Filed through one space"}),
+    )
+    .await;
+    assert!(
+        !succeeded(&structured(&body)["outcome"]),
+        "later_save through a one-space token: {body}"
+    );
+    let filed = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM saved_items WHERE actor_id = $1 AND note = $2",
+    )
+    .bind(b_owner)
+    .bind("Filed through one space")
+    .fetch_one(pool)
+    .await
+    .expect("reminders saved through the one-space token");
+    assert_eq!(filed, 0, "a refused reminder was filed anyway");
 
     // A message saved and one scheduled in a DM: while the DM is kept in B,
     // A's token doesn't see them in Later; once it's the account's own

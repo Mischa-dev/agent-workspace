@@ -3,51 +3,6 @@ import { Link, NavLink } from 'react-router-dom'
 
 import { Avatar, Badge, Dots, Icon, IconButton, Menu, RowLabel, type ActorKind, type IconName, type MenuEntry } from '../ui'
 
-/** The sidebar column: a header with the space name and its menu, then the scrolling list. */
-export function SidebarFrame({
-  actions,
-  children,
-  id,
-  label,
-  menu,
-  mobileOpen,
-  title,
-}: {
-  actions?: ReactNode
-  children: ReactNode
-  id: string
-  label: string
-  menu?: MenuEntry[]
-  mobileOpen: boolean
-  title: string
-}) {
-  // The persistent shell (W1.11) keeps this mounted from page to page, so it keeps its own scroll.
-  return (
-    <aside aria-label={label} className="aw-sidebar" data-mobile-open={mobileOpen} data-region="sidebar" id={id}>
-      <header className="aw-sidebar__header">
-        {menu ? (
-          <Menu
-            items={menu}
-            label={`${title} menu`}
-            trigger={
-              <button className="aw-sidebar__title" type="button">
-                <span>{title}</span>
-                <Icon name="chevron-down" />
-              </button>
-            }
-          />
-        ) : (
-          <h2 className="aw-sidebar__title aw-sidebar__title--static">
-            <span>{title}</span>
-          </h2>
-        )}
-        {actions ? <div className="aw-sidebar__actions">{actions}</div> : null}
-      </header>
-      <div className="aw-sidebar__scroll">{children}</div>
-    </aside>
-  )
-}
-
 type RowProps = { keep?: boolean }
 
 /** A collapsible group. Collapsed, it still shows the current row and anything that needs you. */
@@ -129,10 +84,12 @@ export function SidebarLink({
   attentionLabel,
   avatar,
   badge,
+  badgeLabel,
   dataAttention,
   end,
   icon,
   label,
+  mark,
   meta,
   nested = false,
   onNavigate,
@@ -146,13 +103,17 @@ export function SidebarLink({
   attention?: SidebarAttention
   /** Spoken state, for example "Needs your response". */
   attentionLabel?: string
-  avatar?: { name: string; kind: ActorKind; seed?: string }
+  /** `live` also shows how the account is doing now. */
+  avatar?: { name: string; kind: ActorKind; seed?: string; live?: boolean }
   badge?: number
+  /** What the number says aloud, such as "3 need you". */
+  badgeLabel?: string
   dataAttention?: string
   end?: boolean
   icon?: IconName
   keep?: boolean
   label: string
+  mark?: ReactNode
   meta?: string
   nested?: boolean
   onNavigate?: () => void
@@ -169,7 +130,7 @@ export function SidebarLink({
     <>
       {nested ? null : (
         <span className="aw-item__lead">
-          {avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null}
+          {mark ?? (avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} showPresence={avatar.live} size={20} working={avatar.live && attention === 'working'} /> : icon ? <Icon name={icon} /> : null)}
         </span>
       )}
       <RowLabel title={label} />
@@ -177,7 +138,7 @@ export function SidebarLink({
       {attention || badge || meta ? (
         <span className="aw-item__trail">
           {attention ? <AttentionMark kind={attention} /> : null}
-          {badge ? <Badge count={badge} /> : null}
+          {badge ? <Badge count={badge} label={badgeLabel} /> : null}
           {meta ? <span className="aw-item__meta">{meta}</span> : null}
         </span>
       ) : null}

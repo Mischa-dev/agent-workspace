@@ -110,7 +110,32 @@ mod tests {
             "/api/v1/client-errors",
             Plumbing("browser error reports"),
         ),
-        (Post, "/api/v1/auth/oidc/link", Plumbing("sign-in")),
+        (Post, "/api/v1/account/sign-in/link", Plumbing("sign-in")),
+        (
+            Post,
+            "/api/v1/account/sign-in/unlink",
+            Person("a person's own sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/offers",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/offers/withdraw",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/unlink",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/auth/oidc/backchannel-logout",
+            Plumbing("a sign-in provider's own logout"),
+        ),
         (
             Post,
             "/api/v1/client-timings",
@@ -662,6 +687,23 @@ mod tests {
             Post,
             "/api/v1/host/agents/register",
             Plumbing("a host proposing an agent it made, with its own credential"),
+        ),
+        (
+            Post,
+            "/api/v1/host/agents/adopt",
+            Plumbing(
+                "a linked computer taking on an agent already signed in there, with its own credential",
+            ),
+        ),
+        (
+            Post,
+            "/api/v1/host/agents/credential",
+            Plumbing("a linked computer signing in an agent it was given, with its own credential"),
+        ),
+        (
+            Post,
+            "/api/v1/host/leave",
+            Plumbing("a linked computer unlinking itself, with its own credential"),
         ),
         (
             Post,

@@ -181,6 +181,20 @@ impl OpCall<'_> {
         self.tx.as_mut().ok_or(OpError::Unavailable)
     }
 
+    /// Lets the call's transaction go, before an operation that keeps its
+    /// own transactions (`OWN_TRANSACTION`) reaches out over the network:
+    /// none is held across a network call. Only reads may have been made in
+    /// it: they are undone with it, and the next `tx()` begins another, in
+    /// which what was read is read again.
+    pub async fn let_go(&mut self) -> Result<(), OpError> {
+        if let Some(tx) = self.tx.take() {
+            tx.rollback()
+                .await
+                .map_err(|error| OpError::logged(self.ctx.op, &error.into()))?;
+        }
+        Ok(())
+    }
+
     /// Say what the audit row is about (the thing made, for a create).
     pub fn audit_target(&mut self, kind: &'static str, id: Uuid, metadata: serde_json::Value) {
         self.audit = Some(AuditFacts { kind, id, metadata });
@@ -283,6 +297,7 @@ impl From<&OpContext> for crate::whiteboards::Caller {
 impl From<&OpContext> for crate::conversations::MessageCommandActor {
     fn from(ctx: &OpContext) -> Self {
         Self {
+            automated: !matches!(ctx.edge, Edge::Web { .. }),
             actor_id: ctx.caller.account_id,
             actor_kind: actor_kind_key(ctx.caller.kind).to_owned(),
             mcp_credential: match (&ctx.edge, ctx.caller.connection_id) {

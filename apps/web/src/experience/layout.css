@@ -416,9 +416,22 @@
   border: 0;
 }
 
-.aw-presetpicker__legend {
-  padding: 0;
+.aw-presetpicker summary {
+  cursor: pointer;
+  padding-block: var(--space-3);
+  border-block: 1px solid var(--content-border);
   font: var(--t-label);
+}
+
+.aw-presetpicker summary span {
+  margin-inline-start: var(--space-2);
+  font: var(--t-ui);
+  color: var(--content-fg-muted);
+}
+
+.aw-presetpicker[open] summary,
+.aw-presetpicker .aw-presetpicker__hint {
+  margin-bottom: var(--space-3);
 }
 
 .aw-presetpicker__hint {

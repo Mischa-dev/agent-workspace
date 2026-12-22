@@ -18,7 +18,7 @@ use crate::{
 pub const MAX_NAME_BYTES: usize = 120;
 /// Longest description, in characters.
 pub const MAX_DESCRIPTION_CHARS: usize = 500;
-/// Longest icon, in characters (an emoji with its modifiers).
+/// Shared storage limit for emoji and symbol:color pairs.
 pub const MAX_ICON_CHARS: usize = 16;
 
 /// Who a new space is made for: they become its owner.
@@ -193,12 +193,28 @@ pub fn normalize_description(value: &str) -> Result<String, AppError> {
     Ok(description.to_owned())
 }
 
-/// An icon: one emoji (up to 16 characters with its modifiers, no spaces),
-/// or empty for none.
+/// A named project mark shares the existing column with emoji. Both names
+/// are fixed so the value is meaningful on every client, including agents.
+const SYMBOLS: &[&str] = &[
+    "layers", "rocket", "compass", "box", "globe", "flag", "branch", "terminal", "bot", "database",
+    "cpu", "chart", "palette", "pen", "camera", "book", "music", "star", "team", "messages",
+    "board", "folder", "target", "leaf",
+];
+const COLORS: &[&str] = &[
+    "indigo", "blue", "teal", "green", "rust", "rose", "orchid", "slate",
+];
+
+/// Accept a symbol and color, an emoji, or an empty string to remove it.
 pub fn normalize_icon(value: &str) -> Result<Option<String>, AppError> {
     let icon = value.trim();
     if icon.is_empty() {
         return Ok(None);
+    }
+    if let Some((symbol, color)) = icon.split_once(':')
+        && SYMBOLS.contains(&symbol)
+        && COLORS.contains(&color)
+    {
+        return Ok(Some(icon.to_owned()));
     }
     if icon.chars().count() > MAX_ICON_CHARS
         || icon
@@ -742,6 +758,16 @@ mod tests {
         assert!(normalize_name("  ").is_err());
         assert_eq!(normalize_icon("🚀").ok().flatten().as_deref(), Some("🚀"));
         assert_eq!(normalize_icon(" ").ok(), Some(None));
+        for symbol in SYMBOLS {
+            for color in COLORS {
+                let mark = format!("{symbol}:{color}");
+                assert!(mark.len() <= MAX_ICON_CHARS);
+                assert_eq!(normalize_icon(&mark).ok().flatten(), Some(mark));
+            }
+        }
+        for bad in ["rocket", "rocket:fake", "fake:blue", "box:teal:rose"] {
+            assert!(normalize_icon(bad).is_err());
+        }
         assert!(normalize_icon("ab").is_err());
         assert!(normalize_icon("🚀 🚀").is_err());
         assert!(normalize_key("TOO-LONG-KEY").is_err());

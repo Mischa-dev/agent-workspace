@@ -3,7 +3,6 @@ import type { WebModule } from '../modules/define'
 export default {
   id: 'pages',
   shell: 'project',
-  publicRoutes: [{ path: '/p/:token', space: 'none', layout: 'public', page: () => import('./PublicPage') }],
   routes: [
     { path: '/pages', space: 'workspace', page: () => import('./MemoryPages').then((module) => ({ default: module.PagesPage })) },
     { path: '/projects/:projectId/pages', space: 'project', page: () => import('./MemoryPages').then((module) => ({ default: module.PagesPage })) },
@@ -19,14 +18,14 @@ export default {
     },
   ],
   sidebar: [
-    { id: 'pages', space: 'project', rank: 20, part: 'area.pages', unless: 'area.docs', icon: 'list', label: { noun: 'page' }, path: '/pages', section: 'pages' },
+    { id: 'pages', space: 'project', rank: 20, part: 'area.pages', unless: 'area.docs', icon: 'page', label: { noun: 'page' }, path: '/pages', section: 'pages' },
     // Where a layout shows Docs, that one row holds pages with every other kind of document.
     // Pages also holds Decisions: where a layout shows Decisions alone, the row opens them.
     { id: 'decisions', space: 'project', rank: 20, part: 'area.decisions', unless: 'area.pages', icon: 'list', label: 'Decisions', path: '/decisions', section: 'pages' },
-    { id: 'pages', space: 'home', rank: 50, part: 'area.pages', icon: 'list', label: 'Pages', path: '/pages' },
+    { id: 'pages', space: 'home', rank: 50, part: 'area.pages', icon: 'page', label: 'Pages', path: '/pages' },
   ],
   palette: [
-    { id: 'p:pages', space: 'project', rank: 30, label: 'Pages', icon: 'list', shortcut: 'G P', keywords: ['docs', 'wiki'], path: '/pages' },
+    { id: 'p:pages', space: 'project', rank: 30, label: 'Pages', icon: 'page', shortcut: 'G P', keywords: ['docs', 'wiki'], path: '/pages' },
     { id: 'p:decisions', space: 'project', rank: 140, label: 'Decisions', icon: 'circle-check', shortcut: 'G D', path: '/decisions' },
   ],
   shortcuts: [
@@ -34,10 +33,22 @@ export default {
     { action: 'go-decisions', key: 'd', label: 'Decisions', path: '/decisions', inProject: true, rank: 90 },
   ],
   things: [
-    { kind: 'page', label: 'Page', icon: 'list' },
+    { kind: 'page', label: 'Page', icon: 'page' },
     { kind: 'decision', label: 'Decision', icon: 'circle-check' },
   ],
   embeds: [
+    {
+      // A part of a page, as that page has it now (a synced excerpt):
+      // /projects/{projectId}/pages/{id}?block={block id}. A heading brings its section.
+      id: 'page-excerpt',
+      match: (path, search) => {
+        const found = /^\/projects\/[^/]+\/pages\/([^/]+)\/?$/.exec(path)
+        const blockId = search.get('block')
+        return found && blockId ? { kind: 'page', id: decodeURIComponent(found[1]), blockId } : null
+      },
+      view: () => import('./embeds/PageExcerptEmbedView'),
+      loading: 'the excerpt',
+    },
     {
       // One page: /projects/{projectId}/pages/{id}.
       id: 'page',

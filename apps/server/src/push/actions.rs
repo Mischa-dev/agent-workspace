@@ -1,6 +1,6 @@
 //! W18: acting straight from a push notification. A request offering
-//! approve and deny gets Approve and Deny, one that takes words and a
-//! mention get Reply.
+//! approve and deny gets Approve and Deny, one that takes words gets
+//! Reply, and so does every message: a DM, a mention, a thread's reply.
 //!
 //! The service worker can't rely on the session cookie or the CSRF token, so
 //! each push carries one random token for its notification (only its sha256
@@ -42,7 +42,7 @@ pub enum NotificationAction {
     Approve,
     Deny,
     Reply,
-    /// A mention or message: read the conversation (C2.2), as opening it
+    /// A message: read the conversation (C2.2), as opening it
     /// would.
     Read,
     /// A reminder: mark its saved item done (W21).
@@ -93,7 +93,11 @@ pub fn offered(notification: &NotificationView) -> Vec<NotificationAction> {
             }
             _ => Vec::new(),
         },
-        notifications::kind::MENTION | notifications::kind::CONVERSATION_MESSAGE
+        notifications::kind::MENTION
+        | notifications::kind::CONVERSATION_MESSAGE
+        | notifications::kind::DIRECT_MESSAGE
+        | notifications::kind::THREAD_REPLY
+        | notifications::kind::KEYWORD
             if notification.reply_conversation_id.is_some() =>
         {
             vec![NotificationAction::Reply, NotificationAction::Read]
@@ -442,6 +446,7 @@ async fn act(state: &AppState, request: ActRequest) -> Result<ActResponse, AppEr
                     append_message_command(
                         state,
                         MessageCommandActor {
+                            automated: false,
                             actor_id: actor.actor_id,
                             actor_kind: "human".to_owned(),
                             mcp_credential: None,

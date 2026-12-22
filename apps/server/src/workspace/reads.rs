@@ -106,8 +106,8 @@ read_op!(WorkspaceSearch {
     kind: Query,
     module: "workspace",
     title: "Search",
-    description: "Search messages, threads, tasks, pages, decisions and collection records \
-        you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by \
+    description: "Search messages, threads, tasks, pages, decisions, collection records, files \
+        and links you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by \
         kind, space (projectId), conversation, author (from), or dates.",
     input: memory_tools::SearchArguments,
     output: memory_tools::SearchValue,

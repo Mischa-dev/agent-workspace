@@ -2984,7 +2984,7 @@ async fn a_shared_page_opens_only_itself() {
         .to_owned();
     let (status, _) = send(
         &world.app,
-        anonymous(format!("/api/v1/public/pages/{private_token}")),
+        anonymous(format!("/api/v1/public/things/{private_token}")),
     )
     .await;
     assert_eq!(
@@ -3009,7 +3009,7 @@ async fn a_shared_page_opens_only_itself() {
         .to_owned();
     let (status, page) = send(
         &world.app,
-        anonymous(format!("/api/v1/public/pages/{public_token}")),
+        anonymous(format!("/api/v1/public/things/{public_token}")),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{page}");
@@ -3063,7 +3063,7 @@ async fn a_shared_page_opens_only_itself() {
     assert_eq!(revoked["outcome"], "ok", "{revoked}");
     let (status, _) = send(
         &world.app,
-        anonymous(format!("/api/v1/public/pages/{public_token}")),
+        anonymous(format!("/api/v1/public/things/{public_token}")),
     )
     .await;
     assert_eq!(

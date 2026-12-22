@@ -434,7 +434,7 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         workspaces: connections::reach(&mut transaction, &delivery).await?,
         space: None,
         limits,
-        start_call: delivery.is_call(),
+        start_call: delivery.is_call().then_some(delivery.id),
     };
     let subscriptions = connections::subscriptions(&mut transaction, &delivery).await?;
     let batch = read::read_batch(
@@ -449,8 +449,9 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         sqlx::query(
             r#"
             INSERT INTO deliveries (
-                connection_id, event_position, event_id, workspace_id, event_type, reason
-            ) VALUES ($1, $2, $3, $4, $5, $6)
+                connection_id, event_position, event_id, workspace_id, event_type, reason,
+                state, next_attempt_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', now())
             ON CONFLICT (connection_id, event_position) DO NOTHING
             "#,
         )
@@ -1116,6 +1117,31 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
     }
     for (index, (post, sent)) in claimed.posts.iter().zip(results).enumerate() {
         let attempts = post.attempts + 1;
+        // Ids and numbers only: what was carried, to whom, and how it went,
+        // so "why didn't it answer?" can be read from the log too.
+        if sent.error.is_some() {
+            tracing::info!(
+                connection = %claimed.connection.id,
+                account = %claimed.connection.account_id,
+                position = post.position,
+                attempts,
+                status = sent.status,
+                error = sent.error,
+                call = one_call,
+                "delivery push failed"
+            );
+        } else {
+            tracing::info!(
+                connection = %claimed.connection.id,
+                account = %claimed.connection.account_id,
+                position = post.position,
+                attempts,
+                status = sent.status,
+                elapsed_ms = sent.elapsed_ms,
+                call = one_call,
+                "delivery pushed"
+            );
+        }
         let retry_after = wait_before_retry(attempts, sent.retry_after);
         // An app's receiver that answers 410 or 413 has taken the post and
         // refused this one event: it is not sent again, and the answer says
@@ -1288,7 +1314,7 @@ async fn stop_for_disconnected_app(
 
 /// For a connection a person's app set up: the app's delegation limit as it
 /// is now, or `None` when the app was disconnected (its pushes stop then).
-async fn app_limit(
+pub(super) async fn app_limit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     connection: &Connection,
 ) -> Result<Option<crate::policy::AgentLimits>, AppError> {

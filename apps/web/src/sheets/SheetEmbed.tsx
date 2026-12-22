@@ -1,12 +1,18 @@
+import { lazy, Suspense } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
+import { opQuery } from '../api/ops'
 import { Button, Icon, ListSkeleton, countLabel } from '../ui'
 import { useSheet } from './api'
 import { cellKey, cellMap, columnName, display, parseRange, rangeName, type Range } from './sheetModel'
 import '../collections/collectionEmbed.css'
 import './sheetEmbed.css'
 import { spaceHref } from '../app/href'
+
+// The line for a sheet whose module is switched off where it is, loaded when it is shown.
+const OffOr = lazy(() => import('../pieces/embeds/EmbedOffLine').then((module) => ({ default: module.OffOr })))
 
 /** The most rows and columns an embed shows. */
 const ROWS = 20
@@ -24,20 +30,29 @@ export default function SheetEmbed({ label, name: wanted, projectId, range: give
   const sheet = useSheet(projectId, sheetId, tabId ?? '')
   const body = sheet.data
   const name = label || 'A sheet'
+  // The embed keeps the address the sheet had when it was embedded. A sheet that moved to another space since is read where it is now, for a reader who can open it there.
+  const missing = !body && isApiError(sheet.error) && sheet.error.status === 404
+  const home = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: missing, retry: false })
+  const movedTo = missing ? home.data?.thing.spaceId : null
 
-  if (sheet.isPending) return <ListSkeleton label={`Loading ${name}`} rows={3} />
+  if (sheet.isPending || (missing && home.isPending)) return <ListSkeleton label={`Loading ${name}`} rows={3} />
+  if (movedTo && movedTo !== projectId) return <SheetEmbed label={label} name={wanted} projectId={movedTo} range={given} sheetId={sheetId} tabId={tabId} />
   if (!body) {
     const hidden = isApiError(sheet.error) && (sheet.error.status === 404 || sheet.error.status === 403)
     return (
-      <p className="aw-cembed__problem">
-        <Icon name="table" size={16} />
-        <span>{hidden ? `${name} isn’t here, or you can’t see it.` : `${name} didn’t load.`}</span>
-        {hidden ? null : (
-          <Button onClick={() => void sheet.refetch()} size="sm">
-            Try again
-          </Button>
-        )}
-      </p>
+      <Suspense fallback={null}>
+        <OffOr error={sheet.error} icon="table" label={name}>
+          <p className="aw-cembed__problem">
+            <Icon name="table" size={16} />
+            <span>{hidden ? `${name} isn’t here, or you can’t see it.` : `${name} didn’t load.`}</span>
+            {hidden ? null : (
+              <Button onClick={() => void sheet.refetch()} size="sm">
+                Try again
+              </Button>
+            )}
+          </p>
+        </OffOr>
+      </Suspense>
     )
   }
 

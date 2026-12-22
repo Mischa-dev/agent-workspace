@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     error::AppError,
     ops::{Idempotency, OpCall, OpError, OpKind, Operation, Perm, Target, Targeted, refs::IdRef},
+    spaces::SpaceKind,
 };
 
 /// How many spaces and conversations the screen lists at most.
@@ -66,8 +67,7 @@ pub struct ScopeSpace {
     #[schemars(with = "String")]
     pub space_id: Uuid,
     pub name: String,
-    /// project, team, personal or workspace.
-    pub kind: String,
+    pub kind: SpaceKind,
     /// Its role there.
     pub role: String,
 }
@@ -170,13 +170,16 @@ impl Operation for AgentScopeGet {
         .await
         .map_err(AppError::from)?
         .into_iter()
-        .map(|(space_id, name, kind, role)| ScopeSpace {
-            space_id,
-            name,
-            kind,
-            role,
+        .map(|(space_id, name, kind, role)| {
+            Ok(ScopeSpace {
+                space_id,
+                name,
+                kind: SpaceKind::from_stored(&kind)
+                    .ok_or(AppError::Internal("a space of an unknown kind"))?,
+                role,
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, AppError>>()?;
         let private_conversations = sqlx::query_as::<
             _,
             (

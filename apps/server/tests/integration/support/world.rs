@@ -69,7 +69,7 @@ pub(crate) async fn create_project(setup: &Setup, key: &str, name: &str) -> Stri
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", setup.organization_id),
             Some(&format!("create-{key}")),
-            json!({"key": key, "name": name}),
+            json!({"key": key, "name": name, "shape": {}}),
         ),
     )
     .await;
@@ -114,6 +114,17 @@ impl Workspace {
         value: impl Into<String>,
     ) -> (axum::Router, AppState) {
         app(&self.db).with(key, value).build()
+    }
+
+    /// The app again on the same database with this configuration, and
+    /// none of what the world was built with.
+    pub(crate) fn rebuilt(&self, values: &[(&str, String)]) -> (axum::Router, AppState) {
+        values
+            .iter()
+            .fold(app(&self.db), |builder, (key, value)| {
+                builder.with(key, value.clone())
+            })
+            .build()
     }
 
     /// Drops the workspace's database.
@@ -314,16 +325,19 @@ impl WorldBuilder {
                 .get(handle)
                 .map(|person| person.actor)
                 .or_else(|| agents.get(handle).map(|agent| agent.actor))
+                .or_else(|| (handle == "owner").then_some(owner.actor_id))
                 .unwrap_or_else(|| panic!("no person or agent {handle}"))
         };
         let mut conversations = BTreeMap::new();
         for (a, b) in &self.dms {
             let opener = people
                 .get(a)
+                .map(|person| &person.browser)
+                .or_else(|| (a == "owner").then_some(&setup.browser))
                 .unwrap_or_else(|| panic!("a DM is opened by a person: {a}"));
             let (status, dm) = send(
                 &app,
-                opener.browser.request(
+                opener.request(
                     "POST",
                     "/api/v1/direct/dms",
                     None,

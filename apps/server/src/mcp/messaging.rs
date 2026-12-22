@@ -139,14 +139,17 @@ pub(crate) struct Words {
     pub content: Option<MessageContent>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn send(
     state: &AppState,
     ctx: &OpContext,
     conversation_id: Uuid,
     words: Words,
     attachment_ids: Option<Vec<String>>,
+    links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
+    while_working: Option<crate::replies::WhileWorking>,
 ) -> Result<SentMessage, OpError> {
     let principal = principal_of(ctx);
     let arguments = MessageSendArguments {
@@ -154,9 +157,11 @@ pub(crate) async fn send(
         text: words.text,
         content: words.content,
         attachment_ids,
+        links,
         reply_to_message_id: reply_to_message_id.map(|id| id.to_string()),
         client_request_id: ctx.request_id.clone(),
         note,
+        while_working,
     };
     answer(
         talk::message_send(state, &principal, arguments).await,
@@ -170,12 +175,14 @@ pub(crate) async fn forward(
     message_id: Uuid,
     conversation_id: Uuid,
     text: Option<String>,
+    share_text: bool,
 ) -> Result<SentMessage, OpError> {
     let principal = principal_of(ctx);
     let arguments = MessageForwardArguments {
         message_id: message_id.to_string(),
         conversation_id: conversation_id.to_string(),
         text,
+        share_text,
         client_request_id: ctx.request_id.clone(),
     };
     answer(

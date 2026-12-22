@@ -46,6 +46,7 @@ as the page's title and keeps the rest as it is.
 | Divider | An empty paragraph with a bottom border | The same |
 | Table | A table with a header row (repeats on each printed page), column alignment, merged cells | The first row (or any marked header row) is the header; alignment from each column's first row. **Fallback:** a page's table can't merge cells, so a merged cell keeps its text and the cells it covered are empty; several paragraphs in a cell join with spaces |
 | Embed (a live view of tasks, a page, a board) | **Fallback:** a link to it, with its label | A link |
+| A part of another page (an excerpt that follows its source) | The part's words as they are at the download, then "From" and the source page's title as a link. A heading brings its section. It is a snapshot: the file doesn't follow the source afterwards. **Fallback:** a link, as other embeds, when the reader can't open the source page, the part is gone, or the page already showed 20 excerpts | Ordinary paragraphs and a link (the excerpt isn't rebuilt) |
 
 ## What an import leaves out
 

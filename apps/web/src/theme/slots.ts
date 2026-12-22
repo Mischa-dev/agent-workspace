@@ -1,4 +1,9 @@
 /** Theme presets and the color slots a person can change. Mirrors the design system's tokens. */
+import type { Choices } from './looks'
+
+const STUDIO = { faces: 'characters', chat: 'bubbles', home: 'one', color: 'vivid', corners: 'round', motion: 'lively' } as const
+const ARCADE = { ...STUDIO, gap: 'wide' } as const
+const TERMINAL = { corners: 'crisp', gap: 'none', font: 'mono' } as const
 
 /**
  * The workspace's own presets live in styles/tokens.css, Quiet (the default)
@@ -10,6 +15,14 @@
 export const THEME_PRESETS = [
   { id: 'quiet', name: 'Quiet', group: 'workspace', scheme: 'light' },
   { id: 'quiet-dark', name: 'Quiet dark', group: 'workspace', scheme: 'dark' },
+  { id: 'desk', name: 'Desk', group: 'workspace', scheme: 'light', sheet: 'looks', choices: { shell: 'desk', corners: 'crisp', gap: 'none' } },
+  { id: 'desk-dark', name: 'Desk dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: { shell: 'desk', corners: 'crisp', gap: 'none' } },
+  { id: 'studio', name: 'Studio', group: 'workspace', scheme: 'light', sheet: 'looks', choices: STUDIO },
+  { id: 'studio-dark', name: 'Studio dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: STUDIO },
+  { id: 'arcade', name: 'Arcade', group: 'workspace', scheme: 'light', sheet: 'looks', choices: ARCADE },
+  { id: 'arcade-dark', name: 'Arcade dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: ARCADE },
+  { id: 'terminal', name: 'Terminal', group: 'workspace', scheme: 'light', sheet: 'looks', choices: TERMINAL },
+  { id: 'terminal-dark', name: 'Terminal dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: TERMINAL },
   { id: 'paper', name: 'Paper', group: 'workspace', scheme: 'light', sheet: 'paper-frame' },
   { id: 'paper-dark', name: 'Paper dark', group: 'workspace', scheme: 'dark', sheet: 'paper-frame' },
   { id: 'frame', name: 'Frame', group: 'workspace', scheme: 'light', sheet: 'paper-frame' },
@@ -40,7 +53,7 @@ export const THEME_PRESETS = [
   { id: 'github-light', name: 'GitHub Light', group: 'light', scheme: 'light' },
   { id: 'everforest-light', name: 'Everforest Light', group: 'light', scheme: 'light' },
   { id: 'one-light', name: 'One Light', group: 'light', scheme: 'light' },
-] as const satisfies readonly { id: string; name: string; group: 'workspace' | 'dark' | 'light'; scheme: 'light' | 'dark'; sheet?: 'paper-frame' }[]
+] as const satisfies readonly { id: string; name: string; group: 'workspace' | 'dark' | 'light'; scheme: 'light' | 'dark'; sheet?: 'looks' | 'paper-frame'; choices?: Choices }[]
 
 export type ThemePreset = (typeof THEME_PRESETS)[number]['id']
 
@@ -49,7 +62,7 @@ export function isThemePreset(value: unknown): value is ThemePreset {
 }
 
 /** The sheets under public/themes/ that built-in themes live in; public/theme-boot.js uses the same paths. */
-export const THEME_SHEETS = ['classic', 'paper-frame'] as const
+export const THEME_SHEETS = ['classic', 'looks', 'paper-frame'] as const
 export type ThemeSheet = (typeof THEME_SHEETS)[number]
 
 /** The sheet a preset's tokens live in, or null for one in tokens.css. */
@@ -58,6 +71,12 @@ export function presetSheet(preset: ThemePreset): ThemeSheet | null {
   if (!entry) return null
   if ('sheet' in entry) return entry.sheet
   return entry.group === 'workspace' ? null : 'classic'
+}
+
+/** What a preset sets besides its colours. */
+export function presetChoices(preset: ThemePreset): Choices | undefined {
+  const entry = THEME_PRESETS.find((candidate) => candidate.id === preset)
+  return entry && 'choices' in entry ? entry.choices : undefined
 }
 
 /** Whether a preset is a dark one. */

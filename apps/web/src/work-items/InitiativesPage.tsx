@@ -31,7 +31,7 @@ export function InitiativesPage() {
   const workspaceId = useWorkspaceId() ?? undefined
   const list = useQuery({ ...opQuery('initiative_list', {}, { workspaceId }), staleTime: 30_000 })
   const [starting, setStarting] = useState(false)
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const data = list.data
   const initiatives = data?.initiatives ?? []
   const recordHref = (initiative: Initiative) =>

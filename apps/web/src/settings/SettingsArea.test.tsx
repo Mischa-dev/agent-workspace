@@ -166,4 +166,26 @@ describe('settings addresses', () => {
     expect(screen.getByLabelText('Server')).toHaveValue('')
     expect(window.location.pathname).toBe('/w/side/settings/email')
   })
+
+  it('opens the server’s problems to a plain member who runs the server, and nothing that takes a manager', async () => {
+    const member = { ...organization, role: 'member' as const, permissions: permissionsOf('member') }
+    const session = { ...authenticatedSession, organizations: [member], user: { ...authenticatedSession.user, capabilities: { createProject: true, serverStatus: true } } }
+    const fetchMock = installStandardApi(session)
+    const standard = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation((input, init) => {
+      const path = String(input)
+      if (path.endsWith('/server')) return jsonResponse({ error: { code: 'permission_denied', message: 'Not for your role.' } }, 403)
+      if (path.includes('server_problem_list')) return jsonResponse({ outcome: 'ok', value: { open: [], cleared: [], firstLook: null, firstLookMinutes: 30 } })
+      return standard ? standard(input, init) : jsonResponse({})
+    })
+    window.history.replaceState({}, '', '/w/mischa/settings/server')
+    render(<App />)
+    expect(await screen.findByText('Nothing is wrong right now.')).toBeVisible()
+    expect(await screen.findByText(/These are shown to owners of this workspace/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Check again' })).toBeNull()
+    const nav = screen.getByRole('navigation', { name: 'Settings' })
+    expect(within(nav).getByRole('link', { name: 'Server' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Sign-in' })).toBeNull()
+    expect(within(nav).queryByRole('link', { name: 'Email' })).toBeNull()
+  })
 })

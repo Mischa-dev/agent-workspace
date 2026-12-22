@@ -2,7 +2,7 @@
 
 ## Host configuration
 
-Keep `AGENT_WORKSPACE_WORKOS_CLIENT_ID` and `AGENT_WORKSPACE_WORKOS_API_KEY_PATH` as documented for human sign-in. Add:
+Keep `AGENT_WORKSPACE_WORKOS_CLIENT_ID` and `AGENT_WORKSPACE_WORKOS_API_KEY_PATH` as documented in [Sign-in](self-host/sign-in.md#workos). Agents need only these; people's sign-in through WorkOS is separate and can be turned off (`AGENT_WORKSPACE_WORKOS_SIGN_IN=false`, or a provider list without WorkOS) while agents keep their tokens. WorkOS identities already linked to accounts stay, so an external agent's registration still finds its claiming person; nobody can link a new one while people's WorkOS sign-in is off. Add:
 
 ```
 AGENT_WORKSPACE_WORKOS_AUTHKIT_DOMAIN=https://your-environment.authkit.app

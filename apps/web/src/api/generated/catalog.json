@@ -121,6 +121,20 @@
     "title": "Run a host's action"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "agent_connection_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See an agent's connection"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -135,6 +149,36 @@
     "preview": false,
     "proposable": false,
     "title": "Make an agent in this workspace"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "agents",
+    "name": "agent_hello_ask",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Say hello to an agent"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "agent_history_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See what changed about an agent"
   },
   {
     "automation": false,
@@ -212,6 +256,22 @@
     "preview": false,
     "proposable": false,
     "title": "Pause agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "account.profile_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_place_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set up where an agent runs"
   },
   {
     "automation": false,
@@ -376,6 +436,36 @@
     "kind": "describe",
     "long": false,
     "module": "agents",
+    "name": "agent_settings_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See how an agent answers"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "account.profile_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_settings_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set how an agent answers"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
     "name": "agent_setup_get",
     "permission": null,
     "preview": false,
@@ -531,6 +621,267 @@
     "preview": false,
     "proposable": false,
     "title": "Set app limit"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_archive",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Archive an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_create",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Create an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_data_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read an artifact's data"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_duplicate",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Copy an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_history",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List an artifact's designs"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List artifacts"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_move",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Move an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_list",
+    "permission": "artifacts.responses",
+    "preview": false,
+    "proposable": false,
+    "title": "List an artifact's responses"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.response_reviewed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_review",
+    "permission": "artifacts.responses",
+    "preview": false,
+    "proposable": false,
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.response_received"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_send",
+    "permission": "artifacts.use",
+    "preview": false,
+    "proposable": false,
+    "title": "Send a response to an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_restore",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Restore an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.state_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_state_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List artifact templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.revised",
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_update",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Change an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.viewed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_view_start",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an artifact's frame"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.votes_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_vote_set",
+    "permission": "artifacts.use",
+    "preview": false,
+    "proposable": false,
+    "title": "Vote in an artifact's poll"
   },
   {
     "automation": false,
@@ -1058,6 +1409,22 @@
     "kind": "change",
     "long": false,
     "module": "agents",
+    "name": "connected_app_account_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Change who an app works as"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "connected_app.agents_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
     "name": "connected_app_agent_add",
     "permission": null,
     "preview": false,
@@ -1386,7 +1753,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "List a conversation's files"
+    "title": "List a conversation's files and links"
   },
   {
     "automation": false,
@@ -1461,6 +1828,36 @@
     "preview": false,
     "proposable": false,
     "title": "Change members"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "A group's casual room settings"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "conversation.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_set",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a group's casual room"
   },
   {
     "automation": true,
@@ -2110,6 +2507,26 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_duplicate",
+    "permission": null,
+    "preview": true,
+    "proposable": false,
+    "title": "Copy a document"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "doc.tree_changed"
     ],
     "idempotent": true,
@@ -2156,7 +2573,9 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "doc.tree_changed"
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated"
     ],
     "idempotent": true,
     "kind": "change",
@@ -2164,9 +2583,23 @@
     "module": "workspace",
     "name": "doc_move",
     "permission": null,
-    "preview": false,
+    "preview": true,
     "proposable": false,
     "title": "Move a document or folder"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_recent_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List recent documents"
   },
   {
     "automation": true,
@@ -2395,6 +2828,24 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_import",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [],
     "idempotent": false,
     "kind": "query",
@@ -2405,6 +2856,36 @@
     "preview": false,
     "proposable": false,
     "title": "List a file source's files"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "module.operation_ran"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_send",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Send a copy to a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "file_store_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List file sources"
   },
   {
     "automation": true,
@@ -2828,6 +3309,20 @@
     "preview": false,
     "proposable": false,
     "title": "Make a host enrolment code"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "host_enrolment_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Whether a host has linked"
   },
   {
     "automation": true,
@@ -3270,6 +3765,66 @@
     "preview": false,
     "proposable": false,
     "title": "Set layout"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "link_attachment.added"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_add",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Attach a link"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an attached link"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List attached links"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "link_attachment.removed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_remove",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Remove an attached link"
   },
   {
     "automation": false,
@@ -4671,6 +5226,20 @@
     "title": "Report progress"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "reply_reason_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Why didn't it answer?"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -4749,6 +5318,36 @@
     "preview": false,
     "proposable": false,
     "title": "Stop all agents"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "reply.progress"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "reply_stream",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Show the answer as you write it"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "reply_work_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See the work behind an answer"
   },
   {
     "automation": true,
@@ -5446,6 +6045,52 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "server_first_look.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_first_look_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "notification.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_problem_hide",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Hide a server problem"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "server_problem_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List the server's problems"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "conversation.reply_requests_changed"
     ],
     "idempotent": true,
@@ -5487,6 +6132,27 @@
     "preview": false,
     "proposable": false,
     "title": "Update setting"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "shared_thing_duplicate",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save what a link opens"
   },
   {
     "automation": false,
@@ -5992,6 +6658,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "channels",
+    "name": "space_plan_ask",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Ask someone to plan a project"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "space.restored"
     ],
     "idempotent": true,
@@ -6126,22 +6808,6 @@
     "preview": false,
     "proposable": false,
     "title": "Change a space"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "connection.changed"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "agents",
-    "name": "start_call_assignments_set",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Start a call when a task is assigned"
   },
   {
     "automation": true,
@@ -6354,7 +7020,8 @@
     "destructive": false,
     "emits": [
       "task.commented",
-      "task.updated"
+      "task.updated",
+      "request.raised"
     ],
     "idempotent": true,
     "kind": "create",
@@ -6618,6 +7285,20 @@
     "title": "Watch task"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "teammate_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List ready-made teammates"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -6740,6 +7421,28 @@
     "title": "Change theme"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_from_template",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Start from a template"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -6778,9 +7481,9 @@
     "idempotent": true,
     "kind": "create",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_link_create",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Make a link to one thing"
@@ -6808,9 +7511,9 @@
     "idempotent": false,
     "kind": "query",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_list",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "List one thing's shares"
@@ -6824,12 +7527,48 @@
     "idempotent": true,
     "kind": "change",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_remove",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Stop sharing one thing"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_save",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save as a template"
   },
   {
     "automation": true,
@@ -7185,6 +7924,20 @@
     "kind": "describe",
     "long": false,
     "module": "whiteboards",
+    "name": "whiteboard_facilitation_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read a whiteboard's voting and timer"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "whiteboards",
     "name": "whiteboard_get",
     "permission": null,
     "preview": false,
@@ -7269,6 +8022,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "whiteboard.timer_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_timer_set",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a whiteboard's timer"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "task.created"
     ],
     "idempotent": true,
@@ -7333,6 +8102,54 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_vote_set",
+    "permission": "whiteboards.comment",
+    "preview": false,
+    "proposable": false,
+    "title": "Vote for a whiteboard element"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_start",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_stop",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "End voting on a whiteboard"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [],
     "idempotent": false,
     "kind": "describe",
@@ -7359,6 +8176,20 @@
     "preview": false,
     "proposable": false,
     "title": "Update workflow"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "working_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See who is working now"
   },
   {
     "automation": true,

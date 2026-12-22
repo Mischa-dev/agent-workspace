@@ -27,6 +27,18 @@ export default {
   things: [{ kind: 'whiteboard', label: 'Whiteboard', icon: 'whiteboard' }],
   embeds: [
     {
+      // One frame of a whiteboard, as the board has it now: /whiteboards/{id}?frame={frame id}.
+      id: 'frame',
+      match: (path, search) => {
+        const found = /^\/whiteboards\/([^/]+)\/?$/.exec(path)
+        const frame = search.get('frame')
+        return found && frame ? { kind: 'whiteboard', id: decodeURIComponent(found[1]), frame } : null
+      },
+      view: () => import('./BoardFrameEmbedView'),
+      loading: 'the frame',
+      copy: () => import('./frameCopy'),
+    },
+    {
       // One whiteboard: /whiteboards/{id}.
       id: 'whiteboard',
       match: (path) => {
@@ -37,4 +49,5 @@ export default {
       loading: 'the whiteboard',
     },
   ],
+  live: [{ events: ['whiteboard.voting_changed', 'whiteboard.timer_changed'], handler: () => import('./live') }],
 } satisfies WebModule

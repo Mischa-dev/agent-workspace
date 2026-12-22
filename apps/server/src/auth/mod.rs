@@ -1,4 +1,5 @@
 pub mod identity;
+pub mod linked;
 pub mod oidc;
 pub mod password;
 pub mod workos;
@@ -43,10 +44,23 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(workos::router())
         .merge(oidc::router())
+        .merge(linked::router())
         .route("/api/v1/auth/session", get(read_session))
         .route("/api/v1/auth/csrf", get(read_csrf))
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
+        .route("/login", get(login_page))
+}
+
+/// `/login`: the web app's sign-in page, under the name people type. With
+/// an automatic provider, that page goes straight on to it (AWD-336).
+async fn login_page(uri: axum::http::Uri) -> axum::response::Redirect {
+    match uri.query() {
+        Some(query) if !query.is_empty() => {
+            axum::response::Redirect::temporary(&format!("/sign-in?{query}"))
+        }
+        _ => axum::response::Redirect::temporary("/sign-in"),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +120,9 @@ impl FromRequestParts<AppState> for AuthenticatedActor {
 #[derive(Debug, FromRow)]
 struct SessionRow {
     session_id: Uuid,
+    /// The provider's issuer the session began with, if one did.
+    identity_issuer: Option<String>,
+    sign_in_method: Option<String>,
     user_id: Uuid,
     actor_id: Uuid,
     actor_kind: String,
@@ -153,6 +170,11 @@ struct SessionResponse {
     authenticated: bool,
     user: Option<SessionUser>,
     organizations: Vec<OrganizationSummary>,
+    /// Where the event log stood before anything else was read, so a page
+    /// that loads after this hears what changed since, and doesn't have to
+    /// read everything again once its live connection is up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -226,6 +248,13 @@ async fn login(
     if let Err(error) = require_allowed_origin(&state.config, &headers) {
         request.password.zeroize();
         return Err(error);
+    }
+    if !state.config.sign_in.password {
+        request.password.zeroize();
+        return Err(AppError::Refused {
+            field: "password",
+            message: "Passwords aren't used to sign in on this server.",
+        });
     }
     let login_name = match normalize_login_name(&request.login_name) {
         Ok(login_name) => login_name,
@@ -462,18 +491,28 @@ pub(crate) async fn respond_with_established_session(
     Ok((StatusCode::OK, response_headers, Json(response)).into_response())
 }
 
+/// What signing out answers: where to go to sign out at the provider too,
+/// when the session began with one that does that.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LogoutResponse {
+    redirect: Option<String>,
+}
+
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
     require_allowed_origin(&state.config, &headers)?;
+    let mut redirect = None;
     if let Some(principal) = load_authenticated_actor(&state, &headers).await? {
         // Logout remains available even when this session has exhausted its
         // ordinary mutation budget. Origin and CSRF checks still apply.
         require_csrf(&state.config, &headers, &principal)?;
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        sqlx::query(
-            "UPDATE sessions SET revoked_at = COALESCE(revoked_at, now()), updated_at = now() WHERE id = $1",
+        let issuer = sqlx::query_scalar::<_, Option<String>>(
+            "UPDATE sessions SET revoked_at = COALESCE(revoked_at, now()), updated_at = now() \
+             WHERE id = $1 RETURNING identity_issuer",
         )
         .bind(principal.session_id)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
         sqlx::query(
             r#"
@@ -495,6 +534,12 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
         transaction.commit().await?;
         crate::realtime::ephemeral::revoke_session(&state, principal.session_id).await;
         workos::revoke_provider_session(&state, principal.session_id).await;
+        if let Some(provider) = issuer
+            .as_deref()
+            .and_then(|issuer| state.config.sign_in.by_issuer(issuer))
+        {
+            redirect = oidc::logout_address(&state, provider).await;
+        }
     }
 
     let mut response_headers = HeaderMap::new();
@@ -503,7 +548,16 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
         session_cookie(&state.config, "", true),
     )?;
     append_cookie(&mut response_headers, csrf_cookie(&state.config, "", true))?;
-    Ok((StatusCode::NO_CONTENT, response_headers).into_response())
+    response_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
+    Ok((
+        StatusCode::OK,
+        response_headers,
+        Json(LogoutResponse { redirect }),
+    )
+        .into_response())
 }
 
 pub async fn require_authenticated_write(
@@ -575,10 +629,30 @@ pub(crate) fn has_session_cookie(config: &AppConfig, headers: &HeaderMap) -> boo
     cookie_value(headers, session_cookie_name(config)).is_some()
 }
 
+tokio::task_local! {
+    /// Who the request in hand was found to be signed in as.
+    static SIGNED_IN: AuthenticatedActor;
+}
+
+/// Runs `reads`, several of the app's own reads made for one request
+/// (`crate::start`), as the person that request's cookies were just checked
+/// to be, so each doesn't check the same cookies again. The reads must carry
+/// that request's cookies and no others.
+pub(crate) async fn signed_in_as<F: std::future::Future>(
+    principal: AuthenticatedActor,
+    reads: F,
+) -> F::Output {
+    SIGNED_IN.scope(principal, reads).await
+}
+
 pub async fn load_authenticated_actor(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<AuthenticatedActor>, AppError> {
+    if let Ok(principal) = SIGNED_IN.try_with(Clone::clone) {
+        crate::tenancy::signed_in(principal.actor_id);
+        return Ok(Some(principal));
+    }
     let Some(token) = cookie_value(headers, session_cookie_name(&state.config)) else {
         return Ok(None);
     };
@@ -591,6 +665,8 @@ pub async fn load_authenticated_actor(
             r#"
         SELECT
             s.id AS session_id,
+            s.identity_issuer,
+            s.sign_in_method,
             u.id AS user_id,
             u.actor_id,
             a.kind AS actor_kind,
@@ -618,10 +694,13 @@ pub async fn load_authenticated_actor(
     let Some(row) = row else {
         return Ok(None);
     };
-    // Only a configured identity provider is asked (K1.30).
-    if let Some(provider) = identity::configured(state)
-        && !identity::IdentityProvider::session_valid(&provider, state, row.session_id).await?
-    {
+    // A session ends with the way in it began with: a provider no longer
+    // configured, or passwords turned off (K1.30, AWD-336). Only the
+    // provider it began with is asked about it.
+    if row.sign_in_method.as_deref() == Some("password") && !state.config.sign_in.password {
+        return Ok(None);
+    }
+    if !identity::session_valid(state, row.session_id, row.identity_issuer.as_deref()).await? {
         return Ok(None);
     }
     crate::db::scoped_one(&state.pool, async |connection| {
@@ -659,8 +738,13 @@ async fn session_response(
             authenticated: false,
             user: None,
             organizations: Vec::new(),
+            position: None,
         });
     };
+    let position = crate::db::scoped_one(&state.pool, async |connection| {
+        crate::events::head(connection).await
+    })
+    .await?;
     let mut organizations = crate::db::scoped_one(&state.pool, async |connection| {
         sqlx::query_as::<_, OrganizationSummary>(
             r#"
@@ -711,6 +795,7 @@ async fn session_response(
             },
         }),
         organizations,
+        position: Some(position.to_string()),
     })
 }
 

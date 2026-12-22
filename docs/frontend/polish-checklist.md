@@ -1,9 +1,18 @@
 # Polish checklist
 
-Every page passes this before its pull request is marked ready. It is short on
-purpose: walk your own pages once in a browser (desktop and a 390 px phone,
-light and dark) and fix what fails. Workstreams that land after W13 run it on
-their own pages; nobody else will.
+Walk the changed path on desktop and a 390 px phone, in light and dark.
+Start with a busy workspace. Compare the first screen with the same route
+on the base branch, then check the empty, loading and failure states.
+
+`tools/ui-tour/run.sh` takes screenshots of 21 seeded screens and checks page
+width and serious or critical axe findings. For a shorter pass use
+`tools/ui-tour/run.sh --only 01-home,09-inbox`. Inspect the screenshots for
+clipped actions and uneven rows even when all the checks pass.
+
+Follow a link from a long list or conversation, then return with Back.
+Check the filter, reading position, focus and any draft. On a real phone
+repeat with the keyboard open. A narrow desktop browser misses keyboard
+and safe-area behavior.
 
 ## States
 

@@ -15,7 +15,8 @@ use crate::{
         replies::{
             self, ClaimProjection, ProgressProjection, ReplyClaimArguments, ReplyPassArguments,
             ReplyProgressArguments, ReplyReleaseArguments, ReplyRetryArguments, ReplySendArguments,
-            ReplyStopArguments, ResolutionProjection, RetryProjection, StopProjection,
+            ReplyStopArguments, ReplyStreamArguments, ResolutionProjection, RetryProjection,
+            StopProjection,
         },
         task_commands::{principal_for, tool_answer},
     },
@@ -31,11 +32,15 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ReplyClaim>()
         .add::<ReplySend>()
         .add::<ReplyProgressReport>()
+        .add::<ReplyStream>()
+        .add::<ReplyWorkGet>()
+        .add::<super::working::WorkingList>()
         .add::<ReplyPass>()
         .add::<ReplyRelease>()
         .add::<ReplyStop>()
         .add::<ReplyStopAll>()
-        .add::<ReplyRetry>();
+        .add::<ReplyRetry>()
+        .add::<super::agents::ReplyReasonGet>();
 }
 
 /// The caller's own reply request (the agent it asks).
@@ -125,13 +130,70 @@ reply_op!(ReplyProgressReport {
     found: request,
     title: "Report progress",
     description: "Say what you're doing on a claimed reply request, in one short line \
-        (\"Running the server tests\"). People see it next to your name until you reply. Also \
-        renews the claim, so report progress at least every 15 minutes during long work.",
+        (\"Running the server tests\"). People see it next to your name until you reply. With \
+        steps, name each thing you do (a file read, a command run, a search) and say when it is \
+        done or failed: they show live and fold into your answer, instead of a message each. \
+        Also renews the claim, so report progress at least every 15 minutes during long work.",
     emits: "reply.progress",
     input: ReplyProgressArguments,
     output: ProgressProjection,
     run: replies::reply_progress
 });
+
+reply_op!(ReplyStream {
+    name: "reply_stream",
+    kind: Change,
+    found: request,
+    title: "Show the answer as you write it",
+    description: "Show people your answer while you write it. Pass the whole text so far each \
+        time, a few times a second at most; it is shown as unfinished and saved nowhere else. \
+        Finish with reply_send, whose text is the answer.",
+    emits: "reply.progress",
+    input: ReplyStreamArguments,
+    output: ProgressProjection,
+    run: replies::reply_stream
+});
+
+/// The work behind an answer, for anyone who sees the conversation.
+pub(crate) struct ReplyWorkGet;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ReplyWorkGetInput {
+    /// The reply request, from an answer's work or conversation_get.
+    pub request_id: IdRef,
+}
+
+impl Targeted for ReplyWorkGetInput {
+    fn target(&self) -> Target {
+        Target::thing("reply_request_seen", self.request_id.id())
+    }
+}
+
+impl Operation for ReplyWorkGet {
+    const NAME: &'static str = "reply_work_get";
+    const KIND: OpKind = OpKind::Describe;
+    const MODULE: &'static str = "messages";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "See the work behind an answer";
+    const DESCRIPTION: &'static str = "What an agent did, or is doing, to answer a message: \
+        its steps with their details, the line it shows now, and the answer as far as it is \
+        written.";
+
+    type Input = ReplyWorkGetInput;
+    type Output = super::live::ReplyWork;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: ReplyWorkGetInput,
+    ) -> Result<super::live::ReplyWork, OpError> {
+        let viewer = call.account_id();
+        super::live::work_of(call.tx().await?, input.request_id.id(), viewer)
+            .await?
+            .ok_or_else(|| OpError::not_found("That reply request"))
+    }
+}
 
 reply_op!(ReplyPass {
     name: "reply_pass",
@@ -267,6 +329,23 @@ pub(crate) struct ReplySendInput {
     /// request's conversation (or its thread), such as a run's output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to attach (up to 10): an http or https url and an
+    /// optional title each, such as a pull request or a document. They are
+    /// kept with the reply and never fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
+    /// With a final reply: other requests of yours in the same conversation
+    /// that this reply answers too (up to 20), such as follow-ups a person
+    /// sent while you worked and you took into this answer. Each one you
+    /// still hold, or haven't claimed yet, closes as answered by this reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also_answers: Option<Vec<String>>,
+    /// With a final reply that hands in work: ask whoever asked you to check
+    /// it. They get a card with what changed, the reply's files and links,
+    /// and Approve and Send back. What they write comes back to you as their
+    /// next message. Leave it out for an ordinary answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<replies::ReviewArguments>,
 }
 
 impl Targeted for ReplySendInput {
@@ -315,6 +394,9 @@ impl Operation for ReplySend {
                         text: input.text,
                         final_reply: input.final_reply,
                         attachment_ids: input.attachment_ids,
+                        links: input.links,
+                        also_answers: input.also_answers,
+                        review: input.review,
                         client_request_id: call.ctx.request_id.clone(),
                     },
                 ),

@@ -1,5 +1,5 @@
 {
-  "$comment": "The theme contract (version 1): the tokens a theme may set, the built-in themes it may start from, and the CSS a theme may add. The server (src/themes.rs) and the web app (src/theme/contract.ts) both read this file; docs/theming.md explains it.",
+  "$comment": "The theme contract (version 1): the tokens a theme may set, the built-in themes it may start from, the choices that arrange the app, and the CSS a theme may add. The server (src/themes.rs) and the web app (src/theme/contract.ts) both read this file; docs/theming.md explains it.",
   "version": 1,
   "presets": [
     {
@@ -11,6 +11,100 @@
       "id": "quiet-dark",
       "name": "Quiet dark",
       "scheme": "dark"
+    },
+    {
+      "id": "desk",
+      "name": "Desk",
+      "scheme": "light",
+      "choices": {
+        "shell": "desk",
+        "corners": "crisp",
+        "gap": "none"
+      }
+    },
+    {
+      "id": "desk-dark",
+      "name": "Desk dark",
+      "scheme": "dark",
+      "choices": {
+        "shell": "desk",
+        "corners": "crisp",
+        "gap": "none"
+      }
+    },
+    {
+      "id": "studio",
+      "name": "Studio",
+      "scheme": "light",
+      "choices": {
+        "faces": "characters",
+        "chat": "bubbles",
+        "home": "one",
+        "color": "vivid",
+        "corners": "round",
+        "motion": "lively"
+      }
+    },
+    {
+      "id": "studio-dark",
+      "name": "Studio dark",
+      "scheme": "dark",
+      "choices": {
+        "faces": "characters",
+        "chat": "bubbles",
+        "home": "one",
+        "color": "vivid",
+        "corners": "round",
+        "motion": "lively"
+      }
+    },
+    {
+      "id": "arcade",
+      "name": "Arcade",
+      "scheme": "light",
+      "choices": {
+        "faces": "characters",
+        "chat": "bubbles",
+        "home": "one",
+        "color": "vivid",
+        "corners": "round",
+        "motion": "lively",
+        "gap": "wide"
+      }
+    },
+    {
+      "id": "arcade-dark",
+      "name": "Arcade dark",
+      "scheme": "dark",
+      "choices": {
+        "faces": "characters",
+        "chat": "bubbles",
+        "home": "one",
+        "color": "vivid",
+        "corners": "round",
+        "motion": "lively",
+        "gap": "wide"
+      }
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "scheme": "light",
+      "choices": {
+        "corners": "crisp",
+        "gap": "none",
+        "font": "mono"
+      }
+    },
+    {
+      "id": "terminal-dark",
+      "name": "Terminal dark",
+      "scheme": "dark",
+      "choices": {
+        "corners": "crisp",
+        "gap": "none",
+        "font": "mono"
+      }
     },
     {
       "id": "paper",
@@ -163,6 +257,170 @@
       "scheme": "light"
     }
   ],
+  "choices": [
+    {
+      "id": "shell",
+      "label": "Layout",
+      "hint": "How the app is arranged.",
+      "options": [
+        {
+          "id": "sidebar",
+          "label": "Sidebar"
+        },
+        {
+          "id": "desk",
+          "label": "Everything on one screen"
+        }
+      ]
+    },
+    {
+      "id": "side",
+      "label": "Sidebar side",
+      "hint": "Which side the sidebar is on.",
+      "options": [
+        {
+          "id": "left",
+          "label": "Left"
+        },
+        {
+          "id": "right",
+          "label": "Right"
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "label": "What needs you",
+      "hint": "How Home shows what waits on you.",
+      "options": [
+        {
+          "id": "list",
+          "label": "As a list"
+        },
+        {
+          "id": "one",
+          "label": "One at a time"
+        }
+      ]
+    },
+    {
+      "id": "chat",
+      "label": "Messages",
+      "hint": "How a chat between two looks.",
+      "options": [
+        {
+          "id": "plain",
+          "label": "Plain"
+        },
+        {
+          "id": "bubbles",
+          "label": "Bubbles"
+        }
+      ]
+    },
+    {
+      "id": "faces",
+      "label": "Agents drawn as",
+      "hint": "What stands for an agent without a picture.",
+      "options": [
+        {
+          "id": "letters",
+          "label": "Initials"
+        },
+        {
+          "id": "characters",
+          "label": "Characters"
+        }
+      ]
+    },
+    {
+      "id": "color",
+      "label": "Agent colors",
+      "hint": "Whether the frame takes the color of the agent you are with.",
+      "options": [
+        {
+          "id": "calm",
+          "label": "On the agent only"
+        },
+        {
+          "id": "vivid",
+          "label": "Across the frame"
+        }
+      ]
+    },
+    {
+      "id": "corners",
+      "label": "Corners",
+      "hint": "How round everything is.",
+      "options": [
+        {
+          "id": "standard",
+          "label": "Standard"
+        },
+        {
+          "id": "crisp",
+          "label": "Crisp"
+        },
+        {
+          "id": "round",
+          "label": "Round"
+        }
+      ]
+    },
+    {
+      "id": "gap",
+      "label": "Space around the page",
+      "hint": "How much of the frame shows around the page.",
+      "options": [
+        {
+          "id": "standard",
+          "label": "Standard"
+        },
+        {
+          "id": "none",
+          "label": "None"
+        },
+        {
+          "id": "wide",
+          "label": "Wide"
+        }
+      ]
+    },
+    {
+      "id": "font",
+      "label": "Type",
+      "hint": "The typeface for everything but code.",
+      "options": [
+        {
+          "id": "standard",
+          "label": "Standard"
+        },
+        {
+          "id": "serif",
+          "label": "Serif"
+        },
+        {
+          "id": "mono",
+          "label": "Mono"
+        }
+      ]
+    },
+    {
+      "id": "motion",
+      "label": "Motion",
+      "hint": "How much things move.",
+      "options": [
+        {
+          "id": "calm",
+          "label": "Calm"
+        },
+        {
+          "id": "lively",
+          "label": "Lively"
+        }
+      ]
+    }
+  ],
   "groups": [
     {
       "id": "frame",
@@ -222,7 +480,9 @@
         "brand-deep",
         "brand-tint",
         "brand-on",
-        "brand-muted"
+        "brand-muted",
+        "bubble-bg",
+        "bubble-fg"
       ]
     },
     {
@@ -248,12 +508,22 @@
       "tokens": [
         "agent",
         "agent-soft",
-        "agent-working"
+        "agent-working",
+        "face-coral",
+        "face-amber",
+        "face-lime",
+        "face-mint",
+        "face-sky",
+        "face-iris",
+        "face-orchid",
+        "face-sand",
+        "face-off",
+        "face-ink"
       ]
     },
     {
       "id": "swatches",
-      "label": "Label and avatar colours",
+      "label": "Label and avatar colors",
       "kind": "color",
       "tokens": [
         "swatch-indigo",
@@ -312,7 +582,8 @@
         "space-6",
         "space-8",
         "space-10",
-        "space-12"
+        "space-12",
+        "sheet-gap"
       ]
     },
     {
@@ -326,6 +597,7 @@
         "radius-lg",
         "radius-full",
         "border-width",
+        "who-wash",
         "focus-width",
         "focus-offset"
       ]
@@ -336,6 +608,7 @@
       "kind": "shadow",
       "tokens": [
         "shadow-card",
+        "shadow-sheet",
         "shadow-popover",
         "shadow-dialog"
       ]
@@ -458,11 +731,19 @@
     },
     {
       "class": "aw-rail",
-      "label": "The narrow strip of workspaces"
+      "label": "The sidebar narrowed to its icons"
     },
     {
       "class": "aw-sidebar",
       "label": "The sidebar"
+    },
+    {
+      "class": "aw-item",
+      "label": "A sidebar row"
+    },
+    {
+      "class": "aw-tree",
+      "label": "A project in the sidebar, with what is inside it"
     },
     {
       "class": "aw-main",
@@ -645,6 +926,10 @@
       "label": "A request to answer"
     },
     {
+      "class": "aw-result",
+      "label": "Work handed in to check: what changed and the work"
+    },
+    {
       "class": "aw-rowlabel",
       "label": "A row title and preview"
     },
@@ -655,10 +940,6 @@
     {
       "class": "aw-tcard",
       "label": "A task card"
-    },
-    {
-      "class": "aw-tile",
-      "label": "A tile"
     },
     {
       "class": "aw-detail",
@@ -709,8 +990,88 @@
       "label": "The jump to an earlier task"
     },
     {
+      "class": "aw-onboarding",
+      "label": "Setup"
+    },
+    {
+      "class": "aw-pick",
+      "label": "A list to pick an agent from"
+    },
+    {
+      "class": "aw-connection",
+      "label": "An agent's connection check"
+    },
+    {
+      "class": "aw-hello",
+      "label": "The first words with an agent"
+    },
+    {
       "class": "aw-cmdk",
       "label": "The command palette"
+    },
+    {
+      "class": "aw-face",
+      "label": "An agent drawn as a character"
+    },
+    {
+      "class": "aw-deskbar",
+      "label": "The bar across the top of the one-screen layout"
+    },
+    {
+      "class": "aw-desktile",
+      "label": "A tile beside the page in the one-screen layout"
+    },
+    {
+      "class": "aw-phonetabs",
+      "label": "The tabs at the foot of a phone"
+    },
+    {
+      "class": "aw-placetabs",
+      "label": "The pages of one place, as tabs over each"
+    },
+    {
+      "class": "aw-handover",
+      "label": "The box on Home that hands work over"
+    },
+    {
+      "class": "aw-deck",
+      "label": "What needs you, one at a time"
+    },
+    {
+      "class": "aw-live",
+      "label": "An answer being written"
+    },
+    {
+      "class": "aw-working",
+      "label": "A line for an agent at work"
+    },
+    {
+      "class": "aw-watch",
+      "label": "An agent's work, watched live"
+    },
+    {
+      "class": "aw-queue",
+      "label": "What needs you and who is working, as a list"
+    },
+    {
+      "class": "aw-projectcard",
+      "label": "A project on Home"
+    },
+    {
+      "class": "aw-chatrow",
+      "label": "A chat in the list of chats"
+    },
+    {
+      "class": "aw-agenttile",
+      "label": "An agent in the list of agents"
+    },
+    {
+      "class": "aw-doccard",
+      "label": "A document in the list of docs"
+    },
+    {
+      "class": "aw-thumb",
+      "label": "A small picture of a document"
     }
   ],
   "regions": [

@@ -26,6 +26,14 @@ impl CoreModule for Module {
             "bug_report_link_create",
             "bug_report_link_update",
         ]));
+        // A comment sits on a document, so it works where the document's
+        // module is on, whether or not the space has channels (someone's
+        // own space has none).
+        module.filter(ModuleFilter::AlsoServes(&[
+            "comment_create",
+            "comment_list",
+            "comment_thread_update",
+        ]));
         module.export(ExportPart {
             name: "collections",
             describe: "Collections and their records.",

@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery, useOp } from '../api/ops'
 import type { SetupRepository } from '../api/generated/operations'
-import { Banner, Button, ConfirmDialog, StatusChip, Switch, TextField, describeError, formatFullDate } from '../ui'
+import { Banner, Button, StatusChip, TextField, describeError, formatFullDate, showToast } from '../ui'
 
 const ACCESS: Record<string, string> = { verified: 'works', refused: 'refused', not_tested: 'not tested' }
 
@@ -16,51 +15,36 @@ function repositoryLine(repository: SetupRepository) {
 }
 
 /**
- * One project's side of an agent's start call (AWD-284, AWD-285): whether
- * an assigned task here starts it, which repositories it should be able to
- * reach for this project's work, and whether all of that is ready. A
- * second project is set up the same way, from its own settings.
+ * One project's side of an agent's setup (AWD-285, AWD-338): which
+ * repositories it should be able to reach for this project's work, whether
+ * all of that is ready, and the prompt to save in whatever its start call
+ * starts. A second project is set up the same way.
  */
-export function AgentProjectSetup({
-  accountId,
-  connectionId,
-  name,
-  projectId,
-}: {
-  accountId: string
-  connectionId: string
-  name: string
-  projectId: string
-}) {
+export function AgentProjectSetup({ accountId, name, projectId, projectName }: { accountId: string; name: string; projectId: string; projectName: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const setup = useQuery({ ...opQuery('agent_setup_get', { account: accountId, space: projectId }, { workspaceId }), retry: false })
   const [editing, setEditing] = useState(false)
-  const [stoppingEverywhere, setStoppingEverywhere] = useState(false)
-  const invalidates = ['agent_setup_get' as const, 'connection_list' as const]
-  const assignments = useOp('start_call_assignments_set', { workspaceId, invalidates })
-  const headingId = `agent-setup-heading-${accountId}`
+  const [copied, setCopied] = useState(false)
+  const headingId = `agent-setup-heading-${accountId}-${projectId}`
 
   if (!setup.data) return null
   const view = setup.data
-  // The switch sets this start call; another of the account's may hear assigned tasks too.
-  const call = view.wakes.calls.find((entry) => entry.connectionId === connectionId)
-  const assigned = call?.assignments ?? false
-  const everywhere = call?.assignmentsEverywhere ?? false
-  const switchTo = (enabled: boolean) =>
-    assignments.mutate(
-      { connectionId, space: projectId, enabled },
-      {
-        onSuccess: () => setStoppingEverywhere(false),
-        onError: (reason) => toastError(enabled ? 'Assigned tasks weren’t turned on' : 'Assigned tasks weren’t turned off', reason),
+  const copy = () => {
+    void navigator.clipboard?.writeText(view.startPrompt).then(
+      () => {
+        setCopied(true)
+        showToast({ tone: 'success', title: 'Prompt copied' })
       },
+      () => showToast({ tone: 'danger', title: 'The prompt wasn’t copied', description: 'Select it and copy it instead.' }),
     )
+  }
 
   return (
     <section aria-labelledby={headingId} className="aw-webhook">
-      <h3 className="aw-row__title" id={headingId}>
-        In this project
-      </h3>
       <div className="aw-row__metaline">
+        <h3 className="aw-row__title" id={headingId}>
+          {projectName}
+        </h3>
         <StatusChip icon={view.ready ? 'circle-check' : 'circle-alert'} tone={view.ready ? 'success' : 'warning'}>
           {view.ready ? 'Ready' : 'Not ready'}
         </StatusChip>
@@ -72,34 +56,6 @@ export function AgentProjectSetup({
           ))}
         </ul>
       ) : null}
-      <Switch
-        checked={assigned}
-        description={
-          everywhere
-            ? `${name} is started for tasks assigned or handed to it in any project it is in, by a setting that names no project.`
-            : assigned
-              ? `A task assigned to ${name} in this project starts it, once per assignment.`
-              : `Off by default: mentions and replies still start ${name}. This changes tasks in this project only.`
-        }
-        disabled={assignments.isPending || !call || (!view.member && !assigned)}
-        label="Start it when it’s assigned a task here"
-        onChange={(enabled) => {
-          // That setting can't leave one project out: turning it off here turns it off everywhere.
-          if (!enabled && everywhere) setStoppingEverywhere(true)
-          else switchTo(enabled)
-        }}
-      />
-      <ConfirmDialog
-        busy={assignments.isPending}
-        confirmLabel="Turn off everywhere"
-        onClose={() => setStoppingEverywhere(false)}
-        onConfirm={() => switchTo(false)}
-        open={stoppingEverywhere}
-        title={`Stop assigned tasks starting ${name} in every project?`}
-      >
-        Its start call hears assigned tasks by a setting that names no project, so this turns them off in every project it is
-        in. Turn them back on project by project afterwards. Mentions and replies still start it.
-      </ConfirmDialog>
       <div>
         <p className="aw-row__meta">Repositories for this project’s work</p>
         {view.repositories.length ? (
@@ -126,6 +82,19 @@ export function AgentProjectSetup({
           </Button>
         </div>
       )}
+      <details className="aw-agentpage__prompt">
+        <summary>Prompt to save</summary>
+        <p className="aw-quiet">
+          Paste this as the saved prompt of whatever {name}’s start call starts. It is the same for every agent, written for this
+          project; copy it again after changing the repositories.
+        </p>
+        <pre className="aw-agentpage__prompt-text">{view.startPrompt}</pre>
+        <div className="aw-card__actions">
+          <Button icon={copied ? 'check' : 'copy'} onClick={copy} size="sm">
+            {copied ? 'Copied' : 'Copy prompt'}
+          </Button>
+        </div>
+      </details>
     </section>
   )
 }

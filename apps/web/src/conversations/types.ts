@@ -1,3 +1,6 @@
+import type { RequestView } from '../api/generated/operations'
+import type { LiveStep } from './liveReplies'
+
 export type MessageTextNode = {
   type: 'text'
   text: string
@@ -50,6 +53,8 @@ export type ConversationMessage = {
   reactions?: MessageReaction[]
   /** Files sent with it, as the server sent them: read with normalizeFiles. None once removed. */
   attachments?: unknown[]
+  /** External links sent with it (AWD-339): read with normalizeLinks. None once removed. */
+  links?: unknown[]
   /** Pages it links to, once fetched and not hidden: read with normalizeLinkPreviews. */
   linkPreviews?: unknown[]
   /** A forward: the message it quotes, as you may see it now (a ForwardedMessage, read by ForwardedQuote). */
@@ -65,6 +70,20 @@ export type ConversationMessage = {
    * nothing unread and told only who it addresses. Shown folded.
    */
   note?: boolean
+  /** An agent's interim message while it works on a reply (AWD-338), shown folded with the rest of its work. */
+  interim?: boolean
+  /** The work behind it, when it answers a request to an agent (AWD-350). */
+  work?: AnswerWork | null
+}
+
+/** How long an agent worked on an answer, and in how many steps; `reply_work_get` has the steps. */
+export type AnswerWork = { requestId: string; steps: number; seconds: number }
+
+/** A question or approval raised in a conversation, as its reader sees it. */
+export type ConversationRequest = RequestView & {
+  mayAnswer: boolean
+  raiser?: ConversationActor | null
+  answerer?: ConversationActor | null
 }
 
 export type MadeIntoThing = { kind: string; id: string }
@@ -80,7 +99,10 @@ export type ReplyTarget = {
 /** The original of a forwarded message. Only `available` is set when you can't see it. */
 export type ForwardedMessage = {
   messageId: string
+  /** You can see the original now: the quote is live and links to it. */
   available: boolean
+  /** Its forwarder shared the text (AWD-323): without `available`, the quote is their copy, with no link. */
+  shared: boolean
   removed: boolean
   authorName: string | null
   place: string | null
@@ -214,6 +236,8 @@ export type ConversationTimelinePage = {
   /** Which agents have been asked to answer, and how it's going. A thread also
    * lists the channel tags answered in it. */
   replyRequests: ReplyRequest[]
+  /** Questions and approvals raised here: the open ones and the latest settled. */
+  requests: ConversationRequest[]
   /** Groups: agent messages left before a person has to say Continue. */
   agentTurnsRemaining: number | null
 }
@@ -260,7 +284,21 @@ export type ReplyRequest = {
   followsRequestId?: string | null
   /** Still waiting past the time to pick it up: nobody has. */
   unresponsiveAt?: string | null
+  /** What a follow-up asks of the work going on: take it in now, or do it next. */
+  whileWorking?: WhileWorking | null
+  /** Waiting its turn: the agent hasn't been told yet. */
+  queued?: boolean
+  /** Which claim this is; each time an agent takes it up is a new one. */
+  generation?: number
+  claimedAt?: string | null
+  /** While it works: the answer so far, and the steps behind it (without their details). */
+  draft?: string | null
+  steps?: LiveStep[]
+  stepCount?: number
 }
+
+/** How a message sent while an agent works reaches it. */
+export type WhileWorking = 'steer' | 'queue'
 
 export type MentionSearchPage = {
   actors: ConversationActor[]

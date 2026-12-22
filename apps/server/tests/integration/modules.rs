@@ -1062,8 +1062,12 @@ async fn things_follow_the_modules_of_their_own_project() {
     let hidden = open(&in_other).await;
     assert_eq!(hidden["outcome"], "not_found", "{hidden}");
     assert!(!hidden.to_string().contains("harbour"), "{hidden}");
+    // Her browser is told why, so a card that names it can say it comes
+    // back: she could open it with Channels on. Nothing of it is in the answer.
     let (status, body) = browse(&in_other).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "module_off", "{body}");
+    assert_eq!(body["error"]["details"]["module"], "channels", "{body}");
     assert!(!body.to_string().contains("harbour"), "{body}");
     assert_eq!(open(&in_work).await["outcome"], "ok");
     assert_eq!(browse(&in_work).await.0, StatusCode::OK);
@@ -1175,7 +1179,7 @@ async fn task_lists_count_and_page_only_workspaces_with_tasks_on() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", second),
             Some("create-BBB"),
-            json!({"key": "BBB", "name": "B work"}),
+            json!({"key": "BBB", "name": "B work", "shape": {}}),
         ),
     )
     .await;
@@ -1520,7 +1524,12 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
         ),
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    // The browser's read says which module is off, to someone who could
+    // open the board with it on; nothing of the board is in the answer.
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "module_off", "{body}");
+    assert_eq!(body["error"]["details"]["module"], "whiteboards", "{body}");
+    assert!(!body.to_string().contains("Team board"), "{body}");
     let shown = call("thing_get", json!({"kind": "whiteboard", "id": in_second})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     let listed = call("whiteboard_list", json!({})).await;

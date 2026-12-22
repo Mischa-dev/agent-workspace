@@ -61,11 +61,28 @@ pub struct ClientConfig {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignIn {
-    /// `password`, and `workos`, `google` and `oidc` when configured.
+    /// The kinds of way in: `password` when the server takes passwords,
+    /// then `oidc`, `workos` and `google` as configured.
     pub methods: Vec<&'static str>,
-    /// What the OpenID Connect button calls the issuer, when there is one.
+    /// The providers, in the order the sign-in page shows them (AWD-336).
+    pub providers: Vec<SignInProvider>,
+    /// The provider signing in goes straight to, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub oidc_name: Option<String>,
+    pub automatic: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInProvider {
+    pub id: String,
+    /// `oidc` or `workos`.
+    pub kind: &'static str,
+    pub name: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Whether someone new can get an account through it.
+    pub signup: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,27 +96,47 @@ impl ClientConfig {
     /// `from_other_origin`: the page asking was loaded from another origin
     /// (a static host), so it needs the API's origin spelled out.
     pub fn from_config(config: &AppConfig, from_other_origin: bool) -> Self {
-        let mut methods = vec!["password"];
-        if let Some(workos) = &config.workos {
-            methods.push("workos");
-            if workos.google_enabled {
-                methods.push("google");
+        let sign_in = &config.sign_in;
+        let mut methods = Vec::new();
+        if sign_in.password {
+            methods.push("password");
+        }
+        for provider in &sign_in.providers {
+            if !methods.contains(&provider.kind.key()) {
+                methods.push(provider.kind.key());
             }
         }
-        if config.oidc.is_some() {
-            methods.push("oidc");
+        if sign_in.workos().is_some()
+            && config
+                .workos
+                .as_ref()
+                .is_some_and(|workos| workos.google_enabled)
+        {
+            methods.push("google");
         }
         Self {
             api_origin: config.public_origin.clone().filter(|_| from_other_origin),
             live_origin: config.live_origin.clone(),
             sign_in: SignIn {
                 methods,
-                oidc_name: config.oidc.as_ref().map(|oidc| oidc.name.clone()),
+                providers: sign_in
+                    .providers
+                    .iter()
+                    .map(|provider| SignInProvider {
+                        id: provider.id.clone(),
+                        kind: provider.kind.key(),
+                        name: provider.name.clone(),
+                        label: provider.label.clone(),
+                        icon: provider.icon.clone(),
+                        signup: provider.allow_signup,
+                    })
+                    .collect(),
+                automatic: sign_in.automatic().map(|provider| provider.id.clone()),
             },
-            signup: if config
-                .workos
-                .as_ref()
-                .is_some_and(|workos| workos.allow_signup)
+            signup: if sign_in
+                .providers
+                .iter()
+                .any(|provider| provider.allow_signup)
             {
                 "open"
             } else {
@@ -233,14 +270,37 @@ pub fn content_security_policy(config: &AppConfig) -> HeaderValue {
             connect.push_str(&socket);
         }
     }
+    // A sign-in provider's button may show an image from its own origin.
+    let mut images = "'self' data: blob:".to_owned();
+    for origin in config
+        .sign_in
+        .providers
+        .iter()
+        .filter_map(|provider| provider.icon.as_deref())
+        .filter_map(|icon| url::Url::parse(icon).ok())
+        .filter(|url| url.scheme() == "https")
+        .map(|url| url.origin().ascii_serialization())
+    {
+        if !images.split(' ').any(|known| known == origin) {
+            images.push(' ');
+            images.push_str(&origin);
+        }
+    }
     // worker-src allows only the app's own service worker (/sw.js), which
     // makes it installable and caches the built app shell, never API data.
     // img-src allows blob: for images the page makes itself: a whiteboard
     // shrinks a dropped photo through one before saving it.
+    // frame-src adds the content site (AWD-340): an artifact's frame may
+    // show that origin and nothing else, so a bundle can't send its frame
+    // anywhere to carry data out.
+    let frames = match &config.content_origin {
+        Some(content) => format!("'self' {content}"),
+        None => "'self'".to_owned(),
+    };
     let policy = format!(
         "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; \
-         form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
-         connect-src {connect}; font-src 'self'; worker-src 'self'; frame-src 'self'"
+         form-action 'self'; script-src 'self'; style-src 'self'; img-src {images}; \
+         connect-src {connect}; font-src 'self'; worker-src 'self'; frame-src {frames}"
     );
     // The live origin is a validated, serialized origin (config.rs), so the
     // policy is plain ASCII.

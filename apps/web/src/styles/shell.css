@@ -1,31 +1,64 @@
-/* The app frame: rail | sidebar | main | details panel. */
+/* The app frame: the sidebar, and the page as a sheet lying on it, with an
+   optional details panel as a second sheet. */
 
 .aw-shell {
   --inset-top: env(safe-area-inset-top, 0px);
   --inset-left: env(safe-area-inset-left, 0px);
   --inset-right: env(safe-area-inset-right, 0px);
   --inset-bottom: var(--app-inset-bottom, env(safe-area-inset-bottom));
-  --rail-end: calc(var(--inset-left) + var(--size-rail));
   /* The sidebar and side panel as wide as the person dragged them, but never
      so wide that the page between disappears (ResizeEdge.tsx holds the same shares). */
   --shell-sidebar: min(var(--sidebar-width, var(--size-sidebar)), max(var(--size-sidebar), 25vw));
   --shell-panel: min(var(--panel-width, var(--size-thread)), max(var(--size-thread), 40vw));
   position: relative;
   display: grid;
-  grid-template-columns: var(--size-rail) minmax(0, 1fr);
+  grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
   padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
-  background: var(--content-bg);
+  background: var(--sidebar-bg);
 }
 
-.aw-shell[data-has-sidebar="true"] {
-  grid-template-columns: var(--size-rail) var(--shell-sidebar) minmax(0, 1fr);
+/* A vivid look: the frame takes the colour of whoever you are with. */
+html[data-color="vivid"] .aw-shell {
+  --frame-who: var(--who, var(--face-iris));
+  --frame-bg: color-mix(in oklab, var(--frame-who) var(--who-wash), var(--sidebar-bg));
+  --sidebar-hover: color-mix(in oklab, var(--frame-who) 26%, transparent);
+  /* Quiet words are mixed from the full ones, so they read on any colour. */
+  --sidebar-fg-muted: color-mix(in oklab, var(--sidebar-fg) 86%, transparent);
+  background: var(--frame-bg);
+  transition: --frame-who var(--duration-fade) var(--ease-out);
 }
 
-.aw-shell[data-has-sidebar="true"][data-has-context="true"] {
-  grid-template-columns: var(--size-rail) var(--shell-sidebar) minmax(0, 1fr) var(--shell-panel);
+html[data-color="vivid"] :is(.aw-sidebar, .aw-phonetabs) {
+  background: var(--frame-bg);
+  --r-bg: var(--frame-bg);
+}
+
+@property --frame-who {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: oklch(0.74 0.135 288); /* design-exception: what @property needs before a theme sets it */
+}
+
+/* The sidebar on the other side: the same three columns, mirrored. */
+html[data-side="right"] .aw-shell {
+  direction: rtl;
+}
+
+html[data-side="right"] .aw-shell > * {
+  direction: ltr;
+}
+
+/* Only the places, as icons. */
+.aw-shell[data-sidebar="slim"] {
+  --shell-sidebar: var(--size-rail);
+  background: var(--rail-bg);
+}
+
+.aw-shell[data-has-context="true"] {
+  grid-template-columns: var(--shell-sidebar) minmax(0, 1fr) var(--shell-panel);
 }
 
 .aw-skip-link {
@@ -53,9 +86,29 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
   background: var(--content-bg);
   color: var(--content-fg);
+  box-shadow: var(--shadow-sheet);
   outline: none;
+}
+
+html[data-side="right"] :is(.aw-main, .aw-panel) {
+  margin-right: 0;
+  margin-left: var(--sheet-gap);
+}
+
+/* No frame around the page: hairlines part the columns instead. */
+html[data-gap="none"] :is(.aw-main, .aw-panel) {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-gap="none"][data-side="right"] :is(.aw-main, .aw-panel) {
+  border-width: 0 1px 0 0;
 }
 
 .aw-shell__banner {
@@ -63,195 +116,22 @@
   margin: var(--space-2) var(--space-4) 0;
 }
 
-/* Home's sidebar in the phone drawer of a page that has none; out of the grid. */
-.aw-shell__drawer-sidebar {
-  display: contents;
-}
-
-/* Scroll the spaces independently so Search, Settings and Account stay in reach. */
-.aw-rail,
-.aw-rail__places,
-.aw-rail__projects {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.aw-rail,
-.aw-rail__places {
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-}
-
-.aw-rail {
-  position: relative;
-  z-index: 2;
-  min-height: 0;
-  padding-bottom: var(--space-3);
-  background: var(--rail-bg);
-  color: var(--rail-fg);
-}
-
-.aw-rail__places {
-  flex: 1;
-  width: 100%;
-  min-height: calc(var(--size-tile) + var(--space-6));
-  padding-block: var(--space-3);
-  scroll-padding-block: var(--space-3);
-  mask-image: linear-gradient(transparent, currentColor var(--space-2), currentColor calc(100% - var(--space-2)), transparent);
-}
-
-.aw-rail__divider {
-  flex: none;
-  width: 32px;
-  height: 2px;
-  margin: var(--space-1) 0;
-  border-radius: 1px;
-  background: var(--rail-tile);
-}
-
-.aw-rail__loading {
-  width: var(--size-tile);
-  height: var(--size-tile);
-  border-radius: var(--radius-lg);
-  background: var(--rail-tile);
-  animation: aw-breathe 1.4s ease-in-out infinite;
-}
-
-.aw-rail__me {
-  display: grid;
-  place-items: center;
-  width: var(--size-tile);
-  height: var(--size-tile);
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-}
-
-.aw-tile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--size-tile);
-  height: var(--size-tile);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-lg);
-  background: none;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.aw-tile__face {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-lg);
-  font: 700 15px/1 var(--font-sans); /* design-exception: tile initials */
-  letter-spacing: 0.01em;
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    border-radius var(--duration-standard) var(--ease-out);
-}
-
-.aw-tile--space .aw-tile__face {
-  background: var(--tile-bg);
-  color: var(--on-swatch);
-}
-
-.aw-tile--utility .aw-tile__face {
-  background: var(--rail-tile);
-  color: var(--rail-fg);
-}
-
-.aw-tile--quiet .aw-tile__face {
-  background: transparent;
-}
-
-.aw-tile--utility:hover .aw-tile__face,
-.aw-tile--utility.is-active .aw-tile__face,
-.aw-tile--utility[aria-expanded="true"] .aw-tile__face {
-  background: var(--rail-tile-active);
-  color: var(--on-accent);
-}
-
-.aw-tile--space:hover .aw-tile__face {
-  filter: brightness(1.08);
-}
-
-/* A project tile being dragged, and a line in the gap where it would land. */
-.aw-tile.is-dragging {
-  opacity: 0.4;
-}
-
-.aw-tile.is-drop-before::after,
-.aw-tile.is-drop-after::after {
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--rail-indicator);
-  content: '';
-  pointer-events: none;
-}
-
-.aw-tile.is-drop-before::after {
-  top: calc(-1 * var(--space-1) - 1px);
-}
-
-.aw-tile.is-drop-after::after {
-  bottom: calc(-1 * var(--space-1) - 1px);
-}
-
-.aw-tile__indicator {
-  position: absolute;
-  left: calc((var(--size-rail) - var(--size-tile)) / -2);
-  top: 50%;
-  width: 4px;
-  height: 0;
-  translate: 0 -50%;
-  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
-  background: var(--rail-indicator);
-  transition: height var(--duration-standard) var(--ease-out);
-}
-
-.aw-tile.is-unread .aw-tile__indicator {
-  height: 8px;
-}
-
-.aw-tile:hover .aw-tile__indicator {
-  height: 20px;
-}
-
-.aw-tile.is-active .aw-tile__indicator {
-  height: 36px;
-}
-
-.aw-tile__badge {
-  position: absolute;
-  right: -5px;
-  bottom: -4px;
-  box-shadow: 0 0 0 3px var(--rail-bg);
-}
-
 .aw-space-mark {
+  overflow: hidden;
   display: inline-grid;
   place-items: center;
   flex: none;
   width: var(--mark-size, 28px);
   height: var(--mark-size, 28px);
   border-radius: calc(var(--mark-size, 28px) * 0.27);
+  background: color-mix(in oklab, var(--tile-bg) 20%, var(--r-bg));
+  color: color-mix(in oklab, var(--tile-bg) 62%, var(--r-fg-strong));
+  font: 700 calc(var(--mark-size, 28px) * 0.42) / 1 var(--font-sans); /* design-exception: initials scale with the mark */
+}
+
+html[data-color="vivid"] .aw-space-mark {
   background: var(--tile-bg);
   color: var(--on-swatch);
-  font: 700 calc(var(--mark-size, 28px) * 0.4) / 1 var(--font-sans); /* design-exception: initials scale with the mark */
 }
 
 /* Sidebar */
@@ -264,269 +144,6 @@
   color: var(--sidebar-fg);
 }
 
-.aw-sidebar__header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex: none;
-  height: var(--size-header);
-  padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--sidebar-border);
-}
-
-.aw-sidebar__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  margin: 0;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--sidebar-fg-strong);
-  font: var(--t-title);
-  text-align: left;
-}
-
-.aw-sidebar__title span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-sidebar__title .aw-icon {
-  flex: none;
-  color: var(--sidebar-fg-muted);
-}
-
-button.aw-sidebar__title:hover,
-button.aw-sidebar__title[aria-expanded="true"] {
-  background: var(--sidebar-hover);
-}
-
-.aw-sidebar__actions {
-  display: flex;
-  gap: var(--space-half);
-}
-
-.aw-sidebar__scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-2) 0 var(--space-4);
-  scrollbar-width: thin;
-  scrollbar-color: var(--sidebar-border) transparent;
-}
-
-.aw-sidebar__note {
-  margin: var(--space-2) var(--space-4);
-  font: var(--t-small);
-  color: var(--sidebar-fg-muted);
-}
-
-.aw-sidebar__bottom {
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--sidebar-border);
-}
-
-.aw-section {
-  margin-top: var(--space-3);
-}
-
-.aw-section__head {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 var(--space-2);
-}
-
-.aw-section__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--sidebar-fg-muted);
-  font: var(--t-ui-strong);
-  text-align: left;
-}
-
-.aw-section__toggle:hover {
-  color: var(--sidebar-fg-strong);
-}
-
-.aw-section__caret {
-  transition: rotate var(--duration-fast) var(--ease-out);
-}
-
-.aw-section__toggle[aria-expanded="false"] .aw-section__caret {
-  rotate: -90deg;
-}
-
-.aw-section__add {
-  opacity: 0;
-  transition: opacity var(--duration-fast);
-}
-
-.aw-section__head:hover .aw-section__add,
-.aw-section__head:focus-within .aw-section__add {
-  opacity: 1;
-}
-
-.aw-section__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.aw-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: calc(100% - 2 * var(--space-2));
-  height: var(--size-row);
-  margin: 0 var(--space-2);
-  padding: 0 var(--space-2) 0 var(--space-2-5);
-  border-radius: var(--radius-sm);
-  color: var(--sidebar-fg);
-  font: var(--t-ui);
-  text-decoration: none;
-}
-
-.aw-item:hover {
-  background: var(--sidebar-hover);
-}
-
-/* A sidebar row being dragged, and a line where it would land. */
-.aw-item.is-dragging {
-  opacity: 0.5;
-}
-
-.aw-dropline {
-  position: relative;
-}
-
-.aw-dropline::after {
-  position: absolute;
-  right: var(--space-2);
-  left: var(--space-2);
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-  content: '';
-  pointer-events: none;
-}
-
-.aw-dropline.is-before::after {
-  top: -1px;
-}
-
-.aw-dropline.is-after::after {
-  bottom: -1px;
-}
-
-.aw-item__lead {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 20px;
-  color: var(--sidebar-fg-muted);
-}
-
-.aw-item__trail {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  flex: 0 0 auto;
-  max-width: 58%;
-}
-
-.aw-item__meta {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--t-caption);
-  color: var(--sidebar-fg-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.aw-item.is-unread {
-  color: var(--sidebar-fg-strong);
-  font-weight: var(--weight-bold);
-}
-
-.aw-item.is-unread .aw-item__lead {
-  color: var(--sidebar-fg-strong);
-}
-
-.aw-item.is-active,
-.aw-item.is-active:hover {
-  background: var(--sidebar-active-bg);
-  color: var(--sidebar-active-fg);
-}
-
-.aw-item.is-active .aw-item__lead,
-.aw-item.is-active .aw-item__meta,
-.aw-item.is-active .aw-attn--done {
-  color: var(--sidebar-active-fg);
-}
-
-.aw-item--nested {
-  position: relative;
-  height: 28px;
-  padding-left: 38px;
-  font-size: calc(13px * var(--text-scale));
-}
-
-.aw-item--nested::before {
-  content: "";
-  position: absolute;
-  left: 19px;
-  top: 3px;
-  width: 10px;
-  height: 11px;
-  border-left: 1.5px solid var(--sidebar-fg-muted);
-  border-bottom: 1.5px solid var(--sidebar-fg-muted);
-  border-bottom-left-radius: var(--radius-sm);
-  opacity: 0.55;
-}
-
-.aw-attn {
-  display: inline-flex;
-  align-items: center;
-}
-
-.aw-attn--needs {
-  height: 18px;
-  padding: 0 var(--space-1-5);
-  border-radius: var(--radius-full);
-  font: var(--t-tag);
-  background: var(--badge-bg);
-  color: var(--badge-fg);
-  white-space: nowrap;
-}
-
-.aw-attn--failed {
-  padding: 3px;
-  border-radius: var(--radius-full);
-  background: var(--badge-bg);
-  color: var(--badge-fg);
-}
-
-.aw-attn--done {
-  color: var(--sidebar-fg-muted);
-}
-
 /* Details panel */
 .aw-panel {
   position: relative;
@@ -535,9 +152,12 @@ button.aw-sidebar__title[aria-expanded="true"] {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  border-left: 1px solid var(--content-border);
+  margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
   background: var(--content-bg);
   color: var(--content-fg);
+  box-shadow: var(--shadow-sheet);
 }
 
 .aw-panel__close {
@@ -573,7 +193,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   color: var(--content-fg-muted);
 }
 
-/* Phone layout: the rail and sidebar open together as one navigation drawer,
+/* Phone layout: the page fills the screen, the sidebar is a drawer over it,
    and the details panel is a drawer on the right. */
 .aw-mobilebar,
 .aw-menubutton,
@@ -585,14 +205,16 @@ button.aw-sidebar__title[aria-expanded="true"] {
 /* Keep navigation docked on a tablet. A fourth column would leave just
    105px for the central pane at the narrow end of this range. */
 @media (min-width: 861px) and (max-width: 1119px) {
-  .aw-shell[data-has-sidebar="true"][data-has-context="true"][data-drawer="context"] {
-    grid-template-columns: var(--size-rail) var(--shell-sidebar) minmax(0, 1fr);
+  .aw-shell[data-has-context="true"][data-drawer="context"] {
+    grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
   }
 
   .aw-panel[data-mobile-open="true"] {
     position: absolute;
     inset: var(--inset-top) 0 0 auto;
     z-index: var(--layer-modal);
+    margin: 0;
+    border-radius: 0;
     width: min(60vw, max(480px, var(--panel-width, var(--size-thread))));
     box-shadow: var(--shadow-dialog);
   }
@@ -628,13 +250,18 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 @media (max-width: 860px) {
   .aw-shell,
-  .aw-shell[data-has-sidebar="true"],
-  .aw-shell[data-has-sidebar="true"][data-has-context="true"] {
+  .aw-shell[data-has-context="true"] {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  html .aw-shell > :is(.aw-main, .aw-panel) {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
   /* On phones the sidebar and panel are drawers, as wide as they always are. */
-  .aw-rail,
   .aw-sidebar,
   .aw-panel {
     position: fixed;
@@ -647,20 +274,13 @@ button.aw-sidebar__title[aria-expanded="true"] {
       visibility var(--duration-slow);
   }
 
-  .aw-rail {
-    left: 0;
-    width: var(--rail-end);
-    padding-left: var(--inset-left);
-    border-bottom: var(--inset-bottom) solid transparent;
-    transform: translateX(-100%);
-  }
-
-  /* Beside the rail, leaving a strip of the page to tap closed. */
+  /* Leaves a strip of the page to tap closed. */
   .aw-sidebar {
-    left: var(--rail-end);
-    width: min(300px, calc(100vw - var(--rail-end) - var(--inset-right) - 48px));
+    left: 0;
+    width: min(320px, calc(100vw - var(--inset-right) - 56px));
+    padding-left: var(--inset-left);
     padding-bottom: var(--inset-bottom);
-    transform: translateX(calc(-100% - var(--rail-end)));
+    transform: translateX(-100%);
     box-shadow: var(--shadow-dialog);
   }
 
@@ -672,7 +292,6 @@ button.aw-sidebar__title[aria-expanded="true"] {
     box-shadow: var(--shadow-dialog);
   }
 
-  .aw-rail[data-mobile-open="true"],
   .aw-sidebar[data-mobile-open="true"],
   .aw-panel[data-mobile-open="true"] {
     visibility: visible;
@@ -696,9 +315,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
     flex: none;
     min-height: calc(var(--size-header) + var(--inset-top));
     padding: var(--inset-top) var(--space-2) 0;
-    background: var(--sidebar-bg);
-    color: var(--sidebar-fg-strong);
-    --r-focus: var(--sidebar-fg-strong);
+    background: var(--content-bg);
+    color: var(--content-fg);
   }
 
   /* The page scrolls under the bar, so a header that sticks inside the page
@@ -733,7 +351,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   }
 
   .aw-menubutton[aria-expanded="true"] {
-    background: var(--sidebar-hover);
+    background: var(--content-hover);
   }
 
   .aw-menubutton__space {
@@ -773,7 +391,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 /* Only where hover is real: iOS leaves :hover stuck on whatever was tapped last. */
 @media (max-width: 860px) and (hover: hover) {
   .aw-menubutton:hover {
-    background: var(--sidebar-hover);
+    background: var(--content-hover);
   }
 
   .aw-convhead .aw-menubutton:hover,
@@ -791,31 +409,6 @@ button.aw-sidebar__title[aria-expanded="true"] {
     height: var(--app-height, 100dvh);
     translate: 0 var(--app-top, 0px);
   }
-
-  .aw-item,
-  .aw-item--nested {
-    height: 44px;
-  }
-
-  .aw-section__head {
-    height: 44px;
-  }
-
-  .aw-section__toggle {
-    height: 44px;
-  }
-
-  .aw-sidebar__actions .aw-iconbtn,
-  .aw-section__add {
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-
-@media (hover: none) {
-  .aw-section__add {
-    opacity: 1;
-  }
 }
 
 /* Page frames every route draws in (moved from pages.css so the first paint has them). */
@@ -831,7 +424,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   width: 100%;
   max-width: var(--size-page-wide);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-6) var(--space-12);
+  padding: var(--space-6) var(--space-6) var(--space-12);
 }
 
 /* One column to read or fill in: forms, search results, pages and decisions. */
@@ -923,8 +516,9 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 .aw-pagesection {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-6) 0;
+  padding: var(--space-5) 0;
   border-top: 1px solid var(--content-border);
 }
 
@@ -934,7 +528,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 /* The first section follows the header's own gap: no rule between a title and what it titles. */
-.aw-pagehead + .aw-pagesection {
+.aw-pagehead + .aw-pagesection,
+.aw-pagehead + [hidden] + .aw-pagesection {
   padding-top: 0;
   border-top: 0;
 }
@@ -954,6 +549,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 .aw-pagesection__title {
   margin: 0;
   font: var(--t-title);
+  scroll-margin-block-start: calc(var(--aw-sticky-top, 0px) + var(--space-4));
 }
 
 .aw-pagesection__actions {
@@ -982,6 +578,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 .aw-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
@@ -1064,11 +661,58 @@ button.aw-sidebar__title[aria-expanded="true"] {
   }
 }
 
+/* On a phone the top bar names the place and the tabs name the page, so the
+   page's own title is for screen readers and its actions sit in the bar. */
+@media (max-width: 860px) {
+  .aw-placetabs {
+    padding-top: 0;
+  }
+
+  .aw-placetabs + .aw-page {
+    padding-top: var(--space-3);
+  }
+
+  .aw-placetabs + .aw-page > .aw-pagehead:not(:has(.aw-pagehead__lede)) {
+    margin: 0;
+  }
+
+  .aw-placetabs + .aw-page > .aw-pagehead:not(:has(.aw-pagehead__lede)) .aw-pagehead__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .aw-placetabs + .aw-page > .aw-pagehead:not(:has(.aw-pagehead__lede)) .aw-pagehead__actions {
+    position: absolute;
+    top: calc(var(--inset-top) + (var(--size-header) - var(--size-control)) / 2);
+    right: var(--space-4);
+    z-index: calc(var(--layer-sticky) + 1);
+    flex-wrap: nowrap;
+  }
+}
+
 /* On the smallest screens, keep the words and frequent actions together. */
 @media (max-width: 360px) {
   .aw-pagehead:has(.aw-pagehead__actions) .aw-pagehead__icon {
     display: none;
   }
+}
+
+/* The pages one place holds, over each of them. */
+.aw-placetabs {
+  position: sticky;
+  top: var(--aw-sticky-top, 0px);
+  z-index: 3;
+  flex: none;
+  padding: var(--space-2) var(--space-4) 0;
+  background: var(--content-bg);
+}
+
+.aw-placetabs > .aw-tabs {
+  margin: 0;
 }
 
 /* Tabs between the parts of a page */
@@ -1138,8 +782,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 .aw-page--settings .aw-pagesection + .aw-pagesection,
-.aw-page--settings .aw-settings-stack > .aw-pagesection + .aw-pagesection,
-.aw-page--settings .aw-agents > .aw-pagesection + .aw-pagesection {
+.aw-page--settings .aw-settings-stack > .aw-pagesection + .aw-pagesection {
   margin-top: var(--space-4);
   border-top: 1px solid var(--content-border);
 }
@@ -1272,7 +915,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 .aw-row__title {
   margin: 0;
-  font: var(--t-ui-strong);
+  font: var(--t-ui);
   color: var(--content-fg);
   overflow-wrap: anywhere;
 }
@@ -1400,8 +1043,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
   outline-offset: calc(-1 * var(--focus-width));
 }
 
-.aw-row--link:not(.is-unread) .aw-row__title {
-  font-weight: var(--weight-semibold);
+.aw-row.is-unread .aw-row__title {
+  font: var(--t-ui-strong);
 }
 
 .aw-row.is-unread .aw-row__meta {
@@ -1445,44 +1088,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   white-space: pre-wrap;
 }
 
-/* The conversation frame and the sidebar skeleton (moved from conversation.css). */
-
-/* Conversations: header, timeline, messages, agent activity and the composer. */
-
+/* The conversation frame (moved from conversation.css). */
 .aw-main--conversation {
   overflow: hidden;
-}
-
-/* Messages sidebar while it loads */
-.aw-sidebar__skeleton {
-  padding: 0 var(--space-2);
-}
-
-/* A row in your own sidebar sections (C2.9) being dragged, and a line where it would land. */
-.aw-sidebar__placed {
-  position: relative;
-}
-
-.aw-sidebar__placed.is-dragging {
-  opacity: 0.4;
-}
-
-.aw-sidebar__placed.is-drop-before::after,
-.aw-sidebar__placed.is-drop-after::after {
-  position: absolute;
-  right: var(--space-2);
-  left: var(--space-2);
-  height: 2px;
-  border-radius: 1px;
-  background: var(--rail-indicator);
-  content: '';
-  pointer-events: none;
-}
-
-.aw-sidebar__placed.is-drop-before::after {
-  top: -1px;
-}
-
-.aw-sidebar__placed.is-drop-after::after {
-  bottom: -1px;
 }

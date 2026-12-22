@@ -60,13 +60,19 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/api/v1/projects/{project_id}/sheets/{sheet_id}/changes",
-            post(change_sheet),
+            // A pasted block is one request, and a tab's worth of cells is more text than
+            // other requests carry.
+            post(change_sheet).layer(DefaultBodyLimit::max(MAX_CHANGE_BYTES)),
         )
         .route(
             "/api/v1/projects/{project_id}/sheets/{sheet_id}/export",
             get(export_sheet),
         )
 }
+
+/// The most bytes one request of changes carries: room for a block of
+/// `MAX_CELLS` cells of ordinary length, and no more than an imported file.
+pub const MAX_CHANGE_BYTES: usize = 4 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Access
@@ -452,6 +458,7 @@ async fn sheet_body(
             cells: cell_count,
             revision: sheet.revision,
             archived: sheet.archived,
+            is_template: sheet.is_template,
             created_at: sheet.created_at.clone(),
             updated_at: sheet.updated_at.clone(),
         },
@@ -748,6 +755,17 @@ enum ChangeRequest {
         /// The sheet revision the cell was read at.
         if_revision: Option<i64>,
     },
+    /// A block of inputs from the cell at `row`, `column`: a paste or a
+    /// fill as one change, row by row, each row left to right.
+    #[serde(rename_all = "camelCase")]
+    Block {
+        tab: String,
+        row: i32,
+        column: i32,
+        rows: Vec<Vec<String>>,
+        /// The sheet revision the cells were read at.
+        if_revision: Option<i64>,
+    },
     #[serde(rename_all = "camelCase")]
     InsertRows { tab: String, row: i32, count: i32 },
     #[serde(rename_all = "camelCase")]
@@ -814,9 +832,28 @@ enum ChangeRequest {
 }
 
 impl ChangeRequest {
+    /// The changes it stands for (a block is its cells; anything else is
+    /// one), or the field that's wrong and why.
+    fn into_changes(self) -> Result<Vec<Change>, (&'static str, String)> {
+        match self {
+            Self::Block {
+                tab,
+                row,
+                column,
+                rows,
+                if_revision,
+            } => super::block_changes(&Some(tab), (row, column), &rows, if_revision)
+                .map_err(|message| ("rows", message)),
+            other => other.into_change().map(|change| vec![change]),
+        }
+    }
+
     /// The change, or the look field that's wrong and why.
     fn into_change(self) -> Result<Change, (&'static str, String)> {
         Ok(match self {
+            Self::Block { .. } => {
+                return Err(("rows", "A block is written out by into_changes.".to_owned()));
+            }
             Self::Cell {
                 tab,
                 row,
@@ -986,15 +1023,26 @@ async fn change_sheet(
         ));
     }
     let mut changes = Vec::with_capacity(request.changes.len());
+    // Which change as sent each one came from: a block is many.
+    let mut sent_as = Vec::with_capacity(request.changes.len());
     for (index, change) in request.changes.iter().cloned().enumerate() {
-        match change.into_change() {
-            Ok(change) => changes.push(change),
+        let block = matches!(change, ChangeRequest::Block { .. });
+        match change.into_changes() {
+            Ok(written) => {
+                sent_as.extend(std::iter::repeat_n(index, written.len()));
+                changes.extend(written);
+            }
             Err((field, message)) => {
+                let field = if block {
+                    format!("changes[{index}].{field}")
+                } else {
+                    format!("changes[{index}].look.{field}")
+                };
                 return Ok(refusal(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "validation_failed",
                     format!("Nothing was saved. {message}"),
-                    json!({ "field": format!("changes[{index}].look.{field}"), "index": index }),
+                    json!({ "field": field, "index": index }),
                 ));
             }
         }
@@ -1029,7 +1077,10 @@ async fn change_sheet(
                 status,
                 code,
                 format!("Nothing was saved. {}", problem.message),
-                json!({ "field": format!("changes[{}]", problem.index), "index": problem.index }),
+                {
+                    let index = sent_as.get(problem.index).copied().unwrap_or(problem.index);
+                    json!({ "field": format!("changes[{index}]"), "index": index })
+                },
             ));
         }
     };
@@ -1318,23 +1369,15 @@ fn file_name(name: &str, extension: &str) -> String {
     )
 }
 
-/// The sheet as an Excel file, or one tab's values as CSV, to download.
-async fn export_sheet(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    principal: AuthenticatedActor,
-    ApiPath((project_id, sheet_id)): ApiPath<(Uuid, Uuid)>,
-    ApiQuery(query): ApiQuery<ExportQuery>,
-) -> Result<Response, AppError> {
-    let Some(format) = Format::parse(&query.format) else {
-        return Ok(invalid("format", "Export as xlsx or csv."));
-    };
-    let mut connection = crate::db::scoped_tx(&state.pool).await?;
-    reader(&mut connection, &headers, &principal, project_id).await?;
-    let sheet = super::find(&mut *connection, project_id, &sheet_id.to_string())
-        .await?
-        .filter(|sheet| sheet.id == sheet_id)
-        .ok_or(AppError::NotFound("sheet"))?;
+/// A sheet as a file's bytes with the name it takes (without extension):
+/// every tab as an Excel file, or one tab's values as CSV (the first tab,
+/// or `tab` by ID or name; `None` when the sheet has no such tab).
+pub async fn sheet_file(
+    connection: &mut sqlx::PgConnection,
+    sheet: &Sheet,
+    format: Format,
+    tab: Option<&str>,
+) -> Result<Option<(Vec<u8>, String)>, AppError> {
     let tabs = super::tabs(&mut *connection, sheet.id).await?;
     let cells = super::cells(&mut *connection, sheet.id).await?;
     let of = |tab: &Tab| {
@@ -1345,7 +1388,9 @@ async fn export_sheet(
     };
     let (bytes, name) = match format {
         Format::Csv => {
-            let tab = pick_tab(&tabs, query.tab.as_deref()).ok_or(AppError::NotFound("tab"))?;
+            let Some(tab) = pick_tab(&tabs, tab) else {
+                return Ok(None);
+            };
             let bytes = transfer::csv_of(&of(tab)).map_err(|error| {
                 tracing::error!(%error, "sheet CSV export failed");
                 AppError::Internal("sheet CSV export failed")
@@ -1378,6 +1423,34 @@ async fn export_sheet(
             (bytes, sheet.name.clone())
         }
     };
+    Ok(Some((bytes, name)))
+}
+
+/// A sheet file's name, safe in a header and in a store.
+pub fn sheet_file_name(name: &str, format: Format) -> String {
+    file_name(name, format.extension())
+}
+
+/// The sheet as an Excel file, or one tab's values as CSV, to download.
+async fn export_sheet(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    principal: AuthenticatedActor,
+    ApiPath((project_id, sheet_id)): ApiPath<(Uuid, Uuid)>,
+    ApiQuery(query): ApiQuery<ExportQuery>,
+) -> Result<Response, AppError> {
+    let Some(format) = Format::parse(&query.format) else {
+        return Ok(invalid("format", "Export as xlsx or csv."));
+    };
+    let mut connection = crate::db::scoped_tx(&state.pool).await?;
+    reader(&mut connection, &headers, &principal, project_id).await?;
+    let sheet = super::find(&mut *connection, project_id, &sheet_id.to_string())
+        .await?
+        .filter(|sheet| sheet.id == sheet_id)
+        .ok_or(AppError::NotFound("sheet"))?;
+    let (bytes, name) = sheet_file(&mut connection, &sheet, format, query.tab.as_deref())
+        .await?
+        .ok_or(AppError::NotFound("tab"))?;
     let disposition = format!(
         "attachment; filename=\"{}\"",
         file_name(&name, format.extension())

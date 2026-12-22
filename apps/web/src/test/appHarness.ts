@@ -260,8 +260,8 @@ export function installStandardApi(
         return jsonResponse({ notifications: [], nextCursor: null, unreadCount: 0 })
       }
       if (path === '/api/v1/inbox/summary') return jsonResponse({ unreadCount: 0 })
-      if (path === '/api/v1/auth/workos') {
-        return jsonResponse({ enabled: false, signupEnabled: false, googleEnabled: false, linked: false, email: null })
+      if (path === '/api/v1/account/sign-in') {
+        return jsonResponse({ passwordOffered: true, hasPassword: true, providers: [], identities: [] })
       }
       if (path === '/api/v1/usage') return jsonResponse({ accounts: [] })
       if (path === '/api/v1/my-work') {
@@ -272,12 +272,12 @@ export function installStandardApi(
         return jsonResponse({
           organizationId: organization.id,
           organizationName: organization.name,
-          projectId: projectAId,
-          projectName: 'Project A',
           steps: [],
           nextStep: null,
           complete: true,
           dismissed: false,
+          agent: null,
+          canAddAgents: true,
           canManageWorkspace: true,
         })
       }

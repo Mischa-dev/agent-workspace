@@ -115,9 +115,9 @@ test('a collection edited in place, filtered into its view, and a record with it
   await page.setViewportSize({ width: 1440, height: 900 })
   const { projectId, collectionId } = await seed(context, page)
 
-  // The sidebar's Docs leads to the list of collections, and the list to the collection.
+  // The project's Docs in the sidebar leads to the list of collections, and the list to the collection.
   await page.goto(`/projects/${projectId}`)
-  await page.getByRole('link', { name: 'Docs', exact: true }).first().click()
+  await page.locator(`[data-project="${projectId}"]`).getByRole('link', { name: 'Docs', exact: true }).click()
   await expect(page.getByRole('link', { name: NAME })).toBeVisible()
   await page.getByRole('button', { name: 'By kind' }).click()
   await page.getByRole('menuitem', { name: 'Collections' }).click()
@@ -191,7 +191,8 @@ test('a page shows the collection live, and the editor adds another view of it',
   // The toolbar adds another view of it below the first paragraph.
   await doc.getByText('What players said after 0.4.2:').click()
   await page.keyboard.press('End')
-  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Embed' }).click()
+  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Insert' }).click()
+  await page.getByRole('menuitem', { name: 'Embed…', exact: true }).click()
   await page.getByRole('form', { name: 'Embed in the page' }).getByRole('button', { name: 'Collection view…' }).click()
   const picker = page.getByRole('form', { name: 'Add a collection view' })
   await picker.getByLabel('Collection').selectOption({ label: NAME })

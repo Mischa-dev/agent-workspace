@@ -41,8 +41,9 @@ pub(crate) struct EventFrame {
 /// it the payload keys its frame keeps. A space's frame reaches everyone
 /// in the space, among them people a restricted sheet or an unshared query
 /// is kept from, so a frame names a thing only where a notice heard by the
-/// same people already does (`sheet.updated` names its sheet). The others
-/// name nothing: the screen reads its lists again, as itself.
+/// same people already does (`sheet.updated` names its sheet) or where
+/// everyone who reads the space may open the thing (an artifact). The
+/// others name nothing: the screen reads its lists again, as itself.
 pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("doc.tree_changed", &[]),
     ("sheet.ranges_changed", &["sheetId"]),
@@ -50,6 +51,19 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("data_query.changed", &[]),
     ("data_connection.changed", &[]),
     ("agent_setup.changed", &[]),
+    // An artifact is read by everyone who reads its space, so its frames
+    // name it to no one who couldn't already open it. What changed (a
+    // vote, a response, a design) is read by each screen as itself.
+    ("artifact.created", &["artifactId"]),
+    ("artifact.revised", &["artifactId"]),
+    ("artifact.updated", &["artifactId"]),
+    ("artifact.response_received", &["artifactId"]),
+    ("artifact.response_reviewed", &["artifactId"]),
+    ("artifact.votes_changed", &["artifactId"]),
+    // A board's own notices already name it to its space; these say only
+    // that its voting or timer is to be read again.
+    ("whiteboard.voting_changed", &["whiteboardId"]),
+    ("whiteboard.timer_changed", &["whiteboardId"]),
 ];
 
 /// What a signal's frame carries of the payload it was logged with; None

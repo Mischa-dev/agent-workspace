@@ -357,77 +357,19 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     let uri = format!("/api/v1/organizations/{organization}/onboarding");
     let (status, fresh) = get(setup, &setup.browser, &uri).await;
     assert_eq!(status, StatusCode::OK, "{fresh}");
-    assert_eq!(fresh["nextStep"], "template", "{fresh}");
+    let ids = fresh["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .map(|step| step["id"].as_str().expect("id"))
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["name", "agent", "hello"], "{fresh}");
+    assert_eq!(fresh["steps"][0]["done"], true, "{fresh}");
+    assert_eq!(fresh["nextStep"], "agent", "{fresh}");
     assert_eq!(fresh["complete"], false);
 
-    // AWD-76: setup starts with a template, then the name, then who gets what.
-    // A template is used as any package is: previewed, then installed.
-    let (status, plan) = call(
-        setup,
-        &setup.browser,
-        "POST",
-        &format!("/api/v2/w/{organization}/ops/package_preview"),
-        Some("preview-everything"),
-        json!({"entry": "everything"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{plan}");
-    let (status, used) = call(
-        setup,
-        &setup.browser,
-        "POST",
-        &format!("/api/v2/w/{organization}/ops/package_install"),
-        Some("use-everything"),
-        json!({"entry": "everything", "planHash": plan["value"]["planHash"]}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{used}");
-    let (status, named) = call(
-        setup,
-        &setup.browser,
-        "PUT",
-        &uri,
-        Some("name-it"),
-        json!({"confirm": "workspace"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{named}");
-    assert_eq!(named["nextStep"], "roles", "{named}");
-    let (status, decided) = call(
-        setup,
-        &setup.browser,
-        "PUT",
-        &uri,
-        Some("roles-decided"),
-        json!({"confirm": "roles"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{decided}");
-    assert_eq!(decided["nextStep"], "project", "{decided}");
-
-    let project = create_project(setup, "ONB", "Onboarding").await;
-    let (_, after) = get(setup, &setup.browser, &uri).await;
-    assert_eq!(after["projectId"], project, "{after}");
-    assert_eq!(after["nextStep"], "github", "{after}");
-    add_repository(setup, &project, 9_300_000_001).await;
-    demo_account(setup, &project).await;
-    environment(setup, &project, "demo").await;
-    ready_task(setup, &project, "First task", "medium").await;
-    let (_, after) = get(setup, &setup.browser, &uri).await;
-    let done = |id: &str| {
-        after["steps"]
-            .as_array()
-            .expect("steps")
-            .iter()
-            .find(|step| step["id"] == id)
-            .map(|step| step["done"].as_bool().unwrap_or(false))
-            .expect("step")
-    };
-    assert!(!done("github"), "no GitHub installation yet: {after}");
-    for step in ["repository", "account", "environment", "tasks"] {
-        assert!(done(step), "{step}: {after}");
-    }
-    // Skipping the optional agent step; launch is still to do.
+    // Leaving the agent for later leaves saying hi to it too, and taking it
+    // back up brings both back.
     let (status, skipped) = call(
         setup,
         &setup.browser,
@@ -438,32 +380,37 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{skipped}");
-    let refused = call(
+    assert_eq!(skipped["complete"], true, "{skipped}");
+    let (status, back) = call(
         setup,
         &setup.browser,
         "PUT",
         &uri,
-        Some("skip-launch"),
-        json!({"skip": "launch"}),
+        Some("unskip-agent"),
+        json!({"unskip": "agent"}),
     )
     .await;
-    assert_eq!(refused.0, StatusCode::BAD_REQUEST, "{}", refused.1);
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["nextStep"], "agent", "{back}");
+    // Who you are isn't left for later, and steps that are gone are refused.
+    for gone in ["name", "launch", "github"] {
+        let refused = call(
+            setup,
+            &setup.browser,
+            "PUT",
+            &uri,
+            Some(&format!("skip-{gone}")),
+            json!({"skip": gone}),
+        )
+        .await;
+        assert_eq!(refused.0, StatusCode::BAD_REQUEST, "{}", refused.1);
+    }
 
-    // Another workspace's onboarding, or a project outside this one, is out of reach.
+    // Another workspace's onboarding is out of reach.
     let (status, body) = get(
         setup,
         &setup.browser,
         &format!("/api/v1/organizations/{}/onboarding", Uuid::now_v7()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-    let (status, body) = call(
-        setup,
-        &setup.browser,
-        "PUT",
-        &uri,
-        Some("foreign-project"),
-        json!({"projectId": Uuid::now_v7()}),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");

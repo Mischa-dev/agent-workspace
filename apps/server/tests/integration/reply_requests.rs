@@ -139,9 +139,21 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     let inbox = mara_mcp.tool(&app, "inbox_list", json!({})).await;
     let requests = inbox["value"]["requests"].as_array().expect("requests");
-    assert_eq!(requests.len(), 1, "the second message supersedes the first");
-    assert_eq!(requests[0]["required"], true);
-    let request_id = requests[0]["requestId"].as_str().expect("id").to_owned();
+    // AWD-338: a newer message never cancels the first; it follows it, and
+    // one answer closes both.
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let first_asked = requests
+        .iter()
+        .find(|request| request["followsRequestId"].is_null())
+        .expect("the first request");
+    let follow_up = requests
+        .iter()
+        .find(|request| !request["followsRequestId"].is_null())
+        .expect("the follow-up");
+    assert_eq!(follow_up["followsRequestId"], first_asked["requestId"]);
+    assert_eq!(first_asked["required"], true);
+    let request_id = first_asked["requestId"].as_str().expect("id").to_owned();
+    let follow_up_id = follow_up["requestId"].as_str().expect("id").to_owned();
 
     let passed = mara_mcp
         .tool(&app, "reply_pass", json!({ "requestId": request_id }))
@@ -187,8 +199,14 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     assert_eq!(second["outcome"], "conflict", "only one reply per request");
     assert_eq!(agent_messages(&pool, &dm_id).await, 1);
+    assert_eq!(
+        request_status(&pool, &follow_up_id).await,
+        "replied",
+        "her answer closed the follow-up too"
+    );
 
-    // Group: everyone is asked; passes post nothing; replies ask the others.
+    // Group: a person's message asks everyone; passes post nothing; an
+    // agent's reply asks only who it names.
     let (_, group) = owner
         .call(
             &app,
@@ -215,11 +233,16 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         )
         .await;
     assert_eq!(passed["outcome"], "ok");
-    answer(&mara_mcp, &app, "I think we should start with the inbox.").await;
+    answer(
+        &mara_mcp,
+        &app,
+        "@rook I think we should start with the inbox.",
+    )
+    .await;
     let rook_request = only_request(&rook_mcp, &app).await;
     assert_eq!(
         rook_request["messageAuthor"], "Mara",
-        "Mara's reply asks Rook"
+        "Mara's reply asks Rook, whom it names"
     );
 
     // With one turn left, Rook's reply uses it up and Mara is not asked.
@@ -228,7 +251,7 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .execute(&pool)
         .await
         .expect("shrink allowance");
-    answer(&rook_mcp, &app, "Agreed, inbox first.").await;
+    answer(&rook_mcp, &app, "@mara Agreed, inbox first.").await;
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0, "allowance used up");
     let (status, timeline) = owner
         .call(
@@ -241,6 +264,27 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(timeline["agentTurnsRemaining"], 0);
+    // Why Mara wasn't asked about Rook's reply: the allowance, read while
+    // that reply is still the newest thing said.
+    let rook_reply = timeline["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .rev()
+        .find_map(|entry| entry["message"]["id"].as_str())
+        .expect("rook's reply")
+        .to_owned();
+    let (status, why) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_reason_get",
+            None,
+            json!({"agent": mara.actor_id, "conversationId": group_id, "messageId": rook_reply}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    assert_eq!(why["value"]["skipped"], "chain_limit", "{why}");
 
     let (status, _) = owner
         .call(
@@ -666,6 +710,540 @@ async fn requests_of_agents_removed_from_a_group_are_withdrawn() {
 /// interim messages without closing the request, and only its own live claim
 /// can do either. The final reply still answers exactly once.
 #[tokio::test]
+async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("agent_settings_why").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let mara_mcp = mara.connect(&app).await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner.say(&app, &dm_id, "why-1", "Mara, a quick one?").await;
+    let request = only_request(&mara_mcp, &app).await;
+    let message_id = request["messageId"].as_str().expect("message").to_owned();
+
+    // Its own settings, with what it was asked and why.
+    let own = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_get",
+            json!({ "agent": mara.actor_id }),
+        )
+        .await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    assert_eq!(own["value"]["speaksUp"], "when_asked", "{own}");
+    assert_eq!(own["value"]["whoCanAsk"], "anyone", "{own}");
+    assert_eq!(own["value"]["canEdit"], true, "{own}");
+    assert_eq!(own["value"]["waiting"], 1, "{own}");
+    assert_eq!(own["value"]["recent"][0]["askedBecause"], "direct", "{own}");
+    let version = own["value"]["version"].clone();
+
+    // Another agent can read them, not change them, and not see the instructions.
+    let other = rook_mcp
+        .tool(
+            &app,
+            "agent_settings_get",
+            json!({ "agent": mara.actor_id }),
+        )
+        .await;
+    assert_eq!(other["outcome"], "ok", "{other}");
+    assert_eq!(other["value"]["canEdit"], false, "{other}");
+    assert!(other["value"]["instructions"].is_null(), "{other}");
+    let refused = rook_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({ "agent": mara.actor_id, "expectedVersion": version, "whoCanAsk": "people" }),
+        )
+        .await;
+    assert_ne!(refused["outcome"], "ok", "{refused}");
+
+    let saved = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({
+                "agent": mara.actor_id,
+                "expectedVersion": version,
+                "whoCanAsk": "people",
+                "instructions": "Keep it short."
+            }),
+        )
+        .await;
+    assert_eq!(saved["outcome"], "ok", "{saved}");
+    assert_eq!(saved["value"]["whoCanAsk"], "people", "{saved}");
+    assert_eq!(saved["value"]["instructions"], "Keep it short.", "{saved}");
+    // Open copies of its page hear of the change: a profile notice in the
+    // workspace's own space, naming the agent.
+    agent_workspace_server::events::catch_up(&pool)
+        .await
+        .expect("sequence events");
+    let told = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM events WHERE type = 'account.profile_changed' \
+         AND space_id IS NOT NULL AND payload->>'accountId' = $1",
+    )
+    .bind(&mara.actor_id)
+    .fetch_one(&pool)
+    .await
+    .expect("notice");
+    assert!(told >= 1, "the settings change is told");
+    let stale = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({ "agent": mara.actor_id, "expectedVersion": version, "speaksUp": "joins_in" }),
+        )
+        .await;
+    assert_eq!(stale["outcome"], "conflict", "{stale}");
+
+    // Why it was asked, and why someone else wasn't.
+    let why = mara_mcp
+        .tool(
+            &app,
+            "reply_reason_get",
+            json!({ "agent": mara.actor_id, "conversationId": dm_id, "messageId": message_id }),
+        )
+        .await;
+    assert_eq!(why["outcome"], "ok", "{why}");
+    assert_eq!(why["value"]["asked"], true, "{why}");
+    assert_eq!(why["value"]["because"], "direct", "{why}");
+    assert!(
+        why["value"]["summary"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "{why}"
+    );
+    let not_asked = mara_mcp
+        .tool(
+            &app,
+            "reply_reason_get",
+            json!({ "agent": rook.actor_id, "conversationId": dm_id, "messageId": message_id }),
+        )
+        .await;
+    assert_eq!(not_asked["outcome"], "ok", "{not_asked}");
+    assert_eq!(not_asked["value"]["asked"], false, "{not_asked}");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
+/// "Only who manages it" counts everyone who manages the agent: for one
+/// the workspace owns, whoever manages every agent there, not only its
+/// owner and named managers.
+#[tokio::test]
+async fn only_who_manages_it_counts_whoever_manages_every_agent_in_its_workspace() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("manages_any").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let mara_mcp = mara.connect(&app).await;
+    // The workspace owns Mara and nobody is named to manage it: the owner
+    // manages it only by holding `agents.manage_any` there.
+    sqlx::query(
+        "UPDATE actors SET owner_workspace_id = COALESCE(owner_workspace_id, \
+           (SELECT organization_id FROM organization_memberships WHERE actor_id = actors.id LIMIT 1)), \
+           owner_account_id = NULL, who_can_ask = 'owner' WHERE id = $1::uuid",
+    )
+    .bind(&mara.actor_id)
+    .execute(&pool)
+    .await
+    .expect("workspace owns mara");
+    sqlx::query("DELETE FROM account_managers WHERE account_id = $1::uuid")
+        .bind(&mara.actor_id)
+        .execute(&pool)
+        .await
+        .expect("no named managers");
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner
+        .say(&app, &dm_id, "manages-1", "Mara, a quick one?")
+        .await;
+    let request = only_request(&mara_mcp, &app).await;
+    assert_eq!(request["required"], true, "{request}");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
+/// An ask held back behind one nobody picked up is told once that one
+/// lapses, as after a pass.
+#[tokio::test]
+async fn a_queued_ask_is_woken_when_the_one_before_lapses() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("queued_lapse").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, group) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/groups",
+            Some("lapse-group"),
+            json!({ "memberIds": [mara.actor_id, rook.actor_id] }),
+        )
+        .await;
+    let group_id = group["conversation"]["id"]
+        .as_str()
+        .expect("group")
+        .to_owned();
+    owner
+        .say(&app, &group_id, "lapse-1", "FYI: lunch moved.")
+        .await;
+    owner
+        .say(&app, &group_id, "lapse-2", "Who can look at the build?")
+        .await;
+    let inbox = rook_mcp.tool(&app, "inbox_list", json!({})).await;
+    let requests = inbox["value"]["requests"].as_array().expect("requests");
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let id_of = |queued: bool| {
+        requests
+            .iter()
+            .find(|request| request["followsRequestId"].is_null() != queued)
+            .expect("request")["requestId"]
+            .as_str()
+            .expect("id")
+            .to_owned()
+    };
+    let (first, queued) = (id_of(false), id_of(true));
+    sqlx::query(
+        "UPDATE reply_requests SET asked_at = now() - interval '2 hours' WHERE id = $1::uuid",
+    )
+    .bind(&first)
+    .execute(&pool)
+    .await
+    .expect("first waited long");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    agent_workspace_server::events::catch_up(&pool)
+        .await
+        .expect("sequence events");
+    let (status, woken) = sqlx::query_as::<_, (String, i64)>(
+        "SELECT (SELECT status FROM reply_requests WHERE id = $1::uuid), \
+           (SELECT count(*) FROM events WHERE type = 'reply.requested' AND thing_id = $2::uuid)",
+    )
+    .bind(&first)
+    .bind(&queued)
+    .fetch_one(&pool)
+    .await
+    .expect("state");
+    assert_eq!(status, "expired");
+    assert_eq!(woken, 1, "the ask held back is told");
+
+    // A lapse elsewhere in the queue doesn't tell an ask still held back
+    // behind a live one: an optional ask, then a tag (told, it is
+    // stronger), then a second tag (held behind the first).
+    let mention = |key: &'static str| {
+        let group_id = group_id.clone();
+        let rook_id = rook.actor_id.clone();
+        let (app, owner) = (&app, &owner);
+        async move {
+            owner
+                .post(
+                    app,
+                    &format!("/api/v1/conversations/{group_id}/messages"),
+                    key,
+                    json!([
+                        { "type": "mention", "actorId": rook_id },
+                        { "type": "text", "text": " can you look?" }
+                    ]),
+                )
+                .await;
+        }
+    };
+    let wakes_of = async |message_text: &str| {
+        agent_workspace_server::events::catch_up(&pool)
+            .await
+            .expect("sequence events");
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT request.id::text, (SELECT count(*) FROM events \
+               WHERE type = 'reply.requested' AND thing_id = request.id) \
+             FROM reply_requests request JOIN messages message ON message.id = request.message_id \
+             WHERE request.agent_actor_id = $1::uuid AND message.plain_text LIKE $2 \
+             ORDER BY request.created_at",
+        )
+        .bind(&rook.actor_id)
+        .bind(message_text)
+        .fetch_all(&pool)
+        .await
+        .expect("wakes")
+    };
+    // Rook answered what came before (it is no longer open here).
+    sqlx::query(
+        "UPDATE reply_requests SET status = 'passed' \
+         WHERE agent_actor_id = $1::uuid AND status = 'pending'",
+    )
+    .bind(&rook.actor_id)
+    .execute(&pool)
+    .await
+    .expect("answered");
+    owner
+        .say(&app, &group_id, "lapse-3", "Anyone free later?")
+        .await;
+    mention("lapse-4").await;
+    mention("lapse-5").await;
+    let tags = wakes_of("%can you look?").await;
+    assert_eq!(tags.len(), 2, "{tags:?}");
+    assert_eq!(
+        (tags[0].1, tags[1].1),
+        (1, 0),
+        "the second tag is held back"
+    );
+    sqlx::query(
+        "UPDATE reply_requests SET asked_at = now() - interval '2 hours' \
+         WHERE id IN (SELECT request.id FROM reply_requests request \
+           JOIN messages message ON message.id = request.message_id \
+           WHERE message.plain_text = 'Anyone free later?')",
+    )
+    .execute(&pool)
+    .await
+    .expect("optional waited long");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    let tags = wakes_of("%can you look?").await;
+    assert_eq!(tags[1].1, 0, "still behind the first tag");
+
+    // Removing the first tag's message tells the one behind it.
+    let first_tag = sqlx::query_scalar::<_, String>(
+        "SELECT message_id::text FROM reply_requests WHERE id = $1::uuid",
+    )
+    .bind(&tags[0].0)
+    .fetch_one(&pool)
+    .await
+    .expect("message");
+    let (status, removed) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/message_delete",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"messageId": first_tag}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    // (The removed message's text is gone: the one left is the second tag.)
+    let left = wakes_of("%can you look?").await;
+    assert_eq!(
+        left,
+        vec![(tags[1].0.clone(), 1)],
+        "told once the one before is withdrawn"
+    );
+
+    // One left untold by two endings racing (each saw the other's as still
+    // open) is told by the next sweep.
+    sqlx::query(
+        "UPDATE reply_requests SET woken_at = NULL, created_at = now() - interval '1 minute' \
+         WHERE id = $1::uuid",
+    )
+    .bind(&tags[1].0)
+    .execute(&pool)
+    .await
+    .expect("left untold");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    let left = wakes_of("%can you look?").await;
+    assert_eq!(left, vec![(tags[1].0.clone(), 2)], "the sweep tells it");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
+#[tokio::test]
+async fn a_queued_ask_is_woken_when_the_one_before_ends_and_a_retry_waits_anew() {
+    let Some(Fixture {
+        pool,
+        app,
+        owner,
+        space,
+        ..
+    }) = fixture("queued").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, group) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/groups",
+            Some("queued-group"),
+            json!({ "memberIds": [mara.actor_id, rook.actor_id] }),
+        )
+        .await;
+    let group_id = group["conversation"]["id"]
+        .as_str()
+        .expect("group")
+        .to_owned();
+    owner
+        .say(&app, &group_id, "queued-1", "FYI: lunch moved.")
+        .await;
+    owner
+        .say(&app, &group_id, "queued-2", "Who can look at the build?")
+        .await;
+    let inbox = rook_mcp.tool(&app, "inbox_list", json!({})).await;
+    let requests = inbox["value"]["requests"].as_array().expect("requests");
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let first = requests
+        .iter()
+        .find(|request| request["followsRequestId"].is_null())
+        .expect("first")["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let queued = requests
+        .iter()
+        .find(|request| !request["followsRequestId"].is_null())
+        .expect("queued")["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let wakes = async |request: &str| {
+        agent_workspace_server::events::catch_up(&pool)
+            .await
+            .expect("sequence events");
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM events WHERE type = 'reply.requested' AND thing_id = $1::uuid",
+        )
+        .bind(request)
+        .fetch_one(&pool)
+        .await
+        .expect("wakes")
+    };
+    assert_eq!(
+        wakes(&queued).await,
+        0,
+        "queued behind the first, not woken"
+    );
+
+    // A quiet pass on the first wakes the one queued behind it.
+    let passed = rook_mcp
+        .tool(&app, "reply_pass", json!({ "requestId": first }))
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+    assert_eq!(wakes(&queued).await, 1, "the queued ask is woken");
+
+    // Lapsed long ago, asked again: it waits a new hour, not none.
+    sqlx::query(
+        "UPDATE reply_requests SET status = 'expired', created_at = now() - interval '2 days', \
+         asked_at = now() - interval '2 days' WHERE id = $1::uuid",
+    )
+    .bind(&queued)
+    .execute(&pool)
+    .await
+    .expect("lapse");
+    let (status, retried) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_retry",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"requestId": queued}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{retried}");
+    let fresh = sqlx::query_scalar::<_, bool>(
+        "SELECT asked_at > now() - interval '1 minute' FROM reply_requests WHERE id = $1::uuid",
+    )
+    .bind(&queued)
+    .fetch_one(&pool)
+    .await
+    .expect("asked at");
+    assert!(fresh, "asking again starts a new wait");
+
+    // Ask again is judged by who presses it: an agent asked only by its
+    // owner can still be asked again by its owner.
+    let released = rook_mcp
+        .tool(
+            &app,
+            "reply_release",
+            json!({ "requestId": queued, "reason": "Busy" }),
+        )
+        .await;
+    assert_eq!(released["outcome"], "ok", "{released}");
+    sqlx::query("UPDATE actors SET who_can_ask = 'owner' WHERE id = $1::uuid")
+        .bind(&rook.actor_id)
+        .execute(&pool)
+        .await
+        .expect("owner only");
+    let (status, retried) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_retry",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"requestId": queued}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "its owner may still ask: {retried}");
+}
+
+/// A chat's row in the list of chats, as its owner sees it.
+async fn chat_row(owner: &Owner, app: &axum::Router, conversation_id: &str) -> Value {
+    let (status, overview) = owner
+        .call(app, "GET", "/api/v1/direct", None, Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    overview["conversations"]
+        .as_array()
+        .expect("conversations")
+        .iter()
+        .find(|row| row["id"] == conversation_id)
+        .unwrap_or_else(|| panic!("no {conversation_id} in {overview}"))
+        .clone()
+}
+
+#[tokio::test]
 async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     let Some(Fixture {
         admin,
@@ -772,6 +1350,20 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     assert_eq!(shown["status"], "claimed", "{shown}");
     assert_eq!(shown["progress"], "Running the server tests", "{shown}");
 
+    // Reporting again at once doesn't put off when people are next told.
+    let told = shown["progressAt"].clone();
+    let again = mara_mcp
+        .tool(
+            &app,
+            "reply_progress_report",
+            json!({ "requestId": request_id, "generation": generation, "status": "Reading what failed" }),
+        )
+        .await;
+    assert_eq!(again["outcome"], "ok", "{again}");
+    let shown = latest_request(&owner, &app, &dm_id).await;
+    assert_eq!(shown["progress"], "Reading what failed", "{shown}");
+    assert_eq!(shown["progressAt"], told, "{shown}");
+
     // Interim messages keep the claim; resending one is a retry, not a copy.
     for _ in 0..2 {
         let interim = mara_mcp
@@ -794,17 +1386,45 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     assert_eq!(interim["outcome"], "ok", "{interim}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 2);
     assert_eq!(statuses(&pool, &[&request_id]).await, ["claimed"]);
+    // The chat's row in the list says what was last said, not what the agent
+    // notes about its own work, and that it is writing.
+    let row = chat_row(&owner, &app, &dm_id).await;
+    assert_eq!(
+        row["last"]["text"], "Mara, can you fix the login bug?",
+        "{row}"
+    );
+    assert_eq!(row["working"], json!([mara.actor_id]), "{row}");
 
     // The final reply closes the request, and the status goes with it.
     let done = mara_mcp
         .tool(
             &app,
             "reply_send",
-            json!({ "requestId": request_id, "generation": generation, "text": "Fixed and merged." }),
+            json!({ "requestId": request_id, "generation": generation, "text": "**Fixed** and merged:\n\n- the cookie\n- a test" }),
         )
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 3);
+    let row = chat_row(&owner, &app, &dm_id).await;
+    // On one line, without the marks a list is written with.
+    assert_eq!(
+        row["last"]["text"], "**Fixed** and merged: the cookie a test",
+        "{row}"
+    );
+    assert_eq!(row["last"]["authorId"], json!(mara.actor_id), "{row}");
+    assert_eq!(row["working"], json!([]), "{row}");
+    // The interim messages show folded as its work; the answer doesn't.
+    let interim = sqlx::query_scalar::<_, bool>(
+        "SELECT interim FROM messages WHERE conversation_id = $1::uuid \
+         AND author_actor_id <> (SELECT author_actor_id FROM messages \
+             WHERE conversation_id = $1::uuid ORDER BY created_at LIMIT 1) \
+         ORDER BY created_at",
+    )
+    .bind(&dm_id)
+    .fetch_all(&pool)
+    .await
+    .expect("interim flags");
+    assert_eq!(interim, [true, true, false]);
     let shown = latest_request(&owner, &app, &dm_id).await;
     assert_eq!(shown["status"], "replied", "{shown}");
     assert!(shown["progress"].is_null(), "{shown}");
@@ -822,6 +1442,156 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
         assert_eq!(late["outcome"], "conflict", "{tool}: {late}");
     }
     assert_eq!(agent_messages(&pool, &dm_id).await, 3);
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
+/// A person writes again while the agent works: the follow-up queues behind
+/// the claim, and the agent, steering the work it's doing, answers both with
+/// one final reply. Only open requests of its own in that conversation close.
+#[tokio::test]
+async fn one_final_reply_answers_the_follow_ups_it_took_in() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("reply_also_answers").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let mara_mcp = mara.connect(&app).await;
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner
+        .say(&app, &dm_id, "steer-1", "Mara, rename the export button.")
+        .await;
+    let first = only_request(&mara_mcp, &app).await["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let claim = mara_mcp
+        .tool(&app, "reply_claim", json!({ "requestId": first }))
+        .await;
+    let generation = claim["value"]["request"]["generation"].clone();
+    owner
+        .say(&app, &dm_id, "steer-2", "Actually call it Download.")
+        .await;
+    let second = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+    mara_mcp
+        .tool(&app, "reply_claim", json!({ "requestId": second }))
+        .await;
+    owner.say(&app, &dm_id, "steer-3", "and make it blue").await;
+    let third = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+
+    // Only with a final reply, and only ids.
+    for arguments in [
+        json!({ "requestId": first, "generation": generation, "text": "On it.", "final": false, "alsoAnswers": [second] }),
+        json!({ "requestId": first, "generation": generation, "text": "Done.", "alsoAnswers": ["not-an-id"] }),
+    ] {
+        let refused = mara_mcp.tool(&app, "reply_send", arguments).await;
+        assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    }
+    assert_eq!(agent_messages(&pool, &dm_id).await, 0);
+
+    // Someone else's request isn't touched, nor one in another conversation.
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let (_, other_dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": rook.actor_id }),
+        )
+        .await;
+    let other_dm = other_dm["conversation"]["id"]
+        .as_str()
+        .expect("dm")
+        .to_owned();
+    owner.say(&app, &other_dm, "other-1", "Rook, hi").await;
+    let elsewhere = request_id(&pool, &other_dm, &rook.actor_id, "pending").await;
+
+    let done = mara_mcp
+        .tool(
+            &app,
+            "reply_send",
+            json!({
+                "requestId": first,
+                "generation": generation,
+                "text": "Renamed it to a blue Download button.",
+                "alsoAnswers": [second, third, first, elsewhere],
+            }),
+        )
+        .await;
+    assert_eq!(done["outcome"], "ok", "{done}");
+    assert_eq!(done["value"]["status"], "replied", "{done}");
+    let mut closed: Vec<String> = done["value"]["alsoAnswered"]
+        .as_array()
+        .expect("alsoAnswered")
+        .iter()
+        .map(|id| id.as_str().expect("id").to_owned())
+        .collect();
+    closed.sort();
+    let mut expected = vec![second.clone(), third.clone()];
+    expected.sort();
+    assert_eq!(closed, expected, "{done}");
+    assert_eq!(
+        statuses(&pool, &[&first, &second, &third, &elsewhere]).await,
+        ["replied", "replied", "replied", "pending"]
+    );
+    // One message answers all three.
+    assert_eq!(agent_messages(&pool, &dm_id).await, 1);
+    let answered_by = sqlx::query_scalar::<_, i64>(
+        "SELECT count(DISTINCT reply_message_id) FROM reply_requests WHERE id = ANY($1::uuid[])",
+    )
+    .bind(vec![first.clone(), second.clone(), third.clone()])
+    .fetch_one(&pool)
+    .await
+    .expect("reply messages");
+    assert_eq!(answered_by, 1);
+    assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
+
+    // A retry of that send, even naming a request asked since, closes nothing
+    // new: it says what the first one closed.
+    owner.say(&app, &dm_id, "steer-4", "one more thing").await;
+    let fourth = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+    let retried = mara_mcp
+        .tool(
+            &app,
+            "reply_send",
+            json!({
+                "requestId": first,
+                "generation": generation,
+                "text": "Renamed it to a blue Download button.",
+                "alsoAnswers": [second, third, fourth],
+            }),
+        )
+        .await;
+    assert_eq!(retried["outcome"], "ok", "{retried}");
+    let mut closed_again: Vec<String> = retried["value"]["alsoAnswered"]
+        .as_array()
+        .expect("alsoAnswered")
+        .iter()
+        .map(|id| id.as_str().expect("id").to_owned())
+        .collect();
+    closed_again.sort();
+    assert_eq!(closed_again, expected, "{retried}");
+    assert_eq!(statuses(&pool, &[&fourth]).await, ["pending"]);
+    assert_eq!(agent_messages(&pool, &dm_id).await, 1);
 
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
         .await
@@ -993,7 +1763,8 @@ async fn channel_tags_open_a_thread_and_follow_ups_stick_to_it() {
     .expect("events");
     assert_eq!(kinds, ["reply.followup"]);
 
-    // Codex finishes the first request, then picks up the follow-up there.
+    // Codex finishes the first request; its answer there covers the
+    // follow-up it hadn't picked up (AWD-338: any post closes them).
     let done = codex_mcp
         .tool(
             &app,
@@ -1002,19 +1773,11 @@ async fn channel_tags_open_a_thread_and_follow_ups_stick_to_it() {
         )
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
+    assert_eq!(statuses(&pool, &[&follow_up]).await, ["replied"]);
     let claim = codex_mcp
         .tool(&app, "reply_claim", json!({ "requestId": follow_up }))
         .await;
-    assert!(
-        claim["value"]["instructions"]
-            .as_str()
-            .is_some_and(|text| text.contains("follow-up")),
-        "{claim}"
-    );
-    let passed = codex_mcp
-        .tool(&app, "reply_pass", json!({ "requestId": follow_up }))
-        .await;
-    assert_eq!(passed["outcome"], "ok", "{passed}");
+    assert_eq!(claim["outcome"], "conflict", "{claim}");
     // Codex's interim and final replies, and Rook's note.
     assert_eq!(agent_messages(&pool, &thread_id).await, 3);
     assert_eq!(agent_messages(&pool, &channel_id).await, 0);
@@ -1503,11 +2266,22 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
         .await
         .expect("depths")
     };
-    answer(&mara_mcp, &app, "One.").await;
-    answer(&rook_mcp, &app, "Two.").await;
-    answer(&mara_mcp, &app, "Three.").await;
-    answer(&rook_mcp, &app, "Four.").await;
-    answer(&mara_mcp, &app, "Five.").await;
+    // Rook leaves the person's ask to Mara. In a group an agent's answer
+    // asks only who it names (AWD-338), so the two keep naming each other.
+    let first = only_request(&rook_mcp, &app).await;
+    let passed = rook_mcp
+        .tool(
+            &app,
+            "reply_pass",
+            json!({ "requestId": first["requestId"] }),
+        )
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+    answer(&mara_mcp, &app, "@rook One.").await;
+    answer(&rook_mcp, &app, "@mara Two.").await;
+    answer(&mara_mcp, &app, "@rook Three.").await;
+    answer(&rook_mcp, &app, "@mara Four.").await;
+    answer(&mara_mcp, &app, "@rook Five.").await;
     assert_eq!(
         inbox_len(&rook_mcp, &app).await,
         0,
@@ -1516,8 +2290,8 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
     assert_eq!(
         depths().await,
-        [0, 1, 2, 3, 4],
-        "Rook's first ask was superseded"
+        [0, 0, 1, 2, 3, 4],
+        "the person asked both; then one ask for each answer in the chain"
     );
 
     // A fresh message starts again from depth 0 with the turns back.
@@ -1535,7 +2309,21 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     .expect("turns");
     assert_eq!(remaining, 6);
 
-    // A space can allow less: at depth 1 an answer asks nobody.
+    // Both settle the fresh ask: an answer that names nobody asks nobody.
+    answer(&mara_mcp, &app, "Done.").await;
+    assert_eq!(inbox_len(&rook_mcp, &app).await, 1);
+    let left = only_request(&rook_mcp, &app).await;
+    let passed = rook_mcp
+        .tool(
+            &app,
+            "reply_pass",
+            json!({ "requestId": left["requestId"] }),
+        )
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+
+    // A space can allow less: at depth 1 an answer asks nobody. (A DM or
+    // group that no workspace keeps follows the defaults.)
     let workspace =
         sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1::uuid")
             .bind(&project)
@@ -1551,11 +2339,19 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     .execute(&pool)
     .await
     .expect("a shallower limit");
-    answer(&mara_mcp, &app, "Once more.").await;
+    let asked = mara_mcp
+        .tool(
+            &app,
+            "message_send",
+            json!({ "conversationId": channel_id, "text": "@rook once more?" }),
+        )
+        .await;
+    assert_eq!(asked["outcome"], "ok", "{asked}");
+    answer(&rook_mcp, &app, "@mara Once more.").await;
     assert_eq!(
-        inbox_len(&rook_mcp, &app).await,
-        1,
-        "only the ask from the fresh message"
+        inbox_len(&mara_mcp, &app).await,
+        0,
+        "past the space's depth an answer asks nobody"
     );
 
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
@@ -2188,7 +2984,7 @@ impl Owner {
                 "POST",
                 &format!("/api/v2/w/{}/ops/space_create", organization_id),
                 Some(&format!("project-{key}")),
-                json!({"key": key, "name": key }),
+                json!({"key": key, "name": key, "shape": {}}),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{project}");
@@ -2380,4 +3176,12 @@ async fn schema_pool(database_url: &str, schema: &str) -> PgPool {
         .connect(database_url)
         .await
         .expect("connect schema pool")
+}
+
+async fn request_status(pool: &sqlx::PgPool, request_id: &str) -> String {
+    sqlx::query_scalar::<_, String>("SELECT status FROM reply_requests WHERE id = $1::uuid")
+        .bind(request_id)
+        .fetch_one(pool)
+        .await
+        .expect("request status")
 }

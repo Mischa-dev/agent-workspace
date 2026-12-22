@@ -40,7 +40,7 @@ const MCP_FILE_BYTES: usize = 4 * 1024 * 1024;
 /// A file on a message or task.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FileSummary {
+pub struct FileSummary {
     pub file_id: String,
     pub name: String,
     pub content_type: String,
@@ -121,17 +121,21 @@ pub(crate) async fn message_attachments(
     if message_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query_as::<_, AttachmentRow>(
-        r#"
+    let rows = sqlx::query_as::<_, AttachmentRow>(MESSAGE_ATTACHMENTS)
+        .bind(message_ids)
+        .fetch_all(crate::db::scoped(&state.pool))
+        .await?;
+    Ok(summaries(rows))
+}
+
+const MESSAGE_ATTACHMENTS: &str = r#"
         SELECT message_id, id, name, content_type, byte_size, image_width, image_height
         FROM files
         WHERE message_id = ANY($1) AND removed_at IS NULL AND blob_deleted_at IS NULL
         ORDER BY message_id, position, id
-        "#,
-    )
-    .bind(message_ids)
-    .fetch_all(crate::db::scoped(&state.pool))
-    .await?;
+        "#;
+
+fn summaries(rows: Vec<AttachmentRow>) -> HashMap<Uuid, Vec<FileSummary>> {
     let mut found: HashMap<Uuid, Vec<FileSummary>> = HashMap::new();
     for row in rows {
         found.entry(row.message_id).or_default().push(FileSummary {
@@ -145,7 +149,7 @@ pub(crate) async fn message_attachments(
             idempotent_replay: false,
         });
     }
-    Ok(found)
+    found
 }
 
 #[derive(sqlx::FromRow)]
@@ -271,6 +275,11 @@ pub(crate) struct DeletedFile {
 pub(crate) struct FileReadArguments {
     /// The file's ID, from file_list or a message's attachments.
     pub file_id: String,
+    /// True: a link that downloads the file as it was uploaded, whatever its
+    /// type or size, instead of its content (for a program that saves the
+    /// bytes, such as a picture or a voice note someone sent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -332,6 +341,23 @@ pub(crate) async fn file_get(
         download_url: None,
         download_expires_at: None,
     };
+    if arguments.link == Some(true) {
+        return match files::link::link(
+            state,
+            reader(principal),
+            row.id,
+            files::link::Variant::Original,
+            files::link::DEFAULT_TTL,
+        ) {
+            Ok((url, expires)) => {
+                value.download_url = Some(url);
+                value.download_expires_at =
+                    Some(expires.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                (ToolResult::ok(value), None)
+            }
+            Err(error) => (ToolResult::from_error(error, "file_get"), None),
+        };
+    }
     // An image is shown to the agent as an image: the original when it's
     // small enough, else its preview.
     if row.is_inline_image() {

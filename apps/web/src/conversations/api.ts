@@ -2,14 +2,17 @@ import { isSpaceAddress } from '../app/href'
 import { requestJson } from '../api/client'
 import { callOp, newRequestId } from '../api/ops'
 import { asRecord, capability, integer, normalizeConversationActor, nullableString, REMOVED_MESSAGE_CONTENT, string } from './sidebarApi'
-import type { FileAttachment } from '../files/model'
+import { parseSteps } from './liveReplies'
+import { linksToSend, type ComposerLink, type FileAttachment } from '../files/model'
 import {
   isSafeMessageText,
   parseMessageContent,
 } from './messageContentModel'
 import type {
+  AnswerWork,
   ConversationActor,
   ConversationKind,
+  ConversationRequest,
   ReplyRequest,
   ReplyRequestStatus,
   ConversationMessage,
@@ -24,6 +27,7 @@ import type {
   MessageRevision,
   MessageRevisions,
   SavedMark,
+  WhileWorking,
 } from './types'
 import { timed } from '../telemetry/timings'
 
@@ -124,6 +128,7 @@ export function normalizeMessage(value: unknown): ConversationMessage | null {
     // Checked where they're shown (normalizeFiles, normalizeLinkPreviews), so
     // that code loads with the conversation pages rather than with the app.
     attachments: message.attachments as unknown[] | undefined,
+    links: message.links as unknown[] | undefined,
     linkPreviews: message.linkPreviews as unknown[] | undefined,
     // Checked where it's shown (ForwardedQuote), off the first load.
     forwarded: message.forwarded ?? null,
@@ -135,7 +140,32 @@ export function normalizeMessage(value: unknown): ConversationMessage | null {
         )
       : [],
     note: message.note === true,
+    interim: message.interim === true,
+    work: normalizeWork(message.work),
   }
+}
+
+function normalizeWork(value: unknown): AnswerWork | null {
+  const work = asRecord(value)
+  const steps = integer(work.steps)
+  return typeof work.requestId === 'string' && steps > 0 ? { requestId: work.requestId, steps, seconds: Math.max(0, integer(work.seconds)) } : null
+}
+
+/** Questions raised in a conversation; answering one is offered only where the server says so. */
+export function normalizeRequests(value: unknown): ConversationRequest[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map(asRecord)
+    .filter((request) => typeof request.id === 'string' && typeof request.title === 'string' && Array.isArray(request.options))
+    .map(
+      (request) =>
+        ({
+          ...request,
+          mayAnswer: request.mayAnswer === true,
+          raiser: normalizeConversationActor(request.raiser),
+          answerer: normalizeConversationActor(request.answerer),
+        }) as ConversationRequest,
+    )
 }
 
 function normalizeSavedMark(value: unknown): SavedMark | null {
@@ -307,6 +337,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
           .map(normalizeReplyRequest)
           .filter((request): request is ReplyRequest => request !== null)
       : [],
+    requests: normalizeRequests(root.requests),
     agentTurnsRemaining: Number.isSafeInteger(root.agentTurnsRemaining)
       ? (root.agentTurnsRemaining as number)
       : null,
@@ -347,6 +378,13 @@ function normalizeReplyRequest(value: unknown): ReplyRequest | null {
     agentLastSeenAt: nullableString(record.agentLastSeenAt),
     threadId: nullableString(record.threadId),
     followsRequestId: nullableString(record.followsRequestId),
+    whileWorking: record.whileWorking === 'steer' || record.whileWorking === 'queue' ? record.whileWorking : null,
+    queued: record.queued === true,
+    generation: integer(record.generation),
+    claimedAt: nullableString(record.claimedAt),
+    draft: typeof record.draft === 'string' && isSafeMessageText(record.draft) ? record.draft : null,
+    steps: parseSteps(record.steps),
+    stepCount: integer(record.stepCount),
   }
 }
 
@@ -390,8 +428,12 @@ export async function sendConversationMessage(input: {
   content: MessageContentV1
   idempotencyKey: string
   attachments?: FileAttachment[]
+  /** External links sent with it (AWD-339). */
+  links?: ComposerLink[]
   /** The message in this conversation it replies to. */
   replyTo?: { messageId: string }
+  /** With an agent at work here: whether it takes this in now or does it next. */
+  whileWorking?: WhileWorking
 }) {
   return timed('message_send', (async () => {
     const sent = await callOp(
@@ -401,7 +443,9 @@ export async function sendConversationMessage(input: {
         content: input.content,
         // Left out when there are none.
         ...(input.attachments?.length ? { attachmentIds: input.attachments.map((file) => file.id) } : {}),
+        ...(input.links?.length ? { links: linksToSend(input.links) } : {}),
         ...(input.replyTo ? { replyToMessageId: input.replyTo.messageId } : {}),
+        ...(input.whileWorking ? { whileWorking: input.whileWorking } : {}),
       },
       { requestId: input.idempotencyKey },
     )

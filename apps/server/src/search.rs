@@ -1,5 +1,6 @@
 //! Full-text search across messages, thread outcomes, tasks, pages,
-//! decisions, collection records, whiteboards, sheets and file names. Results only ever include what the viewer can
+//! decisions, collection records, whiteboards, sheets, file names and
+//! attached links. Results only ever include what the viewer can
 //! see: messages, threads and message files go through
 //! `conversation_visible_to`, and a decision from a private conversation
 //! stays as private as it.
@@ -49,11 +50,15 @@ pub enum SearchKind {
     Whiteboards,
     /// Sheets by name, tab names and text cells (K3.6).
     Sheets,
+    /// Artifacts by title and summary (AWD-340).
+    Artifacts,
     Files,
+    /// Attached links (AWD-339), by title, host and address.
+    Links,
 }
 
 impl SearchKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Decisions,
         Self::Pages,
         Self::Threads,
@@ -61,8 +66,10 @@ impl SearchKind {
         Self::Records,
         Self::Whiteboards,
         Self::Sheets,
+        Self::Artifacts,
         Self::Messages,
         Self::Files,
+        Self::Links,
     ];
 
     /// The module whose manifest lists this kind.
@@ -81,7 +88,9 @@ impl SearchKind {
             Self::Records => "records",
             Self::Whiteboards => "whiteboards",
             Self::Sheets => "sheets",
+            Self::Artifacts => "artifacts",
             Self::Files => "files",
+            Self::Links => "links",
         }
     }
 
@@ -97,7 +106,9 @@ impl SearchKind {
             Self::Records => RECORDS_SQL,
             Self::Whiteboards => WHITEBOARDS_SQL,
             Self::Sheets => SHEETS_SQL,
+            Self::Artifacts => ARTIFACTS_SQL,
             Self::Files => FILES_SQL,
+            Self::Links => LINKS_SQL,
         }
     }
 
@@ -111,7 +122,9 @@ impl SearchKind {
             "record" | "records" => Some(Self::Records),
             "whiteboard" | "whiteboards" | "board" | "boards" => Some(Self::Whiteboards),
             "sheet" | "sheets" => Some(Self::Sheets),
+            "artifact" | "artifacts" => Some(Self::Artifacts),
             "file" | "files" => Some(Self::Files),
+            "link" | "links" => Some(Self::Links),
             _ => None,
         }
     }
@@ -171,7 +184,10 @@ impl SearchFilter {
                 !in_conversations
                     || matches!(
                         kind,
-                        SearchKind::Messages | SearchKind::Threads | SearchKind::Files
+                        SearchKind::Messages
+                            | SearchKind::Threads
+                            | SearchKind::Files
+                            | SearchKind::Links
                     )
             })
             .collect()
@@ -366,6 +382,7 @@ impl SearchHit {
             "channel" => (Target::space(space, Place::Channel(self.link_id)), message),
             "page" => (Target::page(space, self.link_id), None),
             "sheet" => (Target::space(space, Place::Sheet(self.link_id)), None),
+            "artifact" => (Target::space(space, Place::Artifact(self.link_id)), None),
             "decision" => (
                 Target::space(space, Place::Decisions),
                 Some(format!("#{}", self.link_id)),
@@ -408,6 +425,60 @@ pub async fn search(
     filter: &SearchFilter,
     limit: i64,
 ) -> Result<Vec<SearchHit>, AppError> {
+    match find(pool, viewer, projects, text, kinds, filter, limit, false).await? {
+        Found::Hits(mut hits) => {
+            for hit in &mut hits {
+                hit.link(addresses);
+            }
+            Ok(hits)
+        }
+        Found::Plan(_) => Ok(Vec::new()),
+    }
+}
+
+/// PostgreSQL's plan for the statement [`search`] runs, as JSON (`EXPLAIN
+/// (FORMAT JSON)`), for the tests that hold its index use; `Null` when
+/// nothing would be searched.
+pub async fn explain(
+    pool: &PgPool,
+    viewer: Uuid,
+    projects: &[Uuid],
+    text: &str,
+    kinds: &[SearchKind],
+) -> Result<serde_json::Value, AppError> {
+    match find(
+        pool,
+        viewer,
+        projects,
+        text,
+        kinds,
+        &SearchFilter::default(),
+        20,
+        true,
+    )
+    .await?
+    {
+        Found::Plan(plan) => Ok(plan),
+        Found::Hits(_) => Ok(serde_json::Value::Null),
+    }
+}
+
+enum Found {
+    Hits(Vec<SearchHit>),
+    Plan(serde_json::Value),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn find(
+    pool: &PgPool,
+    viewer: Uuid,
+    projects: &[Uuid],
+    text: &str,
+    kinds: &[SearchKind],
+    filter: &SearchFilter,
+    limit: i64,
+    explain: bool,
+) -> Result<Found, AppError> {
     let text = text.trim();
     if (text.is_empty() && !filter.narrows()) || text.chars().count() > MAX_QUERY_CHARACTERS {
         return Err(AppError::Validation("query"));
@@ -423,8 +494,31 @@ pub async fn search(
     );
     let kinds = kinds.as_slice();
     if kinds.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Found::Hits(Vec::new()));
     }
+    // An agent held to its requester (K1.25) searches only what they could
+    // too: spaces they can read, and ($14) the conversations, pages and
+    // boards each source checks for them as well as for the agent.
+    let (requester, projects) = {
+        let mut connection = crate::db::scoped_tx(pool).await?;
+        let requester = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        let projects = match requester {
+            Some(requester) => {
+                sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM unnest($1::uuid[]) id \
+                     WHERE id = direct_scope_id() OR space_readable_by(id, $2)",
+                )
+                .bind(projects)
+                .bind(requester)
+                .fetch_all(&mut *connection)
+                .await?
+            }
+            None => projects.to_vec(),
+        };
+        connection.commit().await?;
+        (requester, projects)
+    };
+    let projects = &projects[..];
     // AWD-75: each kind searches only where its module is on.
     let modules = {
         let mut connection = crate::db::scoped_tx(pool).await?;
@@ -432,7 +526,9 @@ pub async fn search(
     };
     // Tasks, and files attached to tasks, come only from projects where the
     // viewer (and an app's limit) still sees tasks, and Tasks is on.
-    let task_projects = if kinds.contains(&SearchKind::Tasks) || kinds.contains(&SearchKind::Files)
+    let task_projects = if kinds.contains(&SearchKind::Tasks)
+        || kinds.contains(&SearchKind::Files)
+        || kinds.contains(&SearchKind::Links)
     {
         modules.with(
             &projects_showing_tasks(pool, viewer, projects).await?,
@@ -443,11 +539,12 @@ pub async fn search(
     };
     // Files sent in a conversation come only from projects whose conversations
     // show: DMs with Messages on, a project's channels with Channels on.
-    let conversation_projects = if kinds.contains(&SearchKind::Files) {
-        modules.with_conversations(projects)
-    } else {
-        Vec::new()
-    };
+    let conversation_projects =
+        if kinds.contains(&SearchKind::Files) || kinds.contains(&SearchKind::Links) {
+            modules.with_conversations(projects)
+        } else {
+            Vec::new()
+        };
     // Workspace boards (in no project) come from the workspaces of the
     // projects searched, where Whiteboards is on for the viewer; the board's
     // own rule (`whiteboard_visible_to`) decides each one.
@@ -478,6 +575,20 @@ pub async fn search(
     } else {
         Vec::new()
     };
+    // A task's words are matched across its title and its description as one
+    // document, which no index holds; the tasks with any of the query's words
+    // in either are found through each column's own index first.
+    let task_words = if kinds.contains(&SearchKind::Tasks) && !looks_like_task_key(text) {
+        let tree = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT querytree(search_tsquery('english', $1))",
+        )
+        .bind(text)
+        .fetch_one(crate::db::scoped(pool))
+        .await?;
+        tree.as_deref().and_then(any_of_the_words)
+    } else {
+        None
+    };
     // One query: each kind's source finds its best matches against its own
     // indexed column with its own access rule, and one ranking orders them
     // all (K3.18).
@@ -495,7 +606,7 @@ pub async fn search(
             SearchKind::Pages | SearchKind::Decisions => modules.with(projects, "pages"),
             SearchKind::Records => modules.with(projects, "collections"),
             // Kinds since K3.6 follow the module whose manifest lists them.
-            SearchKind::Whiteboards | SearchKind::Sheets => kind
+            SearchKind::Whiteboards | SearchKind::Sheets | SearchKind::Artifacts => kind
                 .module()
                 .map(|module| modules.with(projects, module))
                 .unwrap_or_default(),
@@ -504,6 +615,10 @@ pub async fn search(
                 set.allows_conversations_in(if direct { "direct" } else { "standard" })
                     || (!direct && set.contains("tasks"))
             }),
+            // Links hang off messages, tasks and pages; each part of the
+            // source checks its own module (the conversation and task
+            // projects above, and the page part), so every project goes in.
+            SearchKind::Links => projects.to_vec(),
         };
         if projects.is_empty()
             && !(*kind == SearchKind::Whiteboards && !board_workspaces.is_empty())
@@ -513,34 +628,62 @@ pub async fn search(
         let parameter = format!("${}", FIRST_PROJECTS_PARAMETER + arm_projects.len());
         arms.push(format!(
             "({})",
-            kind.source().trim().replace("{projects}", &parameter)
+            kind.source()
+                .trim()
+                .replace("{no_words}", if text.is_empty() { "true" } else { "false" })
+                .replace(
+                    "{task_candidates}",
+                    if task_words.is_some() {
+                        TASK_CANDIDATES_SQL
+                    } else {
+                        ""
+                    }
+                )
+                .replace("{projects}", &parameter)
         ));
         arm_projects.push(projects);
     }
     if arms.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Found::Hits(Vec::new()));
     }
     let sql = format!(
         "SELECT * FROM ({}) hit ORDER BY hit.rank DESC, hit.at COLLATE \"C\" DESC LIMIT $7",
         arms.join("\nUNION ALL\n")
     );
-    let mut query = sqlx::query_as::<_, SearchHit>(&sql)
-        .bind(viewer)
-        .bind(text)
-        .bind(filter.conversation_ids.as_deref())
-        .bind(filter.author_ids.as_deref())
-        .bind(filter.since)
-        .bind(filter.until)
-        .bind(limit)
-        .bind(&task_projects[..])
-        .bind(&conversation_projects[..])
-        .bind(&board_workspaces[..])
-        .bind(&filter.flags[..])
-        .bind(filter.workspace);
-    for projects in &arm_projects {
-        query = query.bind(&projects[..]);
+    macro_rules! bound {
+        ($query:expr) => {{
+            let mut query = $query
+                .bind(viewer)
+                .bind(text)
+                .bind(filter.conversation_ids.as_deref())
+                .bind(filter.author_ids.as_deref())
+                .bind(filter.since)
+                .bind(filter.until)
+                .bind(limit)
+                .bind(&task_projects[..])
+                .bind(&conversation_projects[..])
+                .bind(&board_workspaces[..])
+                .bind(&filter.flags[..])
+                .bind(filter.workspace)
+                .bind(task_words.as_deref())
+                .bind(requester);
+            for projects in &arm_projects {
+                query = query.bind(&projects[..]);
+            }
+            query
+        }};
     }
-    let mut hits = query.fetch_all(crate::db::scoped(pool)).await?;
+    if explain {
+        let explained = format!("EXPLAIN (FORMAT JSON) {sql}");
+        return Ok(Found::Plan(
+            bound!(sqlx::query_scalar::<_, serde_json::Value>(&explained))
+                .fetch_one(crate::db::scoped(pool))
+                .await?,
+        ));
+    }
+    let mut hits = bound!(sqlx::query_as::<_, SearchHit>(&sql))
+        .fetch_all(crate::db::scoped(pool))
+        .await?;
     // A DM or group is in no space, so a credential's limit can't narrow it
     // by `projects`: a kept one follows its workspace's limit, as opening it
     // would (`access::direct_grant_allows`).
@@ -552,10 +695,7 @@ pub async fn search(
                 crate::policy::Permission::ProjectsView,
             )
     });
-    for hit in &mut hits {
-        hit.link(addresses);
-    }
-    Ok(hits)
+    Ok(Found::Hits(hits))
 }
 
 // Every source shares the query's parameters: $1 viewer, $2 text ('' when
@@ -570,15 +710,87 @@ pub async fn search(
 // threads and files read $12, the one workspace a search is kept to, for
 // DMs and groups kept there (personal ones, in the direct scope, show in
 // every workspace, as they do in Messages; a space's rows are kept by
-// `{projects}`). `{projects}`
-// becomes the source's own list of projects, from $13 on.
-const FIRST_PROJECTS_PARAMETER: usize = 13;
+// `{projects}`), and tasks read $13, any of the query's words
+// (`any_of_the_words`). Every source that reads a conversation, page or
+// board checks $14 too: the account an agent held to its requester (K1.25)
+// is reading for, NULL otherwise, so it finds nothing they couldn't open.
+// `{projects}` becomes the source's own list of projects, from $15 on. `{no_words}` is `true` when only filters narrow
+// the search, and `false` otherwise, so the planner keeps the words'
+// condition whole and can look it up in the column's index; the text
+// match may be checked before the row rules because it is marked
+// LEAKPROOF (deploy/redhat/app-role.sql).
+const FIRST_PROJECTS_PARAMETER: usize = 15;
+
+/// The tasks with any of the query's words in their title or their
+/// description, each found through its column's index: a superset of the
+/// tasks the whole query matches, which the source then checks against
+/// the two as one document.
+const TASK_CANDIDATES_SQL: &str = r#"
+      AND item.id IN (
+          SELECT candidate.id FROM task_rows candidate
+          WHERE candidate.record_search_vector @@ $13::tsquery
+            AND candidate.project_id = ANY({projects})
+          UNION
+          SELECT candidate.id FROM task_rows candidate
+          WHERE candidate.description_vector @@ $13::tsquery
+            AND candidate.project_id = ANY({projects}))"#;
+
+/// Whether the search could be a task's key (`FLT-204`), which finds the
+/// task whatever its words.
+fn looks_like_task_key(text: &str) -> bool {
+    text.rsplit_once('-').is_some_and(|(key, number)| {
+        !key.is_empty()
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+            && !key.chars().any(char::is_whitespace)
+    })
+}
+
+/// A query that matches whatever has any of the words of `tree`, the
+/// indexable part of a query as PostgreSQL's `querytree` gives it (its
+/// negated words left out): each word, with its prefix and weight marks,
+/// joined by `|`. None when it has no word, as for a query of only
+/// negated words, which no index can narrow.
+fn any_of_the_words(tree: &str) -> Option<String> {
+    let mut words = Vec::new();
+    let mut chars = tree.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\'' {
+            continue;
+        }
+        let mut word = String::from('\'');
+        loop {
+            match chars.next() {
+                // An unclosed word: not a query PostgreSQL wrote.
+                None => return None,
+                Some('\'') if chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    word.push_str("''");
+                }
+                Some('\'') => {
+                    word.push('\'');
+                    break;
+                }
+                Some(other) => word.push(other),
+            }
+        }
+        if chars.peek() == Some(&':') {
+            chars.next();
+            word.push(':');
+            while let Some(mark) = chars.next_if(|mark| matches!(mark, '*' | 'A'..='D')) {
+                word.push(mark);
+            }
+        }
+        words.push(word);
+    }
+    (!words.is_empty()).then(|| words.join(" | "))
+}
 
 const MESSAGES_SQL: &str = r#"
     WITH query AS (SELECT search_tsquery('english', $2) AS q)
     SELECT 'message' AS kind, message.id,
            COALESCE(author.display_name, 'Someone') || ' in ' ||
-               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END AS title,
+               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END AS title,
            NULL::text AS status,
            CASE WHEN $2 = '' THEN left(message.plain_text, 300)
                 ELSE ts_headline('english', message.plain_text, query.q,
@@ -587,7 +799,7 @@ const MESSAGES_SQL: &str = r#"
            -- A DM or group is kept where its conversation says (ruling R20).
            COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            author.display_name AS author, message.created_at::text AS at,
            CASE WHEN space.direct THEN 'direct'
                 WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
@@ -601,12 +813,13 @@ const MESSAGES_SQL: &str = r#"
     LEFT JOIN projects project ON project.id = message.project_id
     CROSS JOIN LATERAL (SELECT message.project_id IS NULL AS direct) space
     LEFT JOIN LATERAL place_profile(message.project_id, message.author_actor_id) author ON true
-    WHERE ($2 = '' OR message.search_vector @@ query.q)
+    WHERE ({no_words} OR message.search_vector @@ query.q)
       AND message.removed_at IS NULL
       AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
       AND ($12::uuid IS NULL OR message.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
       AND conversation.archived_at IS NULL
       AND conversation_visible_to(conversation.id, $1)
+      AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
       AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
       AND ($4::uuid[] IS NULL OR message.author_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR message.created_at >= $5)
@@ -615,7 +828,9 @@ const MESSAGES_SQL: &str = r#"
       AND ('has:file' <> ALL($11) OR EXISTS (
           SELECT 1 FROM files attached
           WHERE attached.message_id = message.id AND attached.removed_at IS NULL))
-      AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://')
+      AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://' OR EXISTS (
+          SELECT 1 FROM link_attachments attached_link
+          WHERE attached_link.message_id = message.id AND attached_link.removed_at IS NULL))
       AND ('has:reaction' <> ALL($11) OR EXISTS (
           SELECT 1 FROM message_reactions reaction WHERE reaction.message_id = message.id))
       AND ('has:pin' <> ALL($11) OR EXISTS (
@@ -666,12 +881,13 @@ const THREADS_SQL: &str = r#"
     LEFT JOIN projects project ON project.id = thread.project_id
     CROSS JOIN LATERAL (SELECT thread.project_id IS NULL AS direct) space
     WHERE thread.kind = 'thread'
-      AND ($2 = ''
+      AND ({no_words}
            OR to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')) @@ query.q)
       AND COALESCE(thread.project_id, direct_scope_id()) = ANY({projects})
       AND ($12::uuid IS NULL OR thread.project_id IS NOT NULL OR thread.workspace_id IN ($12, direct_scope_id()))
       AND thread.archived_at IS NULL
       AND conversation_visible_to(thread.id, $1)
+      AND ($14::uuid IS NULL OR conversation_visible_to(thread.id, $14))
       AND ($3::uuid[] IS NULL OR parent.id = ANY($3) OR thread.id = ANY($3))
       AND ($4::uuid[] IS NULL OR thread.thread_status_changed_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR thread.created_at >= $5)
@@ -708,6 +924,7 @@ const TASKS_SQL: &str = r#"
     -- document (task_rows.search_vector joins the two), so a search whose
     -- words are split between the title and the description still finds it.
     WHERE (item.search_vector @@ query.q OR key.matches)
+      {task_candidates}
       AND item.project_id = ANY({projects})
       AND item.archived_at IS NULL
       AND $3::uuid[] IS NULL
@@ -738,6 +955,7 @@ const PAGES_SQL: &str = r#"
       AND page.project_id = ANY({projects})
       AND page.archived_at IS NULL
       AND (page.memory_for_kind IS DISTINCT FROM 'conversation' OR page_visible_to(page.id, $1))
+      AND ($14::uuid IS NULL OR page_visible_to(page.id, $14))
       AND module_part_on('page', page.id) AND module_part_on('skill', page.id)
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR page.updated_by_actor_id = ANY($4))
@@ -771,6 +989,8 @@ const DECISIONS_SQL: &str = r#"
       AND decision.project_id = ANY({projects})
       AND (decision.source_conversation_id IS NULL
            OR conversation_visible_to(decision.source_conversation_id, $1))
+      AND (decision.source_conversation_id IS NULL OR $14::uuid IS NULL
+           OR conversation_visible_to(decision.source_conversation_id, $14))
       AND ($3::uuid[] IS NULL OR decision.source_conversation_id = ANY($3))
       AND ($4::uuid[] IS NULL OR decision.decided_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR decision.created_at >= $5)
@@ -850,6 +1070,7 @@ const WHITEBOARDS_SQL: &str = r#"
       AND (board.project_id = ANY({projects})
            OR (board.project_id IS NULL AND board.organization_id = ANY($10)))
       AND whiteboard_visible_to(board.id, $1)
+      AND ($14::uuid IS NULL OR whiteboard_visible_to(board.id, $14))
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR COALESCE(board.updated_by_actor_id, board.created_by_actor_id) = ANY($4))
       AND ($5::timestamptz IS NULL OR board.updated_at >= $5)
@@ -887,6 +1108,36 @@ const SHEETS_SQL: &str = r#"
     LIMIT $7
 "#;
 
+/// Artifacts by title and summary, in projects where Artifacts is on.
+/// Archived artifacts aren't found. Anyone who reads the space reads its
+/// artifacts, so the list of projects is the whole access rule.
+const ARTIFACTS_SQL: &str = r#"
+    WITH query AS (SELECT search_tsquery('simple', $2) AS q)
+    SELECT 'artifact' AS kind, artifact.id, artifact.title, NULL::text AS status,
+           COALESCE(artifact.summary, '') AS snippet,
+           artifact.space_id AS project_id, artifact.workspace_id, project.name AS project_name,
+           NULL::uuid AS conversation_id, NULL::text AS conversation_name,
+           editor.display_name AS author, artifact.updated_at::text AS at,
+           'artifact' AS link_kind, artifact.id AS link_id, NULL::uuid AS link_child,
+           (ts_rank(artifact.search_vector, query.q) * 1.2)::real AS rank
+    FROM query, artifacts artifact
+    JOIN projects project ON project.id = artifact.space_id
+    LEFT JOIN project_memberships editor
+      ON editor.project_id = artifact.space_id
+     AND editor.actor_id = COALESCE(artifact.updated_by_actor_id, artifact.created_by_actor_id)
+    WHERE artifact.search_vector @@ query.q
+      AND artifact.space_id = ANY({projects})
+      AND artifact.archived_at IS NULL
+      AND $3::uuid[] IS NULL
+      AND ($4::uuid[] IS NULL
+           OR COALESCE(artifact.updated_by_actor_id, artifact.created_by_actor_id) = ANY($4))
+      AND ($5::timestamptz IS NULL OR artifact.updated_at >= $5)
+      AND ($6::timestamptz IS NULL OR artifact.created_at <= $6)
+      AND $1::uuid IS NOT NULL
+    ORDER BY rank DESC
+    LIMIT $7
+"#;
+
 /// Files by name, on messages the viewer can see and on tasks.
 const FILES_SQL: &str = r#"
     WITH query AS (
@@ -896,13 +1147,13 @@ const FILES_SQL: &str = r#"
     )
     SELECT 'file' AS kind, file.id, file.name AS title, NULL::text AS status,
            CASE WHEN file.message_id IS NOT NULL THEN
-                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
                 ELSE 'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
            END AS snippet,
            COALESCE(file.project_id, direct_scope_id()) AS project_id,
            COALESCE(project.organization_id, file.organization_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            uploader.display_name AS author, file.created_at::text AS at,
            CASE WHEN file.message_id IS NULL THEN 'task'
                 WHEN space.direct THEN 'direct'
@@ -933,6 +1184,7 @@ const FILES_SQL: &str = r#"
           message.removed_at IS NULL
           AND conversation.archived_at IS NULL
           AND conversation_visible_to(conversation.id, $1)
+          AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
       ))
       AND (file.work_item_id IS NULL OR item.archived_at IS NULL)
       -- $8 (files only): projects where the viewer still sees tasks, so a
@@ -950,6 +1202,100 @@ const FILES_SQL: &str = r#"
       AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
       AND ('is:dm' <> ALL($11) OR (file.conversation_id IS NOT NULL AND space.direct))
     ORDER BY rank DESC, file.created_at DESC
+    LIMIT $7
+"#;
+
+/// Attached links (AWD-339) by title, host and address, on messages the
+/// viewer can see, on tasks where they see tasks, and on pages they see.
+/// The parameters are as for files.
+const LINKS_SQL: &str = r#"
+    WITH query AS (
+        SELECT search_tsquery('simple', $2) AS q,
+               '%' || replace(replace(replace($2, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+                   AS pattern
+    )
+    SELECT 'link' AS kind, link.id, COALESCE(link.title, link.url) AS title,
+           NULL::text AS status,
+           link.host || ' · ' || CASE
+               WHEN subject.kind IS NOT NULL THEN 'In the comments on a ' || subject.kind
+               WHEN link.message_id IS NOT NULL THEN
+                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
+               WHEN link.work_item_id IS NOT NULL THEN
+                   'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
+               ELSE 'On ' || page.title
+           END AS snippet,
+           COALESCE(link.space_id, direct_scope_id()) AS project_id,
+           COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
+           COALESCE(project.name, 'Messages') AS project_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
+           adder.display_name AS author, link.created_at::text AS at,
+           -- A comment's link opens the thing it discusses.
+           CASE WHEN link.work_item_id IS NOT NULL THEN 'task'
+                WHEN link.page_id IS NOT NULL THEN 'page'
+                WHEN subject.kind IS NOT NULL
+                     AND (subject.kind <> 'record' OR subject_record.id IS NOT NULL) THEN subject.kind
+                WHEN space.direct THEN 'direct'
+                WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
+           CASE WHEN link.work_item_id IS NOT NULL THEN link.work_item_id
+                WHEN link.page_id IS NOT NULL THEN link.page_id
+                WHEN subject_record.id IS NOT NULL THEN subject_record.collection_id
+                WHEN subject.kind IS NOT NULL AND subject.kind <> 'record' THEN subject.id
+                WHEN space.direct
+                THEN COALESCE(conversation.parent_channel_id, conversation.id)
+                ELSE conversation.id END AS link_id,
+           CASE WHEN subject_record.id IS NOT NULL THEN subject_record.id
+                WHEN subject.kind IS NOT NULL AND subject.kind <> 'record' THEN NULL
+                ELSE link.message_id END AS link_child,
+           (CASE WHEN link.search_vector @@ query.q
+                 THEN ts_rank(link.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
+    FROM query, link_attachments link
+    LEFT JOIN projects project ON project.id = link.space_id
+    CROSS JOIN LATERAL (SELECT link.space_id IS NULL AS direct) space
+    LEFT JOIN conversations conversation ON conversation.id = link.conversation_id
+    -- visibility: the comments conversation above a thread the row checks
+    LEFT JOIN conversations parent
+      ON parent.id = conversation.parent_channel_id AND parent.kind = 'comments'
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN conversation.kind = 'comments' THEN conversation.subject_kind
+                    ELSE parent.subject_kind END AS kind,
+               CASE WHEN conversation.kind = 'comments' THEN conversation.subject_id
+                    ELSE parent.subject_id END AS id
+    ) subject
+    LEFT JOIN collection_records subject_record
+      ON subject.kind = 'record' AND subject_record.id = subject.id
+    LEFT JOIN messages message ON message.id = link.message_id
+    LEFT JOIN task_rows item
+      ON item.project_id = link.space_id AND item.id = link.work_item_id
+    LEFT JOIN project_pages page ON page.id = link.page_id
+    LEFT JOIN LATERAL place_profile(link.space_id, link.added_by_actor_id) adder ON true
+    WHERE (link.search_vector @@ query.q OR link.url ILIKE query.pattern
+           OR link.title ILIKE query.pattern)
+      AND link.removed_at IS NULL
+      AND COALESCE(link.space_id, direct_scope_id()) = ANY({projects})
+      AND ($12::uuid IS NULL OR link.space_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
+      AND (link.conversation_id IS NULL OR (
+          message.removed_at IS NULL
+          AND conversation.archived_at IS NULL
+          AND conversation_visible_to(conversation.id, $1)
+          AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
+      ))
+      -- $8: a task's link only where the viewer still sees tasks.
+      AND (link.work_item_id IS NULL OR (item.archived_at IS NULL AND link.space_id = ANY($8)))
+      AND (link.page_id IS NULL OR (
+          page.archived_at IS NULL
+          AND page_visible_to(page.id, $1)
+          AND ($14::uuid IS NULL OR page_visible_to(page.id, $14))
+          AND module_part_on('page', page.id)
+      ))
+      -- $9: a message's link only where its conversations show.
+      AND (link.conversation_id IS NULL OR COALESCE(link.space_id, direct_scope_id()) = ANY($9))
+      AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
+      AND ($4::uuid[] IS NULL OR link.added_by_actor_id = ANY($4))
+      AND ($5::timestamptz IS NULL OR link.created_at >= $5)
+      AND ($6::timestamptz IS NULL OR link.created_at <= $6)
+      AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
+      AND ('is:dm' <> ALL($11) OR (link.conversation_id IS NOT NULL AND space.direct))
+    ORDER BY rank DESC, link.created_at DESC
     LIMIT $7
 "#;
 
@@ -1132,4 +1478,35 @@ async fn search_http(
     )
     .await?;
     Ok(Json(SearchResponse { hits }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{any_of_the_words, looks_like_task_key};
+
+    #[test]
+    fn any_of_the_words_keeps_every_word_and_its_marks() {
+        assert_eq!(
+            any_of_the_words("'row' & 'secur' & ( 'agent' <-> 'run' ) & 'proj':*").as_deref(),
+            Some("'row' | 'secur' | 'agent' | 'run' | 'proj':*")
+        );
+        assert_eq!(
+            any_of_the_words("'it''s':*AB <2> 'x'").as_deref(),
+            Some("'it''s':*AB | 'x'")
+        );
+        // Only negated words: nothing an index can narrow.
+        assert_eq!(any_of_the_words("T"), None);
+        assert_eq!(any_of_the_words(""), None);
+        assert_eq!(any_of_the_words("'unclosed"), None);
+    }
+
+    #[test]
+    fn a_task_key_is_told_from_words() {
+        assert!(looks_like_task_key("FLT-204"));
+        assert!(looks_like_task_key("awd-3"));
+        assert!(!looks_like_task_key("row security"));
+        assert!(!looks_like_task_key("follow-up"));
+        assert!(!looks_like_task_key("the AWD-3"));
+        assert!(!looks_like_task_key("-3"));
+    }
 }

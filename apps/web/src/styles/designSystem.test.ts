@@ -77,6 +77,15 @@ describe('design system', () => {
     ).toEqual([])
   })
 
+  it('uses valid theme and typography tokens for computed styles', () => {
+    // A full font shorthand assigned to font-size silently loses its size.
+    // Retired colors make the whole declaration invalid, including shadows.
+    expect(violations((d) =>
+      (d.property === 'font-size' && d.value.includes('var(--t-')) ||
+      /var\(--(?:surface|border|text)\)/.test(d.value),
+    )).toEqual([])
+  })
+
   it('spaces with the --space-* scale', () => {
     // 0 to 3px are hairline nudges; larger off-grid lengths (an icon column's width) are layout, not spacing.
     const onGrid = /(?<![\w.-])-?(?:4|5|6|7|8|9|10|12|16|20|24|32|40|48)px\b/
@@ -115,8 +124,8 @@ describe('design system', () => {
   })
 
   it('animates without end only what is in flight', () => {
-    // Spinners, a working agent's ring, writing dots, a loading shimmer and a live caret.
-    const looping = new Set(['aw-spin', 'aw-breathe', 'aw-dot', 'aw-shimmer', 'aw-live-caret'])
+    // Spinners, a working agent's ring and its eyes, writing dots, a loading shimmer and a live caret.
+    const looping = new Set(['aw-spin', 'aw-breathe', 'aw-look', 'aw-dot', 'aw-shimmer', 'aw-live-caret'])
     expect(
       violations((d) => /^animation(?:-name)?$/.test(d.property) && /infinite/.test(d.value) && !looping.has(d.value.split(/\s+/)[0])),
     ).toEqual([])

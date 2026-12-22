@@ -4,6 +4,8 @@
 import { Suspense, lazy, useState } from 'react'
 
 import { callOp } from '../api/ops'
+import { PartRemovalWarning, PartUseNote } from '../modules/references/PartUses'
+import { usePartUses } from '../modules/references/usePartUses'
 import { Banner, Button, Dialog, TextField, describeError } from '../ui'
 import type { NamedRange } from './api'
 
@@ -39,6 +41,9 @@ export function SheetRangesDialog({
   const [range, setRange] = useState(selection)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  // The pages and artifacts that show each range, and the one being asked about before it goes.
+  const usesOf = usePartUses('sheet', sheetId)
+  const [removing, setRemoving] = useState<string | null>(null)
 
   const write = async (input: { name: string; range?: string; remove?: boolean }) => {
     setBusy(input.name)
@@ -47,6 +52,7 @@ export function SheetRangesDialog({
       await callOp('sheet_range_set', { sheetId, ...input })
       onChanged()
       if (!input.remove) setName('')
+      setRemoving(null)
     } catch (error) {
       setProblem(describeError(error).message)
     } finally {
@@ -77,19 +83,32 @@ export function SheetRangesDialog({
       {ranges.length === 0 ? <p className="aw-sheet__proposals-empty">This sheet has no named ranges yet.</p> : null}
       {ranges.length ? (
         <ul className="aw-sheet__ranges">
-          {ranges.map((entry) => (
-            <li key={entry.name}>
-              <span className="aw-sheet__range-name">{entry.name}</span>
-              <span className="aw-sheet__range-where">
-                {entry.tab}!{entry.range}
-              </span>
-              {canEdit ? (
-                <Button busy={busy === entry.name} disabled={busy !== null} onClick={() => void write({ name: entry.name, remove: true })} size="sm" variant="ghost">
-                  Remove
-                </Button>
-              ) : null}
-            </li>
-          ))}
+          {ranges.map((entry) => {
+            const uses = usesOf('range', entry.name)
+            return (
+              <li key={entry.name}>
+                <span className="aw-sheet__range-name">{entry.name}</span>
+                <span className="aw-sheet__range-where">
+                  {entry.tab}!{entry.range}
+                </span>
+                <PartUseNote uses={uses} />
+                {canEdit ? (
+                  <Button
+                    busy={busy === entry.name && removing !== entry.name}
+                    disabled={busy !== null}
+                    onClick={() => (uses.length ? setRemoving(entry.name) : void write({ name: entry.name, remove: true }))}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+                {removing === entry.name ? (
+                  <PartRemovalWarning busy={busy === entry.name} name={entry.name} onKeep={() => setRemoving(null)} onRemove={() => void write({ name: entry.name, remove: true })} uses={uses} />
+                ) : null}
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {canEdit ? (

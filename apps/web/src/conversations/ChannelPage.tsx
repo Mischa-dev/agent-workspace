@@ -2,13 +2,14 @@ import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { useRememberProjectLocation } from '../projects/useRememberProjectLocation'
@@ -18,20 +19,20 @@ import { searchWorkItemReferences } from '../work-items/api'
 import { useTimeToShow } from '../telemetry/useTimeToShow'
 import { getConversationTimeline, retryReplyRequest, searchMentionableActors, stopAllReplies, stopReplyRequest } from './api'
 import { useArchiveConversation, useRestoreConversation } from './useArchiveConversation'
+import { useAgentTalk } from './useAgentTalk'
 import { useAutoMarkSeen } from './useAutoMarkSeen'
 import { ChannelDetails } from './ChannelDetails'
 import type { ChannelDetailsTab } from './channelDetailsTabs'
 import { ChannelMembers } from './ChannelMembers'
 import { AmbientAgentsDialog } from './AmbientAgentsDialog'
 import { MemoryDialog } from './MemoryDialog'
-import { ChannelTabs } from './ChannelTabs'
+import { useChannelTabs } from './ChannelTabs'
 import { ChannelTopicDialog } from './ChannelTopicDialog'
 import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
 import { useConversationPanel } from './useConversationPanel'
 import { useConversationTimeline } from './useConversationTimeline'
 import { ReplyStatusList } from './ReplyStatus'
-import { groupReplyRequests } from './replyStatusModel'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { useConversationTools } from '../later/useConversationTools'
 import { useSidebarPlacement } from './useSidebarPlacement'
@@ -54,6 +55,7 @@ import { useLiveOlderEntries } from './useLiveOlderEntries'
 import { useMessageSender } from './useMessageSender'
 import { spaceHref } from '../app/href'
 
+const PlanThis = lazy(() => import('../projects/PlanThis').then((module) => ({ default: module.PlanThis })))
 const PageInChannel = lazy(() => import('../memory/MemoryPages').then((module) => ({ default: module.PageInChannel })))
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -95,7 +97,6 @@ export function ChannelPage() {
   const [threadDialog, setThreadDialog] = useState<{ channelId: string; origin: ThreadOrigin | null } | null>(null)
   const startThread = (origin: ThreadOrigin | null) => setThreadDialog({ channelId, origin })
   const page = timeline.data
-  const requestsByMessage = useMemo(() => groupReplyRequests(page?.replyRequests ?? []), [page?.replyRequests])
   const validBoundary =
     page?.conversation.projectId === projectId && page.conversation.id === channelId && page.conversation.kind === 'channel'
 
@@ -143,7 +144,7 @@ export function ChannelPage() {
     () => queryClient.invalidateQueries({ queryKey: queryKeys.conversationSidebarRoot(projectId) }),
     [projectId, queryClient],
   )
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'channel', conversationId: channelId },
     project.isSuccess &&
@@ -213,6 +214,16 @@ export function ChannelPage() {
   const agentsShown = useProjectExperience(projectId).shows('talk.agent_mentions')
   const memoryShown = useProjectExperience(projectId).shows('talk.channel_memory')
   const canStartThread = canPost && threadsShown
+  // Nobody has said anything in this project's chat yet: an agent can help plan it.
+  const unplanned =
+    channelExperience.shows('talk.plan_with') &&
+    canPost &&
+    !isPrivate &&
+    !page?.conversation.workingNotes &&
+    project.data?.kind === 'project' &&
+    validBoundary &&
+    !olderCursor &&
+    entries.every((entry) => !entry.message)
   const threadRoute = (threadId: string) => spaceHref(projectId, `/threads/${encodeURIComponent(threadId)}`)
   const searchActors = async (query: string) => (await searchMentionableActors(projectId, query)).actors
   const searchWorkItems = (query: string) => searchWorkItemReferences(projectId, query)
@@ -267,6 +278,16 @@ export function ChannelPage() {
     projectId,
   })
 
+  const agents = useAgentTalk({
+    canPost,
+    conversationId: channelId,
+    entries,
+    page: validBoundary ? page : null,
+    refetch: timeline.refetch,
+    send: sender.send,
+    showsAnswers: channelExperience.shows('talk.live_answers'),
+    showsModes: channelExperience.shows('talk.while_working'),
+  })
   const archiveChannel = useArchiveConversation({
     conversationId: channelId,
     kind: 'channel',
@@ -275,6 +296,10 @@ export function ChannelPage() {
     projectId,
   })
   const restoreChannel = useRestoreConversation({ conversationId: channelId, kind: 'channel', label: `#${name}`, projectId })
+  const channelTabs = useChannelTabs({
+    enabled: Boolean(validBoundary && tabsShown), canAdd: canPost, channelId, channelName: name,
+    onSelect: selectTab, projectId, selected: pageTab,
+  })
   const canArchive = Boolean(validBoundary && page?.capabilities.archive)
   const canRestore = Boolean(validBoundary && page?.capabilities.restore)
   const restore = () => {
@@ -361,7 +386,6 @@ export function ChannelPage() {
 
   return (
     <>
-      <NavigationSyncAlert {...navigationSync} />
       <ConversationHeader
         actions={
           <>
@@ -398,6 +422,7 @@ export function ChannelPage() {
         icon={isPrivate ? 'lock' : 'hash'}
         menu={[
           ...(canStartThread ? [{ label: 'Start a thread', icon: 'messages' as const, onSelect: () => startThread(null) }] : []),
+          ...channelTabs.firstPage,
           ...(details.data?.canEdit ? [{ label: 'Topic and settings', icon: 'pencil' as const, onSelect: () => setTopicOpen(true) }] : []),
           ...(browseShown && details.data?.joined ? [{ label: 'Leave channel', icon: 'arrow-left' as const, onSelect: () => joinChannel(false) }] : []),
           ...(memoryShown && validBoundary ? [{ label: 'Memory…', icon: 'pencil' as const, onSelect: () => setMemoryOpen(true) }] : []),
@@ -453,16 +478,7 @@ export function ChannelPage() {
         </Banner>
       ) : null}
       {tools.banner}
-      {validBoundary && tabsShown ? (
-        <ChannelTabs
-          canAdd={canPost}
-          channelId={channelId}
-          channelName={name}
-          onSelect={selectTab}
-          projectId={projectId}
-          selected={pageTab}
-        />
-      ) : null}
+      {channelTabs.strip}
       {validBoundary && !pageTab ? <PinnedBar canEdit={canPost} conversationId={channelId} projectId={projectId} /> : null}
       {pageTab && project.data ? (
         <section aria-label="Channel page" className="aw-channelpage" key={pageTab} tabIndex={0}>
@@ -484,7 +500,7 @@ export function ChannelPage() {
         onLoadOlder={() => void loadOlder()}
         place={readingPlace}
         referenceLayout={tools.experience}
-        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}`}
+        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${agents.liveKey}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
@@ -500,10 +516,19 @@ export function ChannelPage() {
         {validBoundary && !olderCursor ? (
           <ConversationIntro
             actions={
-              canStartThread ? (
-                <Button icon="messages" onClick={() => startThread(null)} size="sm">
-                  Start a thread
-                </Button>
+              canStartThread || unplanned ? (
+                <>
+                  {unplanned ? (
+                    <Suspense fallback={null}>
+                      <PlanThis projectId={projectId} />
+                    </Suspense>
+                  ) : null}
+                  {canStartThread ? (
+                    <Button icon="messages" onClick={() => startThread(null)} size="sm">
+                      Start a thread
+                    </Button>
+                  ) : null}
+                </>
               ) : undefined
             }
           >
@@ -520,13 +545,16 @@ export function ChannelPage() {
           conversationId={channelId}
           entries={entries}
           foldNotes={!page?.conversation.workingNotes}
+          foldWork={channelExperience.shows('talk.agent_work')}
           firstUnreadSequence={unread.firstUnreadSequence}
+          notes={agents.notes}
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []
-            const requests = entry.message && !entry.message.removed ? (requestsByMessage.get(entry.message.id) ?? []) : []
+            const requests = entry.message && !entry.message.removed ? (agents.requestsByMessage.get(entry.message.id) ?? []) : []
             return [
               requests.length ? (
                 <ReplyStatusList
+                  conversationId={channelId}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
@@ -554,9 +582,11 @@ export function ChannelPage() {
           viewerId={viewer.actorId}
         />
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
+        {agents.live}
         {typingShown ? <TypingNow conversationId={channelId} entries={entries} viewerId={viewer.actorId} /> : null}
         <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(channelId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${channelId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewer.actorId)} />
 
       {canPost ? (
         <StructuredComposer
@@ -572,11 +602,14 @@ export function ChannelPage() {
           }}
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
-          onSubmit={sender.send}
+          onSubmit={agents.submit}
+          toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message #${name}`}
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: channelId })}
           {...tools.composer}
         />

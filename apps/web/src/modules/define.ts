@@ -52,22 +52,6 @@ export type SidebarRow = {
   rank: number
 }
 
-/**
- * A destination on a phone's bottom bar (W1.29): a Home page (`home`), or a
- * page of the space you're in, else the one you opened last (`project`).
- */
-export type PhoneTab = {
-  id: string
-  space: 'project' | 'home'
-  part?: PartId
-  icon: IconName
-  label: RowLabel
-  path: string
-  badge?: 'inbox'
-  /** The bar's order, Home first. */
-  rank: number
-}
-
 /** A palette entry that opens a page. `rank` keeps today's order within its group. */
 export type PaletteEntry = {
   id: string
@@ -130,7 +114,13 @@ export type CaptureRegistration = {
 export type EmbedParams = Readonly<Record<string, string | null>>
 
 /** What an embed's view is given: what its path says, the address and the label the page keeps. */
-export type EmbedViewProps = { params: EmbedParams; label: string; href: string }
+export type EmbedViewProps = {
+  params: EmbedParams
+  label: string
+  href: string
+  /** Drawn under a message that links to it, not in a page: what the reader can't open draws nothing there. */
+  quiet?: boolean
+}
 
 /** What a picker that makes an embed is given (the page editor's toolbar). */
 export type EmbedPickerProps = {
@@ -156,13 +146,44 @@ export type EmbedRegistration = {
   loading: string
   /** What a pasted address of one is called when the path names no single thing, such as "Tasks". */
   label?: string
+  /**
+   * Its view is also the card a message shows under a link to one: a light
+   * card that loads and runs nothing more until someone asks. Left out, a
+   * message shows the kind's plain card.
+   */
+  card?: boolean
   /** The toolbar's way to make one, where the layout shows `part`. */
   picker?: {
     label: string
     part?: PartId
     view: () => Promise<{ default: ComponentType<EmbedPickerProps> }>
   }
+  /**
+   * For a thing that keeps versions it can show again: an embed can stay on
+   * the one that is current now instead of following the newest.
+   */
+  pin?: {
+    /** What the address stays on, in words such as "design 3", or null while it follows. */
+    held: (params: EmbedParams) => string | null
+    /** What following means here, such as "the newest design". */
+    follows: string
+    /** The same address without what it stays on. */
+    follow: (href: string) => string
+    /** Reads what is current and answers the address that stays on it. */
+    stay: () => Promise<{ default: (href: string, params: EmbedParams) => Promise<{ href: string; held: string }> }>
+  }
+  /**
+   * Reads what the embed shows now as something a page can hold itself (a
+   * table of values, a picture), for "Keep a copy here". Left out where a
+   * copy would not be the thing (an artifact that runs, a list that is worked in).
+   */
+  copy?: () => Promise<{ default: (params: EmbedParams) => Promise<EmbedCopy> }>
 }
+
+/** What an embed shows now, as the page can keep it. `from` names the source in the copy's caption. */
+export type EmbedCopy =
+  | { kind: 'table'; from: string; header: string[]; rows: string[][]; cut?: string }
+  | { kind: 'picture'; from: string; svg: string; width?: number; height?: number; name: string }
 
 /**
  * Keeps open pages current when something of the module's changes (M1.5):
@@ -228,8 +249,6 @@ export type WebModule = {
   publicRoutes?: ModuleRoute[]
   sidebar?: SidebarRow[]
   palette?: PaletteEntry[]
-  /** Its place on a phone's bottom bar (W1.29). */
-  phone?: PhoneTab
   /** G-then-a-letter keys to its pages (W1.13). */
   shortcuts?: ShortcutRegistration[]
   /** The kinds of thing it opens, as the shell shows them (W1.13). */

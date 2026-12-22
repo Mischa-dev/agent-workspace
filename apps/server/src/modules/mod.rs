@@ -442,6 +442,7 @@ mod tests {
             kind::THING_UPDATE,
             kind::FORM_PAUSED,
             kind::ACCOUNT_RETIRED,
+            kind::SERVER_PROBLEM,
             crate::automations::NOTIFICATION_KIND,
             "automation_disabled",
             "ai_suggestions",

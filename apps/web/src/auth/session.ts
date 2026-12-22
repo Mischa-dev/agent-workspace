@@ -161,8 +161,25 @@ function normalizeUser(value: unknown): SessionUser | null {
   }
 }
 
+/** Where the event log stood when the session was last read. */
+let readAt: string | null = null
+
+/**
+ * The place in the event log to start listening from, handed out once: the
+ * one the session answer carried. Everything a page reads is read after its
+ * session, so listening from there misses nothing and the page needn't read
+ * it all again once connected. Null when nothing said (the session shown is
+ * one kept on this device, or this was asked before).
+ */
+export function takeLiveStart() {
+  const start = readAt
+  readAt = null
+  return start
+}
+
 export function normalizeSessionResponse(value: unknown): SessionResponse {
   const record = asRecord(value)
+  readAt = /^\d{1,19}$/.exec(String(record.position))?.[0] ?? null
   if (record.authenticated !== true) return signedOutSession
   const user = normalizeUser(record.user)
   if (!user) return signedOutSession
@@ -190,6 +207,17 @@ export async function getSession() {
   return session
 }
 
+/**
+ * Where the app goes after signing out: the sign-in page, told not to start
+ * the automatic provider again by itself.
+ */
+export const SIGNED_OUT = '/sign-in?signedOut=1'
+
+/**
+ * Signs out. When the session began with a provider that signs out there
+ * too, the browser goes on to it, and it brings the browser back to
+ * {@link SIGNED_OUT}.
+ */
 export async function logout() {
   // Drafts and unsent messages stay on this device only while signed in;
   // forget them first, so a failed or slow sign-out can't leave them behind.
@@ -199,7 +227,9 @@ export async function logout() {
   await import('../data/outbound').then((outbound) => outbound.clearOutbound()).catch(() => undefined)
   // And what was kept for reading offline (W1.31).
   forgetOffline()
-  await requestJson<void>('/api/v1/auth/logout', { method: 'POST' })
+  const answer = await requestJson<{ redirect?: string | null } | undefined>('/api/v1/auth/logout', { method: 'POST' })
+  const redirect = answer?.redirect
+  if (typeof redirect === 'string' && /^https?:\/\//.test(redirect)) window.location.assign(redirect)
 }
 
 export function useSession() {
@@ -251,6 +281,7 @@ export function installAuthenticatedSession(
 }
 
 function clearActorScopedQueries(queryClient: QueryClient) {
+  window.awStart?.drop()
   queryClient.removeQueries({
     predicate: (query) =>
       !(

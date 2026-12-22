@@ -115,7 +115,7 @@ pub(super) async fn owner_op(world: &Workspace, name: &str, input: Value) -> (St
 
 /// Points a connection at the local receiver, which only an origin the
 /// operator trusts reaches, and returns a state that trusts it.
-async fn point_at(
+pub(super) async fn point_at(
     world: &Workspace,
     connection: Uuid,
     origin: &str,
@@ -202,11 +202,11 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
     );
     assert!(written.get("webhookSecret").is_none(), "{written}");
     assert!(!written.to_string().contains(TOKEN), "{written}");
-    // Left to itself, it hears a reply it must give and a mention. A task
-    // given to it starts it only where that was turned on.
+    // Left to itself, it hears every request its account is asked and a
+    // task given to it: the account's own settings decide what it is asked.
     assert_eq!(
         written["connection"]["subscriptions"][0]["reasons"],
-        json!(["reply_required", "mentioned"]),
+        json!(["reply_required", "reply_welcome", "assigned"]),
         "{written}"
     );
     // The secret is in no column of the connection.

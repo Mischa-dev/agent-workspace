@@ -72,6 +72,7 @@ pub(crate) async fn post(
     work_item_id: Uuid,
     content: serde_json::Value,
     attachments: &[Uuid],
+    links: Vec<crate::link_attachments::CleanLink>,
     reply_to: Option<Uuid>,
     note: Option<bool>,
     key: IdempotencyKey,
@@ -91,6 +92,7 @@ pub(crate) async fn post(
         key,
         CommentBody::Content(content),
         attachments,
+        links,
         reply_to,
         note,
     )
@@ -371,6 +373,7 @@ pub(crate) async fn comment_revisions(
 
 pub(crate) fn browser_message_actor(principal: &AuthenticatedActor) -> MessageCommandActor {
     MessageCommandActor {
+        automated: false,
         actor_id: principal.actor_id,
         actor_kind: principal.actor_kind.clone(),
         mcp_credential: None,

@@ -244,6 +244,8 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ("POST /api/v1/account/password", OWN_ACCOUNT),
     ("PATCH /api/v1/account/profile", OWN_ACCOUNT),
     ("POST /api/v1/account/sessions/revoke-others", OWN_ACCOUNT),
+    ("POST /api/v1/account/sign-in/link", SIGN_IN),
+    ("POST /api/v1/account/sign-in/unlink", OWN_ACCOUNT),
     ("POST /api/v1/account/two-factor/confirm", OWN_ACCOUNT),
     ("POST /api/v1/account/two-factor/disable", OWN_ACCOUNT),
     (
@@ -318,6 +320,20 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
          (tests/integration/agent_register.rs)",
     ),
     (
+        "POST /api/v1/host/agents/credential",
+        "a linked computer's own call with its own token, for an agent it was given; any \
+         other is refused (tests/integration/awd351_connect_agents.rs)",
+    ),
+    (
+        "POST /api/v1/host/agents/adopt",
+        "a linked computer's own call with its own token and the agent's; an agent its \
+         owner may not run is refused (tests/integration/awd351_connect_agents.rs)",
+    ),
+    (
+        "POST /api/v1/host/leave",
+        "a linked computer's own call with its own token, about itself only",
+    ),
+    (
         "POST /api/v1/host/notices",
         "a host's own call with its own token, about agents bound to it \
          (tests/integration/a1_host_protocol.rs)",
@@ -329,7 +345,27 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ),
     ("POST /api/v1/auth/login/two-factor", SIGN_IN),
     ("POST /api/v1/auth/logout", SIGN_IN),
-    ("POST /api/v1/auth/oidc/link", SIGN_IN),
+    (
+        "POST /auth/oidc/backchannel-logout",
+        "a sign-in provider's own logout token, checked against that configured provider's \
+         keys; no session, and it ends only sessions that provider started; covered in \
+         sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/offers",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/offers/withdraw",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/unlink",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
     ("POST /api/v1/auth/password-reset", SIGN_IN),
     ("POST /api/v1/auth/password-reset/complete", SIGN_IN),
     ("POST /api/v1/auth/password-reset/inspect", SIGN_IN),
@@ -4041,8 +4077,7 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             "PUT /api/v1/organizations/{organization_id}/onboarding",
             &[organization()],
             json_body(json!({"dismissed": false})),
-        )
-        .rejecting(vec![json!({"projectId": b.project, "dismissed": false})]),
+        ),
         path_case(
             "PUT /api/v1/organizations/{organization_id}/personal-secrets/{name}",
             &[organization(), secret()],
@@ -5435,7 +5470,7 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
         ),
         mcp_case(
             "space_create",
-            json!({"key": "NETS", "name": "Net space", "kind": "team"}),
+            json!({"key": "NETS", "name": "Net space", "kind": "team", "shape": {}}),
             vec![
                 json!({"key": "NETB", "name": "Net b", "workspace": b.organization}),
                 json!({"key": "NETC", "name": "Net c", "templateId": bx.project_template}),

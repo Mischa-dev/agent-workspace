@@ -44,7 +44,7 @@ pub struct Scope {
     /// heard only where the app may read what it is about.
     pub limits: Option<AgentLimits>,
     /// Apply start-call filters even when reading the events by cursor.
-    pub start_call: bool,
+    pub start_call: Option<Uuid>,
 }
 
 /// One event for the connection, and why.
@@ -194,7 +194,7 @@ pub async fn read_batch(
     let reasons: Vec<Option<Reason>> = rows
         .iter()
         .map(|row| {
-            wanted(row, subscriptions, scope.start_call).filter(|_| {
+            wanted(row, subscriptions, scope.start_call.is_some()).filter(|_| {
                 scope
                     .limits
                     .as_ref()
@@ -407,6 +407,43 @@ pub(super) fn start_call_wants(
         event.workspace_id == crate::spaces::DIRECT,
         reason,
     )
+}
+
+/// Whether a start call's filters let through an event of `event_type`
+/// for its account in a space, for `reason`: what a project's setup reads
+/// to say whether a reply or an assignment there starts the call.
+pub(crate) fn start_call_hears(
+    subscriptions: &[Subscription],
+    workspace_id: Uuid,
+    space_id: Uuid,
+    event_type: &str,
+    reason: Reason,
+) -> bool {
+    let event = LoggedEvent {
+        position: 0,
+        id: Uuid::nil(),
+        workspace_id,
+        space_id: Some(space_id),
+        thing_id: None,
+        thing_kind: None,
+        access_thing_id: None,
+        thing_version: None,
+        event_type: event_type.to_owned(),
+        class: String::new(),
+        changes: Vec::new(),
+        audience: String::new(),
+        conversation_id: None,
+        conversation_restricted: None,
+        audience_account_id: None,
+        actor_account_id: None,
+        via_credential_id: None,
+        requested_by_account_id: None,
+        run_id: None,
+        request_id: None,
+        payload: serde_json::Value::Null,
+        created_at: chrono::Utc::now(),
+    };
+    start_call_wants(subscriptions, &event, reason)
 }
 
 fn subscriptions_want(

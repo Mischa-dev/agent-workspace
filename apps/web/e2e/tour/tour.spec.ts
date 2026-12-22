@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
+import { axeFindings } from '../support/accessibility'
 import { outputRoot, storageStatePath } from '../environment'
 import { tourStatePath, type TourState } from './state'
 import { at } from '../addresses'
@@ -127,6 +128,42 @@ const screens: Screen[] = [
     path: () => '/welcome',
     ready: (page) => expect(page.getByRole('navigation', { name: 'Setup steps' })).toBeVisible(),
   },
+  {
+    name: '16-projects',
+    title: 'All projects',
+    path: () => '/projects',
+    ready: (page) => expect(page.getByRole('heading', { name: 'All projects', exact: true }).first()).toBeVisible(),
+  },
+  {
+    name: '17-create',
+    title: 'New project',
+    path: () => '/projects/new',
+    ready: (page) => expect(page.getByRole('heading', { name: 'New project', exact: true }).first()).toBeVisible(),
+  },
+  {
+    name: '18-general',
+    title: 'General',
+    path: (s) => `/settings/projects/${s.projectId}/general`,
+    ready: (page) => expect(page.getByRole('heading', { name: 'General', exact: true }).first()).toBeVisible(),
+  },
+  {
+    name: '19-agents',
+    title: 'Agents',
+    path: () => '/messages/agents',
+    ready: (page) => expect(page.getByRole('heading', { name: 'Agents', exact: true }).first()).toBeVisible(),
+  },
+  {
+    name: '20-my-work',
+    title: 'My tasks',
+    path: () => '/my-work',
+    ready: (page) => expect(page.getByRole('heading', { name: 'My tasks', exact: true }).first()).toBeVisible(),
+  },
+  {
+    name: '21-docs',
+    title: 'Docs',
+    path: (s) => `${project(s)}/docs`,
+    ready: (page) => expect(page.getByRole('heading', { name: 'Docs', exact: true }).first()).toBeVisible(),
+  },
 ]
 
 const only = (process.env.UI_TOUR_ONLY ?? '').split(',').map((name) => name.trim()).filter(Boolean)
@@ -172,6 +209,10 @@ for (const scheme of schemes) {
           await page.waitForLoadState('networkidle').catch(() => undefined)
           await page.evaluate(() => document.fonts.ready)
           await page.screenshot({ path: path.join(tourDir, file(screen, size, scheme)), animations: 'disabled' })
+          // Exercise actual content, including detail routes the generic sweep
+          // cannot open without a seeded task, thread, page or whiteboard ID.
+          expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+          expect(await axeFindings(page)).toEqual([])
         })
       }
     }

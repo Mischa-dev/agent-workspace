@@ -1,0 +1,179 @@
+/* Home one question at a time. Loads only with that choice. */
+.aw-deckhome {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  max-width: 980px;
+}
+
+.aw-deckhome > .aw-pagehead {
+  margin-bottom: 0;
+}
+
+.aw-deckhome > .aw-pagehead .aw-pagehead__title {
+  font: var(--t-display);
+}
+
+.aw-deck {
+  position: relative;
+  isolation: isolate;
+}
+
+/* The ones behind: up to two edges showing under the card. */
+.aw-deck[data-left] {
+  margin-bottom: var(--space-3);
+}
+
+.aw-deck[data-left]::before,
+.aw-deck[data-left='2']::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--space-5) calc(-1 * var(--space-2));
+  z-index: 0;
+  height: var(--space-10);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--content-fg) 14%, var(--content-bg));
+}
+
+.aw-deck[data-left='2']::after {
+  inset: auto var(--space-10) calc(-1 * var(--space-4));
+  z-index: -1;
+  background: color-mix(in oklab, var(--content-fg) 8%, var(--content-bg));
+}
+
+.aw-deck__card {
+  --card: var(--who, var(--accent-soft));
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--card) var(--who-wash), var(--surface-raised));
+  --content-fg-muted: color-mix(in oklab, var(--content-fg) 86%, transparent);
+}
+
+.aw-deck__face {
+  display: grid;
+  place-items: center;
+  padding: var(--space-2);
+}
+
+.aw-deck__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.aw-deck__body .aw-inbox__card,
+.aw-deck__body .aw-decision {
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+}
+
+.aw-deck__body .aw-inbox__close,
+.aw-deck__body .aw-inbox__return {
+  display: none;
+}
+
+.aw-deck__body :is(.aw-inbox__card-title, .aw-decision__title) {
+  font: var(--t-headline);
+  text-wrap: balance;
+}
+
+.aw-deck__body .aw-inbox__quote {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--surface-raised) 70%, transparent);
+}
+
+.aw-deck__next {
+  justify-self: end;
+}
+
+.aw-deckhome__block {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.aw-deckhome__block > h2 {
+  margin: 0;
+  font: var(--t-title);
+}
+
+.aw-deckhome__block > h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.aw-deck__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-deck__tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--who) var(--who-wash), var(--surface-raised));
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+button.aw-deck__tile {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-deck__tile:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.aw-deck__tile > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+
+.aw-deck__tile strong {
+  font: var(--t-ui-strong);
+}
+
+.aw-deck__tile span span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: var(--t-small);
+}
+
+.aw-deckhome .aw-handover {
+  padding: var(--space-3) var(--space-4);
+}
+
+@media (max-width: 860px) {
+  .aw-deck__card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+
+  .aw-deck__face {
+    justify-self: start;
+    padding: 0;
+  }
+}

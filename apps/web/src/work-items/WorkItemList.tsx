@@ -184,6 +184,12 @@ export function WorkItemList({
   const order = useMemo(() => visibleTaskIds(rows).filter((id) => selectable.has(id)), [rows, selectable])
   const selection = useMemo(() => keepLoaded(selectionState, selectable), [selectable, selectionState])
   const phone = usePhoneWidth()
+  const [choosing, setChoosing] = useState(false)
+  const choosingRows = phone && (choosing || selection.ids.size > 0)
+  const clearSelection = () => {
+    setChoosing(false)
+    setSelection(emptySelection)
+  }
   const rowHeight = coarse ? 44 : 36
   // Allow a second title line and one status line without upsetting the virtual offsets.
   const taskRowHeight = phone ? 68 : rowHeight
@@ -195,7 +201,7 @@ export function WorkItemList({
   const [shownQuery, setShownQuery] = useState(queryKey)
   if (shownQuery !== queryKey) {
     setShownQuery(queryKey)
-    setSelection(emptySelection)
+    clearSelection()
     setActiveKey(null)
   }
 
@@ -302,7 +308,7 @@ export function WorkItemList({
     if (key === 'escape') {
       following.cancel()
       if (openTaskId) onClosePanel()
-      else if (selection.ids.size) setSelection(emptySelection)
+      else if (selection.ids.size || choosingRows) clearSelection()
       else return false
       return true
     }
@@ -424,7 +430,8 @@ export function WorkItemList({
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
             event.preventDefault()
             setActiveKey(row.key)
-            openNow(target.id)
+            if (choosingRows) onRowSelect(target, { shiftKey: false, metaKey: true, ctrlKey: false })
+            else openNow(target.id)
           },
           onPick: (target, field, anchor) => {
             setActiveKey(row.key)
@@ -452,6 +459,11 @@ export function WorkItemList({
       <p aria-live="polite" className="aw-tasks__summary">
         {countLabel(total, experience.word('task'), experience.word('task', 'many'))}
         {pages.isFetching && !pages.isFetchingNextPage ? <Icon className="aw-spin" name="loader" size={12} /> : null}
+        {phone && selectable.size > 0 ? (
+          <Button aria-pressed={choosingRows} onClick={() => choosingRows ? clearSelection() : setChoosing(true)} size="sm" variant="ghost">
+            {choosingRows ? 'Cancel' : 'Select'}
+          </Button>
+        ) : null}
       </p>
       <Table
         activeKey={currentKey}
@@ -461,7 +473,7 @@ export function WorkItemList({
         columns={withCustomColumns(
           LIST_COLUMNS.filter(
             (column) =>
-              (column.id !== 'select' || selectable.size > 0) &&
+              (column.id !== 'select' || (selectable.size > 0 && (!phone || choosingRows))) &&
               (column.id === 'select' || column.id === 'title' || !state.fields || state.fields.includes(column.id)) &&
               // The layout's hidden fields stay out whatever the view asks for.
               !(column.id === 'priority' && !fields.priority) &&
@@ -483,7 +495,8 @@ export function WorkItemList({
           setActiveKey(key)
           if (row?.kind === 'group') toggleGroup(row.groupKey)
           else if (row?.kind === 'task') {
-            if (event.shiftKey || event.metaKey || event.ctrlKey) onRowSelect(row.item, event)
+            if (choosingRows) onRowSelect(row.item, { shiftKey: false, metaKey: true, ctrlKey: false })
+            else if (event.shiftKey || event.metaKey || event.ctrlKey) onRowSelect(row.item, event)
             else openNow(row.item.id)
           }
         }}
@@ -496,7 +509,7 @@ export function WorkItemList({
         <SelectionBar
           busy={applyPick.isPending}
           notify={notify}
-          onClear={() => setSelection(emptySelection)}
+          onClear={clearSelection}
           onPick={(field, anchor) => openPicker(field, anchor)}
           projectId={projectId}
           selected={selectedCards()}

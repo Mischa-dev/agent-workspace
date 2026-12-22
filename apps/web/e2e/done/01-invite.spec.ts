@@ -14,6 +14,7 @@ test('invite a teammate from Members: they join from the link and land in the wo
   const context = await browser.newContext({ storageState: storageStatePath, ...info.project.use })
   const admin = await context.newPage()
   await admin.goto('/w/smoke-org/settings/members')
+  await admin.getByRole('button', { name: 'Invite', exact: true }).click()
   await admin.getByRole('button', { name: 'Create invitation link' }).click()
   const card = admin.getByRole('complementary', { name: 'Invitation link ready' })
   await expect(card).toBeVisible()

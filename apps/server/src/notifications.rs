@@ -106,6 +106,8 @@ pub mod kind {
     /// AWD-197 (R39): an agent or app in a workspace you manage members
     /// of was retired because the workspace that owned it was deleted.
     pub const ACCOUNT_RETIRED: &str = "account_retired";
+    /// AWD-301: something is wrong with the server you run.
+    pub const SERVER_PROBLEM: &str = "server_problem";
 
     /// Kinds that ask something of you (C2.4): someone mentioned or
     /// messaged you, gave you a task or a review, a request or a waiting run
@@ -126,6 +128,8 @@ pub mod kind {
         REMINDER,
         CONNECTION_PROBLEM,
         BUDGET_WARNING,
+        SERVER_PROBLEM,
+        AGENT_UNRESPONSIVE,
     ];
 }
 
@@ -498,15 +502,16 @@ pub async fn deliver(
     Ok(true)
 }
 
-/// The workspace a notification is sent from: its space's, or for a DM
-/// (no space) the recipient's default workspace.
-async fn notice_workspace(
-    transaction: &mut Transaction<'_, Postgres>,
+/// The workspace a notification is sent from: its space's, or for a DM or
+/// group (no space) the recipient's default workspace. The queue, the
+/// push and the email all ask here, so they can't disagree about a DM.
+pub(crate) async fn notice_workspace(
+    connection: &mut sqlx::PgConnection,
     place: Uuid,
     recipient: Uuid,
 ) -> Result<Uuid, AppError> {
     if crate::spaces::kind::holds_messages(place) {
-        return crate::workspace::default_workspace(&mut **transaction, recipient)
+        return crate::workspace::default_workspace(&mut *connection, recipient)
             .await?
             .map(|(organization_id, _)| organization_id)
             .ok_or(AppError::NotFound("organization"));
@@ -514,7 +519,7 @@ async fn notice_workspace(
     Ok(
         sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1")
             .bind(place)
-            .fetch_one(&mut **transaction)
+            .fetch_one(&mut *connection)
             .await?,
     )
 }
@@ -712,6 +717,39 @@ async fn note_answers(
             notification
         })
         .collect())
+}
+
+/// Take what `kind` said about these subjects out of every inbox it is
+/// still in: it isn't so any more. Nobody is told anything new.
+/// One kept out of the inbox (push only) is marked read too, so a push
+/// still waiting for quiet hours to end isn't sent.
+pub(crate) async fn withdraw(
+    transaction: &mut Transaction<'_, Postgres>,
+    kind: &str,
+    subjects: &[Uuid],
+) -> Result<(), AppError> {
+    let inboxes = sqlx::query_as::<_, (Uuid, Uuid)>(
+        r#"
+        WITH withdrawn AS (
+            UPDATE notifications
+            SET archived_at = COALESCE(archived_at, now()), read_at = COALESCE(read_at, now()),
+                snoozed_until = NULL, wake_on_activity = false, updated_at = now()
+            WHERE kind = $1 AND subject_id = ANY($2)
+              AND (archived_at IS NULL OR read_at IS NULL)
+              AND project_id IS NOT NULL
+            RETURNING project_id, recipient_actor_id
+        )
+        SELECT DISTINCT project_id, recipient_actor_id FROM withdrawn ORDER BY 1, 2
+        "#,
+    )
+    .bind(kind)
+    .bind(subjects)
+    .fetch_all(&mut **transaction)
+    .await?;
+    for (space, recipient) in inboxes {
+        announce(transaction, space, recipient).await?;
+    }
+    Ok(())
 }
 
 /// Tells the recipient's open browsers their notifications changed.
@@ -2331,7 +2369,8 @@ pub async fn attentions(pool: &PgPool, viewer: Uuid) -> Result<Attentions, AppEr
     })
 }
 
-/// Unread notifications per project: the project's attention count.
+/// What needs you in each project, counted as [`attentions`] counts it, so a
+/// project's number and the inbox's never disagree.
 pub async fn attention_counts(
     executor: impl sqlx::PgExecutor<'_>,
     viewer: Uuid,
@@ -2340,16 +2379,22 @@ pub async fn attention_counts(
     let switches = crate::modules::state::notification_switches_sql();
     let rows = sqlx::query_as::<_, (Uuid, i64)>(&format!(
         r#"
-        SELECT COALESCE(n.project_id, direct_scope_id()), count(*) FROM notifications n
+        SELECT COALESCE(n.project_id, direct_scope_id()),
+               count(DISTINCT COALESCE(n.conversation_id, n.work_item_id,
+                                       n.pull_request_id, n.subject_id))
+        FROM notifications n
         WHERE n.recipient_actor_id = $1
           AND {view}
+          AND {needs}
           AND {VISIBLE}
           AND {switches}
         GROUP BY 1
         "#,
         view = View::Unread.condition(),
+        needs = needs_you_sql("$2"),
     ))
     .bind(viewer)
+    .bind(kind::NEEDS_YOU)
     .fetch_all(executor)
     .await?;
     Ok(rows
@@ -2514,6 +2559,7 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 let what = match row.request_kind.as_deref() {
                     Some("approval") => "needs your approval",
                     Some("proposal") => "has a proposal for you",
+                    Some("result") => "has work for you to check",
                     _ => "has a question for you",
                 };
                 match (&row.conversation_id, &row.work_item_key) {
@@ -2529,6 +2575,9 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
         kind::REQUEST_ANSWERED => (
             match row.request_status.as_deref() {
                 Some("expired") => format!("Nobody answered your request in {place} in time"),
+                _ if row.request_kind.as_deref() == Some("result") => {
+                    format!("{who} checked your work in {place}")
+                }
                 _ => format!("{who} answered your request in {place}"),
             },
             row.request_title
@@ -2593,6 +2642,43 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 }
                 _ => None,
             },
+        ),
+        // Its words come from which problem it is (rule 10).
+        kind::SERVER_PROBLEM => {
+            let of = |field: &str| {
+                row.detail
+                    .get(field)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+            };
+            let words = crate::server_problems::words(of("key"), of("subject"));
+            (
+                words.headline,
+                Some(if row.detail.get("unanswered") == Some(&true.into()) {
+                    format!(
+                        "{} Whoever you asked to look first hasn't answered.",
+                        words.meaning
+                    )
+                } else {
+                    words.meaning
+                }),
+            )
+        }
+        // How it could be reached when it stayed silent decides what helps.
+        kind::AGENT_UNRESPONSIVE => (
+            match row.conversation_kind.as_deref() {
+                Some("dm") => format!("{who} hasn't answered you"),
+                _ => format!("{who} hasn't answered in {place}"),
+            },
+            Some(
+                crate::replies::reach::Reach::silence(
+                    row.detail
+                        .get("reach")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                )
+                .to_owned(),
+            ),
         ),
         // The account's name is read live; nothing else is stored.
         kind::ACCOUNT_RETIRED => (

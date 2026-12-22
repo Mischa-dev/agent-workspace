@@ -18,42 +18,6 @@
   opacity: 1;
 }
 
-/* Sidebar rows */
-
-/* Two lines only while there is something to say: an idle agent is a plain row. */
-.aw-sideagent.is-busy {
-  min-height: 44px;
-}
-
-.aw-sideagent__lead {
-  position: relative;
-}
-
-.aw-sideagent__dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  box-shadow: 0 0 0 2px var(--sidebar-bg);
-}
-
-.aw-sideagent__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.aw-sideagent__name,
-.aw-sideagent__state {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-sideagent__state {
-  font: var(--t-caption);
-  color: var(--sidebar-fg-muted);
-}
-
 /* Settings cards */
 
 .aw-agentprofiles__templates {
@@ -182,4 +146,177 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+/* One page per agent (AWD-338) */
+
+.aw-agentpage {
+  container-type: inline-size;
+}
+
+.aw-agentpage__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  text-decoration: none;
+}
+
+.aw-agentpage__back:hover {
+  color: var(--content-fg);
+}
+
+.aw-agentpage__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 0 var(--space-10);
+  align-items: start;
+}
+
+@container (max-width: 760px) {
+  .aw-agentpage__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The first group of each column starts right under the name. */
+.aw-agentpage__columns > div > .aw-pagesection:first-child,
+.aw-agentpage__columns > div > .aw-agentpage__form:first-child > .aw-pagesection:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.aw-agentpage__sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--t-ui);
+  color: var(--content-fg-muted);
+}
+
+.aw-agentpage__form {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.aw-agentpage__choices {
+  gap: var(--space-1);
+}
+
+.aw-agentpage__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.aw-agentpage__choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.aw-agentpage__choice:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.aw-agentpage__choices:disabled .aw-agentpage__choice {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.aw-agentpage__choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.aw-agentpage__choice-text {
+  display: grid;
+  gap: 2px;
+  font: var(--t-body);
+  color: var(--content-fg);
+}
+
+.aw-agentpage__choice-text span {
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+}
+
+.aw-agentpage__save {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-2) 0;
+  background: var(--content-bg);
+}
+
+.aw-agentpage__projects {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.aw-agentpage__prompt summary {
+  cursor: pointer;
+  font: var(--t-ui-strong);
+  color: var(--content-fg);
+}
+
+.aw-agentpage__prompt-text {
+  max-height: 320px;
+  overflow: auto;
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The connection check: the steps between an agent and its first answer. */
+.aw-connection {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-connection__step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--content-fg-muted);
+}
+
+.aw-connection__step > .aw-icon {
+  flex: none;
+  margin-top: var(--space-half);
+}
+
+.aw-connection__step[data-state='ok'] > .aw-icon {
+  color: var(--success);
+}
+
+.aw-connection__step[data-state='problem'] > .aw-icon {
+  color: var(--danger);
+}
+
+.aw-connection__words {
+  display: grid;
+  flex: 1;
+  gap: var(--space-half);
+  min-width: 0;
+  font: var(--t-small);
+}
+
+.aw-connection__step:not([data-state='ok']) .aw-connection__says {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
 }

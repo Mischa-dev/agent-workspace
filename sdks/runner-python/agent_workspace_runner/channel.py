@@ -41,6 +41,9 @@ __all__ = [
 
 #: Five minutes either way, as the delivery contract asks.
 PUSH_TOLERANCE_SECONDS = 300
+VERSION = "0.1.0"
+#: Said on every request: some proxies refuse Python's own name for itself.
+USER_AGENT = f"agent-workspace-runner/{VERSION}"
 
 
 class PushError(Exception):
@@ -270,13 +273,25 @@ class _HttpErrorBody:
 
 
 def _urllib_open(url: str, headers: Mapping[str, str], timeout: float) -> Opened:
-    request = urllib.request.Request(url, headers=dict(headers), method="GET")
+    request = urllib.request.Request(url, headers={"user-agent": USER_AGENT, **headers}, method="GET")
     try:
         response = urllib.request.urlopen(request, timeout=timeout)
     except urllib.error.HTTPError as error:
         return _HttpErrorBody(error)
     response.headers = {k.lower(): v for k, v in response.headers.items()}  # type: ignore[assignment]
     return response
+
+
+def download(tools: Any, file_id: str, opener: Callable[..., Opened] = _urllib_open) -> tuple[str, str, bytes]:
+    """Fetches a file attached to a message or task: ``(name, content type, bytes)``."""
+    link = unwrap(tools.call_tool("file_link_get", {"fileId": file_id}))
+    response = opener(link["url"], {}, 60)
+    try:
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"the file answered {response.status}")
+        return link["name"], link["contentType"], response.read()
+    finally:
+        response.close()
 
 
 def parse_sse_block(block: str) -> dict[str, Any] | None:
@@ -526,11 +541,16 @@ class WorkspaceChannel:
         reply_to_message_id: str | None = None,
         attachment_ids: list[str] | None = None,
     ) -> str | None:
-        """Posts a message, or answers a reply request when ``reply`` (requestId, generation, final) is given."""
+        """Posts a message, or answers a reply request when ``reply`` (requestId, generation, final) is given.
+
+        A final reply's ``reply["alsoAnswers"]`` lists other requests of yours in the conversation it
+        answers too (follow-ups you took into the work); they close with it."""
         if reply:
             args: dict[str, Any] = {"requestId": reply["requestId"], "generation": reply["generation"], "text": text}
             if reply.get("final") is not None:
                 args["final"] = reply["final"]
+            if reply.get("alsoAnswers"):
+                args["alsoAnswers"] = list(reply["alsoAnswers"])
             if client_message_id:
                 args["clientRequestId"] = client_message_id
             if attachment_ids:
@@ -564,14 +584,7 @@ class WorkspaceChannel:
 
     def download(self, file_id: str) -> tuple[str, str, bytes]:
         """Fetches a file attached to a message or task: ``(name, content type, bytes)``."""
-        link = unwrap(self.tools.call_tool("file_link_get", {"fileId": file_id}))
-        response = self._open(link["url"], {}, 60)
-        try:
-            if not 200 <= response.status < 300:
-                raise RuntimeError(f"the file answered {response.status}")
-            return link["name"], link["contentType"], response.read()
-        finally:
-            response.close()
+        return download(self.tools, file_id, self._open)
 
     def upload(self, conversation_id: str, name: str, data: bytes, content_type: str | None = None) -> str:
         """Uploads a file to a conversation; pass its id in ``attachment_ids``."""

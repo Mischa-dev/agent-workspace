@@ -1,7 +1,7 @@
 import { here } from '../app/href'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useAuthenticatedSession } from '../auth/session'
 import { useHomeExperience } from '../experience/layout'
@@ -11,14 +11,12 @@ import type { ComposerSubmission } from '../conversations/composerModel'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { PendingMessages } from '../conversations/Timeline'
 import type { ConversationActor } from '../conversations/types'
-import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
-import { useProjects } from '../projects/hooks'
-import { useMobileWidth } from '../shell/mobileNavigation'
+import { Computers } from '../agents/connect/Computers'
+import { ExternalAgentSettings, TurnedOffAgents } from '../external-agents/ExternalAgentSettings'
 import { useShellPage } from '../shell/shellStore'
 import {
   ActorTag,
   Avatar,
-  Badge,
   Banner,
   ButtonLink,
   ConversationIntro,
@@ -27,17 +25,12 @@ import {
   Icon,
   ListSkeleton,
   PageHeader,
-  Row,
-  RowLabel,
-  RowList,
-  SelectField,
   TextField,
   actorKind,
   describeError,
-  formatFullDate,
-  formatRelativeShort,
 } from '../ui'
-import { conversationTitle, createGroup, directQueryKey, openDm, useDirectOverview } from './api'
+import AgentDirectory from './AgentDirectory'
+import { createGroup, directQueryKey, openDm, useDirectOverview } from './api'
 import '../styles/pages.css'
 
 function listNames(names: string[]) {
@@ -178,59 +171,10 @@ export function MessagesPage() {
   const onlyKind = only ? actorKind(only.kind) : 'person'
   const showList = listOpen && (matches.length > 0 || Boolean(needle))
 
-  useShellPage({ direct: true, mainClassName: 'aw-main--conversation' })
-  // On a phone the list of conversations is a menu away, so the Messages tab leads with it.
-  const phone = useMobileWidth()
-  const recent = phone && chosen.length === 0 ? (overview.data?.conversations ?? []) : []
-  // On a phone this page is also the Messages tab: your conversations stay
-  // listed even when there is no one new you can start one with.
-  const recentList =
-    recent.length > 0 ? (
-      <div className="aw-newchat__recent">
-        <RowList flat label="Your conversations">
-          {recent.map((conversation) => {
-            const other = conversation.members.find((member) => member.id !== session.user.actorId)
-            const unread = conversation.unread && !conversation.muted
-            const name = conversationTitle(conversation, session.user.actorId)
-            return (
-              <Row
-                aside={
-                  <span className="aw-newchat__activity">
-                    <time dateTime={conversation.lastActivityAt} title={formatFullDate(conversation.lastActivityAt)}>
-                      {formatRelativeShort(conversation.lastActivityAt)}
-                    </time>
-                    {!conversation.muted && conversation.unreadMessages > 0 ? (
-                      <Badge count={conversation.unreadMessages} label={`${conversation.unreadMessages} unread`} />
-                    ) : null}
-                  </span>
-                }
-                className={unread ? 'aw-row--link is-unread' : 'aw-row--link'}
-                key={conversation.id}
-                leading={
-                  conversation.kind === 'dm' && other ? (
-                    <Avatar kind={actorKind(other.kind)} name={other.displayName} seed={other.id} size={28} />
-                  ) : (
-                    <Icon name={conversation.kind === 'group' ? 'users' : 'message'} size={18} />
-                  )
-                }
-                title={
-                  <Link className="aw-row__link" to={here(`/messages/${encodeURIComponent(conversation.id)}`)}>
-                    {unread ? <span className="visually-hidden">Unread: </span> : null}
-                    <RowLabel
-                      detail={conversation.muted ? 'Muted' : conversation.kind === 'group' ? listNames(conversation.members.map((member) => member.displayName)) : other ? `@${other.handle}` : null}
-                      title={name}
-                    />
-                  </Link>
-                }
-              />
-            )
-          })}
-        </RowList>
-      </div>
-    ) : null
+  useShellPage({ mainClassName: 'aw-main--conversation' })
   return (
     <>
-      <ConversationHeader icon={recent.length > 0 ? 'message' : 'compose'} title={recent.length > 0 ? 'Messages' : 'New message'} />
+      <ConversationHeader icon="compose" title="New message" />
       {overview.isError ? (
         <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Messages didn’t load" />
       ) : null}
@@ -309,11 +253,11 @@ export function MessagesPage() {
       ) : null}
       <div className="aw-newchat__body">
         {overview.isPending ? <ListSkeleton label="Loading people" rows={2} avatars /> : null}
-        {overview.data && people.length === 0 && recent.length === 0 ? (
+        {overview.data && people.length === 0 ? (
           <EmptyState
             action={
               manageAgents ? (
-                <ButtonLink icon="bot" to={here('/messages/agents')} variant="primary">
+                <ButtonLink icon="bot" to={here('/messages/agents/new')} variant="primary">
                   Add an agent
                 </ButtonLink>
               ) : undefined
@@ -328,7 +272,6 @@ export function MessagesPage() {
                 : 'Ask your workspace owner to add an agent. Each one gets its own identity and shows up here.'}
           </EmptyState>
         ) : null}
-        {overview.data && people.length === 0 ? recentList : null}
         {overview.data && people.length > 0 ? (
           only ? (
             <ConversationIntro
@@ -357,8 +300,6 @@ export function MessagesPage() {
             <ConversationIntro icon="users" title={`A group with ${listNames(names)}`}>
               Your first message starts the group.{agentsOn ? ' Agents answer when they’re asked or mentioned.' : ''}
             </ConversationIntro>
-          ) : recent.length > 0 ? (
-            recentList
           ) : (
             <ConversationIntro icon="compose" title="New message">
               Choose {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
@@ -402,61 +343,43 @@ export function MessagesPage() {
   )
 }
 
-/** Add agents and choose where each works. Every agent can be messaged; a project adds its tasks and channels. */
+/** Everyone's agents: message one, open its page, add another. */
 export function AgentsPage() {
   const overview = useDirectOverview()
-  const projects = useProjects()
-  const queryClient = useQueryClient()
-  const [place, setPlace] = useState<string | null>(null)
-  // A token on screen, or a change on its way, belongs to the place it was made in.
-  const [placeHeld, setPlaceHeld] = useState(false)
-  // New agents should appear in the people list as soon as you leave here.
-  useEffect(() => () => void queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
+  const directory = useHomeExperience().shows('workspace.agent_directory')
+  const manage = Boolean(overview.data?.capabilities.manageAgents)
   const spaceId = overview.data?.workspaceSpaceId ?? ''
-  const places = [
-    { id: spaceId, name: 'The workspace' },
-    ...(projects.data?.projects ?? [])
-      .filter((project) => project.organizationId === overview.data?.organizationId && !project.archivedAt && project.capabilities.manage)
-      .map((project) => ({ id: project.id, name: project.name })),
-  ]
-  const shown = places.some((candidate) => candidate.id === place) ? (place ?? spaceId) : spaceId
-  useShellPage({ direct: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   return (
-    <>
-      <div className="aw-page">
-        <PageHeader icon="bot" title="Agents" />
-        {overview.data?.capabilities.manageAgents ? (
-          <>
-            {places.length > 1 ? (
-              <div className="aw-agentplace">
-                <SelectField
-                  disabled={placeHeld}
-                  hint={
-                    placeHeld
-                      ? 'Finish with the agent below first.'
-                      : 'Every agent can be messaged directly. Pick a project when it should also work there, in its tasks and channels.'
-                  }
-                  id="agent-place"
-                  label="Where they work"
-                  onChange={(event) => setPlace(event.target.value)}
-                  value={shown}
-                >
-                  {places.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-            ) : null}
-            <ExternalAgentSettings key={shown} onBusy={setPlaceHeld} projectId={shown} />
-          </>
-        ) : overview.data ? (
-          <Banner tone="info">Only the workspace owner can add and manage agents.</Banner>
-        ) : overview.isPending ? (
-          <ListSkeleton label="Loading agents" rows={2} avatars />
-        ) : null}
-      </div>
-    </>
+    <div className="aw-page">
+      <PageHeader
+        actions={
+          manage ? (
+            <ButtonLink icon="plus" to={here('/messages/agents/new')} variant="primary">
+              Add an agent
+            </ButtonLink>
+          ) : null
+        }
+        icon="bot"
+        title="Agents"
+      />
+      {overview.isError ? (
+        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Agents didn’t load" />
+      ) : overview.data ? (
+        <>
+          {directory ? (
+            <AgentDirectory key={overview.data.organizationId} overview={overview.data} />
+          ) : manage && spaceId ? (
+            <ExternalAgentSettings projectId={spaceId} />
+          ) : (
+            <Banner tone="info">The agent directory is hidden in this layout.</Banner>
+          )}
+          {manage ? <Computers titled /> : null}
+          {manage && directory && spaceId ? <TurnedOffAgents projectId={spaceId} /> : null}
+        </>
+      ) : overview.isPending ? (
+        <ListSkeleton avatars label="Loading agents" rows={2} />
+      ) : null}
+    </div>
   )
 }

@@ -2,6 +2,8 @@
 //! workspace who isn't in its space, or by a link. Either way the share
 //! opens that one thing to read and nothing else in the space: the space's
 //! other things, lists and search still follow the space's members.
+//! A sheet, a whiteboard and an artifact are shared by link (AWD-340);
+//! what a link shows of each is in `crate::shared`.
 //!
 //! A link is a secret shown once to whoever made it; only its digest is
 //! kept. It opens the thing for any signed-in account that has it, or, when
@@ -41,19 +43,223 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ThingLinkCreate>();
 }
 
-/// The kinds of thing that can be shared one by one.
+/// The kinds of thing that can be shared one by one. A page is shared with
+/// people and by link; a sheet, a whiteboard and an artifact by link.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ThingKind {
     Page,
+    Sheet,
+    Whiteboard,
+    Artifact,
 }
 
 impl ThingKind {
     pub const fn key(self) -> &'static str {
         match self {
             Self::Page => "page",
+            Self::Sheet => "sheet",
+            Self::Whiteboard => "whiteboard",
+            Self::Artifact => "artifact",
         }
     }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        [Self::Page, Self::Sheet, Self::Whiteboard, Self::Artifact]
+            .into_iter()
+            .find(|kind| kind.key() == key)
+    }
+
+    /// The module that has to be on where the thing is, for it to be
+    /// shared and for a link to open it.
+    pub const fn module(self) -> &'static str {
+        match self {
+            Self::Page => "pages",
+            Self::Sheet => "sheets",
+            Self::Whiteboard => "whiteboards",
+            Self::Artifact => "artifacts",
+        }
+    }
+
+    /// What sharing it takes: the right to edit that kind of document, so
+    /// nobody shares more than they could change; for an artifact, the
+    /// right to publish one.
+    pub const fn permission(self) -> Perm {
+        match self {
+            Self::Page => Perm::PagesEdit,
+            Self::Sheet => Perm::SheetsEdit,
+            Self::Whiteboard => Perm::WhiteboardsEdit,
+            Self::Artifact => Perm::ArtifactsPublish,
+        }
+    }
+}
+
+/// Holds a sharing call to its thing's own rules: the caller sees the
+/// thing, its module is on where it is, and the caller may share that kind
+/// there. The dispatcher has checked that the caller reads its space.
+async fn may_share(
+    call: &mut OpCall<'_>,
+    kind: ThingKind,
+    id: Uuid,
+    doing: &str,
+) -> Result<(), OpError> {
+    let (_, space_id) = located(call)?;
+    let caller = call.ctx.caller.clone();
+    let account = call.ctx.caller.account_id;
+    let tx = call.tx().await?;
+    let on = crate::modules::state::for_project(tx, space_id, account)
+        .await?
+        .is_some_and(|modules| modules.contains(kind.module()));
+    if !on {
+        return Err(OpError::not_found("That"));
+    }
+    // A sheet or a board kept to chosen people is found only by them.
+    if matches!(kind, ThingKind::Sheet | ThingKind::Whiteboard)
+        && crate::docs::find(tx, id, account).await?.is_none()
+    {
+        return Err(OpError::not_found("That"));
+    }
+    crate::ops::also_needs(
+        tx,
+        &caller,
+        crate::access::Target::Space(space_id),
+        kind.permission(),
+        doing,
+    )
+    .await
+}
+
+/// Why a link can't be made to this thing as it is now, if it can't: a
+/// link is held by whoever has it, so it opens only what is open to
+/// everyone in its space and is meant to stay.
+async fn link_refused(
+    connection: &mut PgConnection,
+    kind: ThingKind,
+    id: Uuid,
+) -> Result<Option<&'static str>, AppError> {
+    let open = sqlx::query_scalar::<_, bool>("SELECT doc_open_to($1, $2)")
+        .bind(id)
+        .bind(Uuid::nil())
+        .fetch_one(&mut *connection)
+        .await?;
+    if !open {
+        return Ok(Some(
+            "This is kept to chosen people. Open it to everyone in its space before making a link.",
+        ));
+    }
+    if kind == ThingKind::Artifact {
+        let state = sqlx::query_as::<_, (String, bool)>(
+            "SELECT retention, archived_at IS NOT NULL FROM artifacts WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await?;
+        return Ok(match state {
+            Some((_, true)) => Some("This artifact is archived. Restore it before making a link."),
+            Some((retention, _)) if retention == "scratch" => {
+                Some("A scratch artifact expires. Keep it before making a link to it.")
+            }
+            _ => None,
+        });
+    }
+    Ok(None)
+}
+
+/// What a move between spaces ends (AWD-340): every link to the document,
+/// because who may hold one was decided for the space it leaves; and, into
+/// someone's own space, every share with a person and its restriction too,
+/// so "only you can open it" is true. Returns how many links and shares
+/// ended. The shares that stay follow the document to its new space.
+pub async fn end_on_move(
+    connection: &mut PgConnection,
+    thing: Uuid,
+    to: Uuid,
+    to_personal: bool,
+) -> Result<(i64, i64), AppError> {
+    let ended = sqlx::query_scalar::<_, bool>(
+        "UPDATE thing_grants SET revoked_at = now() \
+         WHERE thing_id = $1 AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now()) \
+           AND (link_digest IS NOT NULL OR $2) \
+         RETURNING link_digest IS NOT NULL",
+    )
+    .bind(thing)
+    .bind(to_personal)
+    .fetch_all(&mut *connection)
+    .await?;
+    if to_personal {
+        sqlx::query("UPDATE doc_places SET restricted = false WHERE thing_id = $1 AND restricted")
+            .bind(thing)
+            .execute(&mut *connection)
+            .await?;
+    }
+    sqlx::query("UPDATE thing_grants SET space_id = $2 WHERE thing_id = $1 AND revoked_at IS NULL")
+        .bind(thing)
+        .bind(to)
+        .execute(&mut *connection)
+        .await?;
+    let links = ended.iter().filter(|link| **link).count() as i64;
+    Ok((links, ended.len() as i64 - links))
+}
+
+/// Ends every link to the things of a module that was switched off, in
+/// one space or in the whole workspace, and answers how many ended. A link
+/// stops opening the moment its module is off; ending it means switching
+/// the module on again publishes nothing by itself: whoever may share the
+/// thing makes a new link when they want one. Shares with named people
+/// stay, because those people read it as members of the app do.
+pub async fn end_links_of_module(
+    connection: &mut PgConnection,
+    workspace: Uuid,
+    space: Option<Uuid>,
+    module: &str,
+) -> Result<i64, AppError> {
+    let kinds = [
+        ThingKind::Page,
+        ThingKind::Sheet,
+        ThingKind::Whiteboard,
+        ThingKind::Artifact,
+    ]
+    .into_iter()
+    .filter(|kind| kind.module() == module)
+    .map(ThingKind::key)
+    .collect::<Vec<_>>();
+    if kinds.is_empty() {
+        return Ok(0);
+    }
+    let ended = sqlx::query(
+        "UPDATE thing_grants SET revoked_at = now() \
+         WHERE workspace_id = $1 AND ($2::uuid IS NULL OR space_id = $2) \
+           AND thing_kind = ANY($3) AND link_digest IS NOT NULL AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(workspace)
+    .bind(space)
+    .bind(&kinds)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    Ok(i64::try_from(ended).unwrap_or(i64::MAX))
+}
+
+/// How many links and shares with people a move between spaces would end
+/// (see [`end_on_move`]), without ending them.
+pub async fn ending_on_move(
+    connection: &mut PgConnection,
+    thing: Uuid,
+    to_personal: bool,
+) -> Result<(i64, i64), AppError> {
+    Ok(sqlx::query_as::<_, (i64, i64)>(
+        "SELECT count(*) FILTER (WHERE link_digest IS NOT NULL), \
+                count(*) FILTER (WHERE link_digest IS NULL AND $2) \
+         FROM thing_grants \
+         WHERE thing_id = $1 AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(thing)
+    .bind(to_personal)
+    .fetch_one(&mut *connection)
+    .await?)
 }
 
 /// What a share with one person lets them do, each including the ones
@@ -227,6 +433,8 @@ pub async fn page_level(
 /// What a working link opens.
 #[derive(Clone, Debug)]
 pub struct Opened {
+    /// The link's own row: what was opened by it stops with it.
+    pub grant: Uuid,
     pub kind: String,
     pub thing: Uuid,
     /// Anyone with the link may read it, signed in or not.
@@ -235,6 +443,16 @@ pub struct Opened {
 
 /// The thing a link opens, while it works.
 pub async fn by_link(pool: &PgPool, token: &str) -> Result<Option<Opened>, AppError> {
+    let mut connection = crate::db::scoped_tx(pool).await?;
+    by_link_on(&mut connection, token).await
+}
+
+/// [`by_link`] on a connection: in a call's own scope it finds only a link
+/// of the call's workspace.
+pub async fn by_link_on(
+    connection: &mut PgConnection,
+    token: &str,
+) -> Result<Option<Opened>, AppError> {
     if !token.starts_with(LINK_PREFIX) || token.len() > 128 {
         return Ok(None);
     }
@@ -242,26 +460,49 @@ pub async fn by_link(pool: &PgPool, token: &str) -> Result<Option<Opened>, AppEr
         return Ok(None);
     };
     let candidate: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-    let rows = crate::db::scoped_one(pool, async |connection| {
-        sqlx::query_as::<_, (String, Uuid, Vec<u8>, bool)>(
-            "-- not null: link_digest: a grant with a link prefix has its digest (thing_grants_check1)\n \
-            SELECT thing_kind, thing_id, link_digest, public FROM thing_grants \
-             WHERE link_prefix = $1 AND revoked_at IS NULL \
-               AND (expires_at IS NULL OR expires_at > now())",
-        )
-        .bind(prefix)
-        .fetch_all(connection)
-        .await
-    })
+    let rows = sqlx::query_as::<_, (Uuid, String, Uuid, Vec<u8>, bool)>(
+        "-- not null: link_digest: a grant with a link prefix has its digest (thing_grants_check1)\n \
+        SELECT id, thing_kind, thing_id, link_digest, public FROM thing_grants \
+         WHERE link_prefix = $1 AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(prefix)
+    .fetch_all(&mut *connection)
     .await?;
-    Ok(rows.into_iter().find_map(|(kind, thing, digest, public)| {
-        (digest.len() == candidate.len() && bool::from(digest.as_slice().ct_eq(&candidate)))
-            .then_some(Opened {
-                kind,
-                thing,
-                public,
-            })
-    }))
+    Ok(rows
+        .into_iter()
+        .find_map(|(grant, kind, thing, digest, public)| {
+            (digest.len() == candidate.len() && bool::from(digest.as_slice().ct_eq(&candidate)))
+                .then_some(Opened {
+                    grant,
+                    kind,
+                    thing,
+                    public,
+                })
+        }))
+}
+
+/// Whether a link opens this thing as it is now: its module is on in its
+/// workspace and its space, and it is open to everyone in its space (a
+/// link is held by whoever has it: the account nobody is named as).
+pub async fn link_opens(
+    connection: &mut PgConnection,
+    kind: ThingKind,
+    workspace: Uuid,
+    space: Uuid,
+    thing: Uuid,
+) -> Result<bool, AppError> {
+    if !crate::modules::state::in_space(connection, workspace, space)
+        .await?
+        .contains(kind.module())
+    {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar::<_, bool>("SELECT doc_open_to($1, $2)")
+        .bind(thing)
+        .bind(Uuid::nil())
+        .fetch_one(&mut *connection)
+        .await?)
 }
 
 /// Who and what a thing is shared with now.
@@ -386,7 +627,7 @@ fn located(call: &OpCall<'_>) -> Result<(Uuid, Uuid), OpError> {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThingShareListInput {
-    /// What kind of thing: `page`.
+    /// What kind of thing: `page`, `sheet`, `whiteboard` or `artifact`.
     pub kind: ThingKind,
     /// The thing: its id or a link to it.
     pub id: IdRef,
@@ -404,13 +645,14 @@ pub struct ThingShareList;
 impl Operation for ThingShareList {
     const NAME: &'static str = "thing_share_list";
     const KIND: OpKind = OpKind::Query;
-    const MODULE: &'static str = "pages";
-    const PERMISSION: Option<Perm> = Some(Perm::PagesEdit);
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List one thing's shares";
-    const DESCRIPTION: &'static str = "The accounts a page is shared with on its own and the \
-        links that open it (never their secrets), with when each stops. Needs the right to edit \
-        the page, as sharing does.";
+    const DESCRIPTION: &'static str = "The accounts a page, sheet, whiteboard or artifact is \
+        shared with on its own and the links that open it (never their secrets), with when each \
+        stops. Needs what sharing it needs: the right to edit that kind of document there, or \
+        to publish artifacts.";
 
     type Input = ThingShareListInput;
     type Output = ThingSharesView;
@@ -420,6 +662,7 @@ impl Operation for ThingShareList {
         input: ThingShareListInput,
     ) -> Result<ThingSharesView, OpError> {
         let (kind, id) = (input.kind, input.id.id());
+        may_share(call, kind, id, Self::NAME).await?;
         let tx = call.tx().await?;
         Ok(shares(tx, kind, id).await?)
     }
@@ -428,7 +671,7 @@ impl Operation for ThingShareList {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThingShareInput {
-    /// What kind of thing: `page`.
+    /// What kind of thing: `page`, `sheet`, `whiteboard` or `artifact`.
     pub kind: ThingKind,
     /// The thing: its id or a link to it.
     pub id: IdRef,
@@ -478,6 +721,13 @@ impl Operation for ThingShare {
     ) -> Result<ThingSharesView, OpError> {
         let (workspace_id, space_id) = located(call)?;
         let (kind, id, account) = (input.kind, input.id.id(), input.account.id());
+        if kind != ThingKind::Page {
+            return Err(OpError::invalid(
+                "kind",
+                "Only a page is shared with one person. Add them to its space, or make a link \
+                 with thing_link_create.",
+            ));
+        }
         let level = input.level.unwrap_or_default();
         if input.expires_at.is_some_and(|at| at <= Utc::now()) {
             return Err(OpError::invalid("expiresAt", "Pick a time in the future."));
@@ -540,7 +790,7 @@ impl Operation for ThingShare {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThingUnshareInput {
-    /// What kind of thing: `page`.
+    /// What kind of thing: `page`, `sheet`, `whiteboard` or `artifact`.
     pub kind: ThingKind,
     /// The thing: its id or a link to it.
     pub id: IdRef,
@@ -566,12 +816,13 @@ impl Operation for ThingUnshare {
     // Recorded in the audit row, which K3's log reads.
     const EMITS: &'static [&'static str] = &["thing.share_changed"];
     const KIND: OpKind = OpKind::Change;
-    const MODULE: &'static str = "pages";
-    const PERMISSION: Option<Perm> = Some(Perm::PagesEdit);
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Stop sharing one thing";
     const DESCRIPTION: &'static str = "Stop sharing a page with one account (account), or \
-        revoke one of its links (link); it stops at once. Needs the right to edit the page.";
+        revoke one link to a page, sheet, whiteboard or artifact (link); it stops at once. \
+        Needs what sharing it needs.";
 
     type Input = ThingUnshareInput;
     type Output = ThingSharesView;
@@ -581,7 +832,16 @@ impl Operation for ThingUnshare {
         input: ThingUnshareInput,
     ) -> Result<ThingSharesView, OpError> {
         let (kind, id) = (input.kind, input.id.id());
+        may_share(call, kind, id, Self::NAME).await?;
         let (column, value) = match (&input.account, &input.link) {
+            // Who is named on a sheet or a board is its "Who can see it"
+            // (doc_access_set), not a share.
+            (Some(_), None) if kind != ThingKind::Page => {
+                return Err(OpError::invalid(
+                    "account",
+                    "Only a page is shared with one person. Name the link to revoke.",
+                ));
+            }
             (Some(account), None) => ("grantee_account_id", account.id()),
             (None, Some(link)) => ("id", link.id()),
             _ => {
@@ -616,7 +876,7 @@ impl Operation for ThingUnshare {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThingLinkCreateInput {
-    /// What kind of thing: `page`.
+    /// What kind of thing: `page`, `sheet`, `whiteboard` or `artifact`.
     pub kind: ThingKind,
     /// The thing: its id or a link to it.
     pub id: IdRef,
@@ -624,8 +884,8 @@ pub struct ThingLinkCreateInput {
     /// out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_in_hours: Option<i64>,
-    /// Let anyone with the link read the page without signing in. Left
-    /// out, only someone signed in to this server can open it.
+    /// Let anyone with the link read it without signing in. Left out, only
+    /// someone signed in to this server can open it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public: Option<bool>,
 }
@@ -658,16 +918,20 @@ impl Operation for ThingLinkCreate {
     // Recorded in the audit row, which K3's log reads.
     const EMITS: &'static [&'static str] = &["thing.share_changed"];
     const KIND: OpKind = OpKind::Create;
-    const MODULE: &'static str = "pages";
-    const PERMISSION: Option<Perm> = Some(Perm::PagesEdit);
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
     // The answer carries the secret, which is never stored for a replay:
     // the link's row keeps the request id itself.
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
     const TITLE: &'static str = "Make a link to one thing";
     const DESCRIPTION: &'static str = "Make a link that lets anyone signed in who has it read \
-        one page, and nothing else, until it expires (168 hours unless you say) or is revoked \
-        with thing_share_remove; with public, anyone who has it may read the page without \
-        signing in. The token is shown once. Needs the right to edit the page.";
+        one page, sheet, whiteboard or artifact, and nothing else, until it expires (168 hours \
+        unless you say) or is revoked with thing_share_remove; with public, anyone who has it \
+        may read it without signing in. A sheet opens as its values, a whiteboard as a picture, \
+        an artifact as its current design without its data, votes or responses. The link stops \
+        while the thing's module is off, while the thing is kept to chosen people, and when it \
+        moves to another space. The token is shown once. Needs the right to edit that kind of \
+        document there, or to publish artifacts.";
 
     type Input = ThingLinkCreateInput;
     type Output = ThingLinkView;
@@ -682,6 +946,11 @@ impl Operation for ThingLinkCreate {
             return Err(OpError::invalid("expiresInHours", "Give 1 to 2160 hours."));
         }
         let (kind, id) = (input.kind, input.id.id());
+        may_share(call, kind, id, Self::NAME).await?;
+        let tx = call.tx().await?;
+        if let Some(why) = link_refused(tx, kind, id).await? {
+            return Err(OpError::invalid("id", why));
+        }
         let mut secret = [0_u8; 32];
         OsRng.fill_bytes(&mut secret);
         let token = format!("{LINK_PREFIX}{}", URL_SAFE_NO_PAD.encode(secret));

@@ -430,7 +430,7 @@ async fn channels_are_joined_left_and_browsed() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", world.organization),
             Some("c2-7-side"),
-            json!({"key": "SIDE", "name": "Side"}),
+            json!({"key": "SIDE", "name": "Side", "shape": {}}),
         ),
     )
     .await;

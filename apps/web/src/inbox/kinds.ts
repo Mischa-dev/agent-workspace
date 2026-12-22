@@ -1,3 +1,4 @@
+import type { InboxNotification } from './api'
 import type { IconName } from '../ui'
 
 /** The icon each notification kind shows on its row and preview. */
@@ -10,6 +11,7 @@ export const KIND_ICON: Record<string, IconName> = {
   keyword: 'search',
   connection_problem: 'circle-alert',
   agent_unresponsive: 'bot',
+  server_problem: 'triangle-alert',
   account_retired: 'bot',
   budget_warning: 'activity',
   thing_update: 'activity',
@@ -38,4 +40,17 @@ export const FAILURE_KINDS = new Set([
   'checks_failed',
   'capacity_limit_reached',
   'connection_problem',
+  'server_problem',
 ])
+
+/** Keep group names and other context, only shortening the stock DM title. */
+export function notificationTitle(item: InboxNotification) {
+  return item.kind === 'direct_message' && item.actor && item.title === `${item.actor.name} messaged you`
+    ? item.actor.name
+    : item.title
+}
+
+/** Whether a notification's preview only says its title or its subject again. */
+export function saysNothingNew(preview: string, item: Pick<InboxNotification, 'title' | 'subject'>) {
+  return !preview || item.title.includes(preview) || Boolean(item.subject.title?.includes(preview))
+}

@@ -68,6 +68,15 @@ pub enum MutationAction {
     /// provider. No person's session is involved; the credential decides
     /// which agent it is.
     AgentCredentialExchange,
+    /// A sign-in provider telling this server someone signed out there
+    /// (OpenID Connect back-channel logout, AWD-336): its logout token is
+    /// checked against the configured provider's own keys and audience, and
+    /// it only ends sessions that provider started.
+    ProviderLogoutToken,
+    /// The server's operators managing people's sign-in (AWD-336): an owner
+    /// of the workspace the page is in who also holds the operator server
+    /// role, as the Server page asks.
+    ServerOperator,
     /// A host's own call (A1.11): enrolling with a one-time code a person
     /// made, or describing itself, sending a heartbeat or a notice with the
     /// token it got then. It acts only for the agents people bound to it.
@@ -207,10 +216,40 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
         SessionAuthentication
     ),
     boundary_route!(
+        "auth/linked",
+        Post,
+        "/api/v1/account/sign-in/link",
+        SessionAuthentication
+    ),
+    boundary_route!(
+        "auth/linked",
+        Post,
+        "/api/v1/account/sign-in/unlink",
+        SessionAuthentication
+    ),
+    boundary_route!(
+        "auth/linked",
+        Post,
+        "/api/v1/organizations/{organization_id}/server/sign-in/offers",
+        ServerOperator
+    ),
+    boundary_route!(
+        "auth/linked",
+        Post,
+        "/api/v1/organizations/{organization_id}/server/sign-in/offers/withdraw",
+        ServerOperator
+    ),
+    boundary_route!(
+        "auth/linked",
+        Post,
+        "/api/v1/organizations/{organization_id}/server/sign-in/unlink",
+        ServerOperator
+    ),
+    boundary_route!(
         "auth/oidc",
         Post,
-        "/api/v1/auth/oidc/link",
-        SessionAuthentication
+        "/auth/oidc/backchannel-logout",
+        ProviderLogoutToken
     ),
     boundary_route!(
         "auth/workos",
@@ -844,12 +883,25 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
         "/api/v1/host/heartbeat",
         HostCredential
     ),
+    boundary_route!("hosts/routes", Post, "/api/v1/host/leave", HostCredential),
     boundary_route!("hosts/routes", Post, "/api/v1/host/windows", HostCredential),
     boundary_route!("hosts/routes", Post, "/api/v1/host/notices", HostCredential),
     boundary_route!(
         "hosts/routes",
         Post,
         "/api/v1/host/agents/register",
+        HostCredential
+    ),
+    boundary_route!(
+        "hosts/routes",
+        Post,
+        "/api/v1/host/agents/credential",
+        HostCredential
+    ),
+    boundary_route!(
+        "hosts/routes",
+        Post,
+        "/api/v1/host/agents/adopt",
         HostCredential
     ),
     boundary_route!(

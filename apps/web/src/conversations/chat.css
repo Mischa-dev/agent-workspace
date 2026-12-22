@@ -270,9 +270,9 @@
   margin-left: var(--space-2);
 }
 
-/* Phones: a thread's name keeps the room, the glyph and run badge give it up. */
+/* Phones: a thread's name keeps the room, its glyph and run badge give it up. */
 @media (max-width: 600px) {
-  .aw-convhead__glyph {
+  .aw-convhead__glyph:not(.is-channel) {
     display: none;
   }
 
@@ -302,9 +302,15 @@
 
 /* The last chip in the row: add another reaction. */
 .aw-reaction--add {
-  border-style: dashed;
+  border-color: transparent;
   background: none;
   color: var(--content-fg-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .aw-msg:not(:hover, :focus-within) .aw-reaction--add:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
 }
 
 .aw-reaction--add:hover,

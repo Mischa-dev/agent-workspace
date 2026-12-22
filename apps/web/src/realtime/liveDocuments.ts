@@ -155,7 +155,9 @@ export function documentChanged(queryClient: QueryClient, event: RealtimeEnvelop
     const spaceId = event.projectId
     later(`docs:${spaceId}`, PAGE_DETAILS_DELAY_MS, () =>
       void queryClient.invalidateQueries({
-        predicate: (query) => isOpKey(query.queryKey, 'doc_list') && (query.queryKey[3] as { spaceId?: string } | undefined)?.spaceId === spaceId,
+        predicate: (query) =>
+          isOpKey(query.queryKey, 'doc_recent_list') ||
+          (isOpKey(query.queryKey, 'doc_list') && (query.queryKey[3] as { spaceId?: string } | undefined)?.spaceId === spaceId),
       }),
     )
   }

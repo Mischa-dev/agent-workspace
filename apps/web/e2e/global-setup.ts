@@ -70,9 +70,14 @@ export default async function globalSetup() {
     AGENT_WORKSPACE_DATABASE_URL: `${databaseBase}/${databaseName}`,
     AGENT_WORKSPACE_SERVER_ADDR: `127.0.0.1:${ports.server}`,
     AGENT_WORKSPACE_WEBHOOK_ADDR: `127.0.0.1:${ports.webhook}`,
+    // The local dummy start-call receiver in agent-wakes.spec.ts.
+    AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS: `http://127.0.0.1:${ports.server + 3}`,
     // The static-host spec serves the built app from its own origin (W1.38).
     AGENT_WORKSPACE_ALLOWED_ORIGINS: `${webOrigin},${staticOrigin}`,
     AGENT_WORKSPACE_PUBLIC_ORIGIN: webOrigin,
+    // Artifacts' files come from a host of their own (AWD-340): the same
+    // server under its other loopback name, which the app is never served from.
+    AGENT_WORKSPACE_CONTENT_ORIGIN: `http://localhost:${ports.server}`,
     AGENT_WORKSPACE_DATA_ROOT: path.join(runtimeRoot, 'data'),
     AGENT_WORKSPACE_WEB_ROOT: path.join(runtimeRoot, 'web'),
     // Account homes must sit inside the data root.
@@ -204,7 +209,7 @@ async function seed(password: string, databaseUrl: string) {
     const project = (
       await write(
         `/api/v2/w/${organizationId}/ops/space_create`,
-        { key: seeded.projectKey, name: seeded.projectName },
+        { key: seeded.projectKey, name: seeded.projectName, shape: {} },
         'create the Project',
       )
     ).value ?? {}

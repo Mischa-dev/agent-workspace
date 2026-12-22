@@ -19,6 +19,7 @@ use agent_workspace_kernel::{
     permissions::{Level, PERMISSIONS, Permission, PermissionScope, PermissionSet},
     roles::{MembershipRole, Reach, RoleGrant},
     runs::{ActivityEffect, Liveness, Outcome, RunEvent, RunState, reduce, replay},
+    sign_in::{self, Arrival, LinkedBy, Refused},
 };
 use proptest::prelude::*;
 
@@ -596,5 +597,58 @@ proptest! {
         }
         prop_assert_eq!(still_sure(since_sent, lease), since_sent < sure_for(lease));
         prop_assert!(sure_for(lease) + renew_every(lease) <= lease);
+    }
+
+    /// An outside sign-in, worked out a second way: every account it can
+    /// reach, and the rules of `sign_in` checked against that list.
+    #[test]
+    fn a_sign_in_reaches_only_the_account_its_rules_allow(
+        admitted in any::<bool>(),
+        linked_to in proptest::option::of(0_u8..3),
+        linking_for in proptest::option::of(0_u8..3),
+        email_verified in any::<bool>(),
+        email_owner in proptest::option::of(0_u8..3),
+        trust_email in any::<bool>(),
+        allow_signup in any::<bool>(),
+    ) {
+        let outcome = sign_in::arrive(Arrival {
+            admitted, linked_to, linking_for, email_verified, email_owner, trust_email, allow_signup,
+        });
+        let reached = match outcome {
+            sign_in::Outcome::SignIn(account) | sign_in::Outcome::Link(account, _) => Some(account),
+            _ => None,
+        };
+        // Turned away by policy: nothing, whatever else holds.
+        if !admitted {
+            prop_assert_eq!(outcome, sign_in::Outcome::Refused(Refused::NotAllowed));
+        }
+        // A linked identity reaches its own account or none.
+        if let Some(linked) = linked_to {
+            prop_assert!(reached.is_none_or(|account| account == linked));
+            prop_assert!(!matches!(outcome, sign_in::Outcome::Link(..) | sign_in::Outcome::SignUp));
+        }
+        // A link from settings reaches the account making it or none.
+        if let Some(linking) = linking_for {
+            prop_assert!(reached.is_none_or(|account| account == linking));
+            prop_assert!(!matches!(outcome, sign_in::Outcome::SignUp));
+        }
+        // An email links, and an account is made, only when verified;
+        // linking by email only where trusted; never a second account for
+        // a held address.
+        if let sign_in::Outcome::Link(account, LinkedBy::VerifiedEmail) = outcome {
+            prop_assert!(email_verified && trust_email && email_owner == Some(account));
+        }
+        if outcome == sign_in::Outcome::SignUp {
+            prop_assert!(email_verified && allow_signup && email_owner.is_none());
+        }
+        prop_assert!(!matches!(outcome, sign_in::Outcome::Link(_, LinkedBy::SignUp)));
+        // Reaching some account is what an account it may reach allows.
+        let may_reach = admitted
+            && match (linked_to, linking_for) {
+                (Some(linked), Some(linking)) => linked == linking,
+                (Some(_), None) | (None, Some(_)) => true,
+                (None, None) => email_verified && email_owner.is_some() && trust_email,
+            };
+        prop_assert_eq!(reached.is_some(), may_reach);
     }
 }

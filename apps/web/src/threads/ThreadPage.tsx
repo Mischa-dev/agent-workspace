@@ -12,6 +12,8 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
@@ -19,7 +21,6 @@ import { CatchUpButton } from '../ai/CatchUpButton'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
 import { useProject } from '../projects/hooks'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import {
   ProjectPageError,
   ProjectPageLoading,
@@ -37,7 +38,7 @@ import { useConversationTools } from '../later/useConversationTools'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { LazyMakePageDialog } from '../memory/LazyMakePageDialog'
 import { ReplyStatusList } from '../conversations/ReplyStatus'
-import { groupReplyRequests } from '../conversations/replyStatusModel'
+import { answeringHere, currentReplyRequests } from '../conversations/replyStatusModel'
 import {
   ConversationTimeline,
   OlderMessagesButton,
@@ -46,6 +47,7 @@ import {
   StreamingMessageRow,
   TimelineEntries,
 } from '../conversations/Timeline'
+import { useAgentTalk } from '../conversations/useAgentTalk'
 import { useAutoMarkSeen } from '../conversations/useAutoMarkSeen'
 import { useArchiveConversation, useRestoreConversation } from '../conversations/useArchiveConversation'
 import { useFirstUnread } from '../conversations/useFirstUnread'
@@ -81,6 +83,8 @@ export function ThreadPage() {
   const thread = useThread(projectId, threadId, includeArchived)
   const developerDetail = useProjectExperience(projectId).shows('tech.ids')
   const typingShown = useProjectExperience(projectId).shows('talk.typing')
+  const workFolded = useProjectExperience(projectId).shows('talk.agent_work')
+  const answersShown = useProjectExperience(projectId).shows('talk.live_answers')
   const workItemLink = useSetWorkItemThreadLink()
   const realtime = useConversationRealtime(threadId)
   const timeline = thread.timeline.data
@@ -99,7 +103,7 @@ export function ThreadPage() {
   const composerMode = modeFor.threadId === threadId ? modeFor.mode : 'message'
   const setComposerMode = (mode: 'message' | 'run') => setModeFor({ threadId, mode })
   const parentSidebar = useProjectConversationSidebar(projectId, verifiedTimeline?.conversation.parentChannelId ?? '')
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'thread', conversationId: threadId },
     project.isSuccess &&
@@ -138,11 +142,13 @@ export function ThreadPage() {
   // Agents at work here. A channel tag answered in this thread is about the
   // channel message it started from, so it shows under the thread's messages.
   const replyRequests = verifiedTimeline?.replyRequests
-  const requestsByMessage = useMemo(() => groupReplyRequests(replyRequests ?? []), [replyRequests])
   const trailingRequests = useMemo(() => {
     const shown = new Set(entries.flatMap((entry) => (entry.message ? [entry.message.id] : [])))
-    return (replyRequests ?? []).filter((request) => !shown.has(request.messageId))
-  }, [entries, replyRequests])
+    // One being answered here has a row of its own.
+    return currentReplyRequests(replyRequests ?? []).filter(
+      (request) => !shown.has(request.messageId) && !(answersShown && answeringHere(request, threadId)),
+    )
+  }, [answersShown, entries, replyRequests, threadId])
   const retryAgent = (requestId: string) => retryReplyRequest(requestId).then(() => thread.timeline.refetch())
   const stopAgent = verifiedTimeline?.capabilities.sendMessage
     ? (requestId: string) => stopReplyRequest(requestId).then(() => thread.timeline.refetch())
@@ -236,6 +242,17 @@ export function ThreadPage() {
     kind: 'thread',
     latestMessageId: [...entries].reverse().find((entry) => entry.message)?.message?.id,
     projectId,
+  })
+
+  const agents = useAgentTalk({
+    canPost: Boolean(verifiedTimeline?.capabilities.sendMessage && !verifiedTimeline.conversation.archivedAt),
+    conversationId: threadId,
+    entries,
+    page: verifiedTimeline,
+    refetch: thread.timeline.refetch,
+    send: sender.send,
+    showsAnswers: answersShown,
+    showsModes: tools.experience.shows('talk.while_working'),
   })
 
   const threadName = verifiedTimeline?.conversation.name ?? 'Thread'
@@ -358,7 +375,6 @@ export function ThreadPage() {
 
   return (
     <>
-      <NavigationSyncAlert {...navigationSync} />
       <ConversationHeader
         actions={
           verifiedTimeline ? (
@@ -429,7 +445,7 @@ export function ThreadPage() {
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
         referenceLayout={tools.experience}
-        revision={`${verifiedTimeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}:${runForCard?.state ?? ''}`}
+        revision={`${verifiedTimeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}:${runForCard?.state ?? ''}:${agents.liveKey}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
@@ -464,16 +480,19 @@ export function ThreadPage() {
           )
         ) : null}
         <TimelineEntries
+          activeRunId={activeRun?.id ?? null}
           conversationId={threadId}
           foldNotes={!verifiedTimeline?.conversation.workingNotes}
+          foldWork={workFolded}
           agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
+          notes={agents.notes}
           onOpenHistory={messageActions.openHistory}
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
             entry.message && !entry.message.removed ? (
-              <ReplyStatusList onRetry={retryAgent} onStop={stopAgent} requests={requestsByMessage.get(entry.message.id) ?? []} />
+              <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
             ) : null
           }
           renderReactions={messageActions.reactionsFor}
@@ -486,6 +505,7 @@ export function ThreadPage() {
           </div>
         ) : null}
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
+        {agents.live}
         {typingShown ? <TypingNow conversationId={threadId} entries={entries} viewerId={viewer.actorId} /> : null}
         {streaming.map(([messageId, text]) => (
           <StreamingMessageRow key={messageId} name={writer.name} seed={writer.seed} text={text} />
@@ -505,6 +525,7 @@ export function ThreadPage() {
           </div>
         ) : null}
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(replyRequests ?? [], entries, viewer.actorId)} />
 
       {mode === 'message' && canMessage ? (
         <StructuredComposer
@@ -520,12 +541,14 @@ export function ThreadPage() {
           }}
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
-          onSubmit={sender.send}
+          onSubmit={agents.submit}
           replyTo={reply.target}
-          placeholder={`Reply in ${threadName}`}
+          placeholder="Reply in thread"
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
-          toolbar={modeSwitch}
+          toolbar={modeSwitch && agents.toolbar ? <>{modeSwitch}{agents.toolbar}</> : (modeSwitch ?? agents.toolbar)}
+          whileWorking={agents.whileWorking}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}
         />

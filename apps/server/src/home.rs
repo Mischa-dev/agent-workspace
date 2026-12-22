@@ -27,6 +27,13 @@ pub struct HomeTask {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HomeAgent {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkingRun {
     pub id: Uuid,
     /// queued, starting, working, blocked or recovering.
@@ -36,6 +43,8 @@ pub struct WorkingRun {
     pub thread_id: Uuid,
     pub thread_name: String,
     pub task: Option<HomeTask>,
+    /// Who is doing the work.
+    pub agent: Option<HomeAgent>,
     /// The harness it runs on and its display name, such as `codex` and
     /// Codex: data, never assumed.
     pub harness: Option<String>,
@@ -99,6 +108,10 @@ pub async fn home_for(state: &AppState, viewer: Uuid) -> Result<Home, AppError> 
                 thread_name: row.thread_name,
                 task: match (row.task_id, row.task_key, row.task_title) {
                     (Some(id), Some(key), Some(title)) => Some(HomeTask { id, key, title }),
+                    _ => None,
+                },
+                agent: match (row.account_id, row.account_name) {
+                    (Some(id), Some(name)) => Some(HomeAgent { id, name }),
                     _ => None,
                 },
                 harness: row.harness,

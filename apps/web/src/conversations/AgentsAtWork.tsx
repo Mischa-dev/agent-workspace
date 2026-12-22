@@ -22,10 +22,13 @@ function agentsSentence(names: string[]): string {
 export function AgentsAtWork({
   onStopAll,
   requests,
+  rows = false,
 }: {
   /** Without it, no Stop all (people who can't post here can't stop agents). */
   onStopAll?: () => Promise<unknown>
   requests: ReplyRequest[]
+  /** Each one's answer is on the page as it is written: only Stop all is left to say. */
+  rows?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -37,6 +40,8 @@ export function AgentsAtWork({
     working ||= request.status === 'claimed'
   }
   if (agents.size < 2) return null
+  const said = rows && working
+  if (said && !onStopAll) return null
   const people = [...agents.values()]
   const stopAll = () => {
     if (!onStopAll) return
@@ -47,12 +52,16 @@ export function AgentsAtWork({
       .finally(() => setBusy(false))
   }
   return (
-    <div className="aw-agents-at-work" role="status">
-      <AvatarStack max={3} people={people.map((agent) => ({ id: agent.id, kind: actorKind(agent.kind), name: agent.displayName }))} size={20} />
-      <span className="aw-agents-at-work__text">
-        {agentsSentence(people.map((agent) => agent.displayName))} {working ? 'are working on it' : 'are asked to reply'}
-      </span>
-      {working ? <Dots /> : null}
+    <div className={`aw-agents-at-work${said ? ' aw-agents-at-work--said' : ''}`} role="status">
+      {said ? null : (
+        <>
+          <AvatarStack max={3} people={people.map((agent) => ({ id: agent.id, kind: actorKind(agent.kind), name: agent.displayName }))} size={20} />
+          <span className="aw-agents-at-work__text">
+            {agentsSentence(people.map((agent) => agent.displayName))} {working ? 'are working on it' : 'are asked to reply'}
+          </span>
+          {working ? <Dots /> : null}
+        </>
+      )}
       {onStopAll ? (
         <Button busy={busy} icon="stop" onClick={stopAll} size="sm" variant="ghost">
           Stop all

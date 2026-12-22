@@ -25,6 +25,11 @@
     "title": "Make an agent in this workspace"
   },
   {
+    "kind": "create",
+    "name": "agent_hello_ask",
+    "title": "Say hello to an agent"
+  },
+  {
     "kind": "change",
     "name": "agent_managers_set",
     "title": "Set agent managers"
@@ -38,6 +43,11 @@
     "kind": "change",
     "name": "agent_pause",
     "title": "Pause agent"
+  },
+  {
+    "kind": "change",
+    "name": "agent_place_set",
+    "title": "Set up where an agent runs"
   },
   {
     "kind": "change",
@@ -75,6 +85,11 @@
     "title": "Resume agent"
   },
   {
+    "kind": "change",
+    "name": "agent_settings_set",
+    "title": "Set how an agent answers"
+  },
+  {
     "kind": "create",
     "name": "agent_setup_report",
     "title": "Report what you can reach from where you run"
@@ -108,6 +123,61 @@
     "kind": "change",
     "name": "app_limit_set",
     "title": "Set app limit"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_archive",
+    "title": "Archive an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_create",
+    "title": "Create an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_duplicate",
+    "title": "Copy an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_move",
+    "title": "Move an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_response_review",
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_response_send",
+    "title": "Send a response to an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_restore",
+    "title": "Restore an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_state_set",
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_update",
+    "title": "Change an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_view_start",
+    "title": "Open an artifact's frame"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_vote_set",
+    "title": "Vote in an artifact's poll"
   },
   {
     "kind": "create",
@@ -206,6 +276,11 @@
   },
   {
     "kind": "change",
+    "name": "connected_app_account_set",
+    "title": "Change who an app works as"
+  },
+  {
+    "kind": "change",
     "name": "connected_app_agent_add",
     "title": "Let an app act as an agent"
   },
@@ -293,6 +368,11 @@
     "kind": "change",
     "name": "conversation_members_update",
     "title": "Change members"
+  },
+  {
+    "kind": "change",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
   },
   {
     "kind": "create",
@@ -431,6 +511,11 @@
   },
   {
     "kind": "create",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
+  },
+  {
+    "kind": "create",
     "name": "doc_folder_create",
     "title": "Make a folder"
   },
@@ -478,6 +563,16 @@
     "kind": "change",
     "name": "file_delete",
     "title": "Remove file"
+  },
+  {
+    "kind": "create",
+    "name": "file_source_import",
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "kind": "create",
+    "name": "file_source_send",
+    "title": "Send a copy to a file source"
   },
   {
     "kind": "create",
@@ -663,6 +758,16 @@
     "kind": "change",
     "name": "layout_update",
     "title": "Set layout"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
   },
   {
     "kind": "change",
@@ -981,6 +1086,11 @@
   },
   {
     "kind": "change",
+    "name": "reply_stream",
+    "title": "Show the answer as you write it"
+  },
+  {
+    "kind": "change",
     "name": "repository_archive",
     "title": "Archive repository"
   },
@@ -1121,6 +1231,16 @@
   },
   {
     "kind": "change",
+    "name": "server_first_look_set",
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "kind": "change",
+    "name": "server_problem_hide",
+    "title": "Hide a server problem"
+  },
+  {
+    "kind": "change",
     "name": "session_bind",
     "title": "Bind agent session"
   },
@@ -1128,6 +1248,11 @@
     "kind": "change",
     "name": "setting_update",
     "title": "Update setting"
+  },
+  {
+    "kind": "create",
+    "name": "shared_thing_duplicate",
+    "title": "Save what a link opens"
   },
   {
     "kind": "change",
@@ -1225,6 +1350,11 @@
     "title": "Change someone's role in a space"
   },
   {
+    "kind": "create",
+    "name": "space_plan_ask",
+    "title": "Ask someone to plan a project"
+  },
+  {
     "kind": "change",
     "name": "space_restore",
     "title": "Restore a space"
@@ -1253,11 +1383,6 @@
     "kind": "change",
     "name": "space_update",
     "title": "Change a space"
-  },
-  {
-    "kind": "change",
-    "name": "start_call_assignments_set",
-    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",
@@ -1410,6 +1535,11 @@
     "title": "Change theme"
   },
   {
+    "kind": "create",
+    "name": "thing_from_template",
+    "title": "Start from a template"
+  },
+  {
     "kind": "change",
     "name": "thing_link",
     "title": "Link two things"
@@ -1428,6 +1558,11 @@
     "kind": "change",
     "name": "thing_share_remove",
     "title": "Stop sharing one thing"
+  },
+  {
+    "kind": "create",
+    "name": "thing_template_save",
+    "title": "Save as a template"
   },
   {
     "kind": "change",
@@ -1525,6 +1660,11 @@
     "title": "Propose a whiteboard change"
   },
   {
+    "kind": "change",
+    "name": "whiteboard_timer_set",
+    "title": "Set a whiteboard's timer"
+  },
+  {
     "kind": "create",
     "name": "whiteboard_to_tasks",
     "title": "Make tasks from a board's notes"
@@ -1543,6 +1683,21 @@
     "kind": "change",
     "name": "whiteboard_update_elements",
     "title": "Draw on whiteboard"
+  },
+  {
+    "kind": "change",
+    "name": "whiteboard_vote_set",
+    "title": "Vote for a whiteboard element"
+  },
+  {
+    "kind": "create",
+    "name": "whiteboard_voting_start",
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "kind": "change",
+    "name": "whiteboard_voting_stop",
+    "title": "End voting on a whiteboard"
   },
   {
     "kind": "change",

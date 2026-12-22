@@ -1,0 +1,23 @@
+/* The offer to turn on alerts (AWD-292), above a message box or an approval. */
+.aw-alerts-offer {
+  flex: none;
+  margin: var(--space-2) var(--space-4);
+}
+
+/* Lines up with the message box under it on a phone. */
+@media (max-width: 640px) {
+  .aw-alerts-offer {
+    margin-inline: var(--space-2);
+  }
+}
+
+.aw-alerts-offer__actions {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+/* Beside an approval it lines up with the card's own edges. */
+.aw-inbox__card > .aw-alerts-offer {
+  margin: 0;
+}

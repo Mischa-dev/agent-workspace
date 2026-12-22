@@ -71,6 +71,10 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // for the direct scope shows a conversation only to an account already
     // in it, so until then no account's own scope reaches the new rows.
     ("direct.create", &["direct.rs"]),
+    // Removing a message withdraws the copies forwards shared of it
+    // (AWD-323): they sit beside forwards in conversations the remover may
+    // not be in. One statement, keyed by the removed message.
+    ("messages.forward_withdraw", &["forwarding.rs"]),
     // A sign-in revoking the session its cookie still names: the revoke
     // stages `session.revoked` in a workspace of that session's account,
     // which the anonymous sign-in can't see (`widen_to_system`, one
@@ -142,6 +146,9 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // An OpenID Connect sign-in (H1.18): accounts are server-wide, and the
     // workspace a verified domain joins is known only once it is read.
     ("auth.oidc", &["auth/oidc.rs"]),
+    // People's linked sign-in identities (AWD-336): accounts and their
+    // identities are server-wide, and an operator sees every person's.
+    ("auth.identity", &["auth/linked.rs"]),
     // Claiming due jobs of every workspace, and finishing them.
     ("jobs.claim", &["jobs.rs"]),
     // Jobs queued for no workspace (the server's own recurring work).
@@ -197,14 +204,20 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
             "accounts/claims.rs",
             "password_reset.rs",
             "bug_reports.rs",
-            "memory.rs",
+            "shared.rs",
             "agent_setup_links.rs",
             "spaces/invite_links.rs",
             "github/connect.rs",
             "push/receipts.rs",
             "push/actions.rs",
+            // A view ticket names the one design it opens on the content
+            // site, where nobody is signed in.
+            "artifacts/content.rs",
         ],
     ),
+    // Scratch artifacts whose time has come and archived ones past their
+    // recovery window, in every workspace.
+    ("artifacts.sweep", &["artifacts/cleanup.rs"]),
     // A signed incoming-hook delivery: its hook, and so its workspace, is
     // known only once it is read.
     ("hooks.incoming", &["incoming_hooks/mod.rs"]),

@@ -97,27 +97,6 @@ pub async fn builtin_state_in(
     .await?)
 }
 
-/// Whether the person asked for any run in the project (onboarding's
-/// "started a run" step).
-pub async fn requested_any_in_space(
-    executor: impl PgExecutor<'_>,
-    space_id: Uuid,
-    actor_id: Uuid,
-) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT EXISTS (
-            SELECT 1 FROM runs run
-            WHERE run.space_id = $1 AND run.requested_by_account_id = $2
-        )
-        "#,
-    )
-    .bind(space_id)
-    .bind(actor_id)
-    .fetch_one(executor)
-    .await?)
-}
-
 /// Built-in runs by state: every active one, and the rest that changed in
 /// the last day (the metrics page).
 pub async fn builtin_state_counts(
@@ -181,6 +160,8 @@ pub struct WorkingRun {
     pub task_title: Option<String>,
     pub harness: Option<String>,
     pub model: Option<String>,
+    pub account_id: Option<Uuid>,
+    pub account_name: Option<String>,
     pub started_by: Option<String>,
     pub requesting_actor_id: Uuid,
     pub approvals_waiting: i64,
@@ -221,6 +202,7 @@ pub async fn working_for(
                item.title AS task_title,
                COALESCE(run.config->>'harness', account.adapter_kind) AS harness,
                run.config->>'model' AS model,
+               record.account_id, worker.display_name AS account_name,
                starter.display_name AS started_by, run.requesting_actor_id,
                (SELECT count(*) FROM requests request
                  WHERE request.run_id = run.id AND request.status = 'open')
@@ -245,6 +227,8 @@ pub async fn working_for(
         LEFT JOIN provider_accounts account ON account.id = profile.provider_account_id
         LEFT JOIN project_memberships starter
           ON starter.project_id = project.id AND starter.actor_id = run.requesting_actor_id
+        LEFT JOIN runs record ON record.id = run.id
+        LEFT JOIN LATERAL account_profile(record.account_id, project.organization_id) worker ON true
         {WORKING_VISIBLE}
         ORDER BY run.created_at DESC, run.id
         LIMIT {limit}

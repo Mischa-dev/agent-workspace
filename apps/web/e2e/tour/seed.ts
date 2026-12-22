@@ -6,6 +6,7 @@ import path from 'node:path'
 import { request, type APIRequestContext } from '@playwright/test'
 
 import {
+  agentChats,
   agents,
   channels,
   designCritChannel,
@@ -136,7 +137,7 @@ export async function seedTour(context: SeedContext): Promise<TourState> {
 
   // Projects: the busy one, and a few others for the rail and Home.
   const makeSpace = `/api/v2/w/${context.organizationId}/ops/space_create`
-  const project = (await me.write('POST', makeSpace, { key: tourProject.key, name: tourProject.name })).value as Json
+  const project = (await me.write('POST', makeSpace, { key: tourProject.key, name: tourProject.name, icon: 'rocket:teal', shape: {} })).value as Json
   const projectId = String(project.id)
   const others: string[] = []
   for (const other of otherProjects) {
@@ -390,9 +391,25 @@ export async function seedTour(context: SeedContext): Promise<TourState> {
     [7, 'Yes, but after the release. I don\'t want two changes in the soak.'],
   ])
   for (const [index, member] of team.entries()) {
-    if (index === 0) continue
+    if (index === 0 || index % 2) continue
     const other = (await member.write('POST', '/api/v1/direct/dms', { actorId: me.actorId })) as { conversation?: { id?: string } }
-    if (index % 2 === 0) await member.op('message_send', { conversationId: String(other.conversation?.id), content: nodes(index === 4 ? "I'm out Thursday and Friday, back Monday." : 'Got a minute later today?') })
+    await member.op('message_send', { conversationId: String(other.conversation?.id), content: nodes(index === 4 ? "I'm out Thursday and Friday, back Monday." : 'Got a minute later today?') })
+  }
+
+  // Chats with the agents, two of them waiting on an answer.
+  for (const chat of agentChats) {
+    const bot = bots.get(chat.agent)!
+    const opened = (await me.write('POST', '/api/v1/direct/dms', { actorId: bot.actorId })) as { conversation?: { id?: string } }
+    const conversationId = String(opened.conversation?.id)
+    try {
+      for (const [who, text] of chat.lines) {
+        if (who === 'me') await me.op('message_send', { conversationId, content: nodes(text) })
+        else await bot.call('message_send', { conversationId, text, clientRequestId: randomUUID() })
+      }
+      if (chat.ask) await bot.call('request_create', { spaceId: projectId, audience: { accounts: [me.actorId] }, clientRequestId: randomUUID(), ...chat.ask })
+    } catch (error) {
+      warn(`the chat with ${chat.agent} is short`, error)
+    }
   }
 
   // Pages and a decision.
@@ -435,7 +452,7 @@ export async function seedTour(context: SeedContext): Promise<TourState> {
     ],
   })
 
-  const runId = await seedRuns(context, me, projectId, channelIds.get('agents-at-work')!).catch((error: unknown) => {
+  const runId = await seedRuns(context, me, projectId, channelIds.get('agents-at-work')!, new Map([...bots].map(([name, bot]) => [name, bot.actorId]))).catch((error: unknown) => {
     warn('no runs seeded', error)
     return null
   })
@@ -491,7 +508,7 @@ const runPlans = [
  * straight into the database: a harness connection, account, profile and
  * worker, a repository, then a thread per run with the run and a few steps. Returns the working run the tour opens.
  */
-async function seedRuns(context: SeedContext, me: Session, projectId: string, channelId: string): Promise<string | null> {
+async function seedRuns(context: SeedContext, me: Session, projectId: string, channelId: string, agentIds: ReadonlyMap<string, string>): Promise<string | null> {
   const db = context.databaseUrl
   const organizationId = context.organizationId
   const [connectionId, accountId, profileId, workerActorId, workerId, repositoryId] = Array.from({ length: 6 }, () => randomUUID())
@@ -544,7 +561,7 @@ async function seedRuns(context: SeedContext, me: Session, projectId: string, ch
               now() - make_interval(mins => :'age'::int), CASE WHEN :'finished' = 'yes' THEN now() - make_interval(mins => :'age'::int / 2) END,
               now() - make_interval(mins => :'age'::int));
       COMMIT;`,
-    { repo: repositoryId, thread: threadId, run: runId, project: projectId, worker: workerId, requester: requester.actorId, profile: profileId, state: plan.state, prompt: plan.prompt, age: String(20 + index * 35), finished: finished ? 'yes' : 'no', organization: organizationId, workerActor: workerActorId, title: plan.name })
+    { repo: repositoryId, thread: threadId, run: runId, project: projectId, worker: workerId, requester: requester.actorId, profile: profileId, state: plan.state, prompt: plan.prompt, age: String(20 + index * 35), finished: finished ? 'yes' : 'no', organization: organizationId, workerActor: agentIds.get(plan.agent) ?? workerActorId, title: plan.name })
     for (const [step, [kind, summary]] of plan.events.entries()) {
       // A run's steps are its activities; the old step kind rides in the payload, as the server keeps it.
       sql(db, `
@@ -592,8 +609,11 @@ function spreadTimestamps(databaseUrl: string, projectId: string) {
       FROM messages m JOIN conversation_entries e ON e.message_id = m.id
       WHERE m.project_id = :'project' OR m.conversation_id IN (SELECT id FROM conversations WHERE kind IN ('dm', 'group'))
     )
-    UPDATE messages m SET created_at = now() - make_interval(mins => (ordered.back * 7)::int)
-    FROM ordered WHERE ordered.id = m.id;
+, chats AS (
+      SELECT id, 38 * (row_number() OVER (ORDER BY created_at DESC) - 1) AS age FROM conversations WHERE kind IN ('dm', 'group')
+    )
+    UPDATE messages m SET created_at = now() - make_interval(mins => (ordered.back * 7 + COALESCE(chats.age, 0))::int)
+    FROM ordered LEFT JOIN messages own ON own.id = ordered.id LEFT JOIN chats ON chats.id = own.conversation_id WHERE ordered.id = m.id;
     UPDATE conversation_entries e SET created_at = m.created_at FROM messages m WHERE e.message_id = m.id;
     WITH ordered AS (SELECT id, row_number() OVER (ORDER BY number DESC) AS back FROM work_items WHERE project_id = :'project')
     UPDATE work_items w SET created_at = now() - make_interval(hours => (ordered.back * 3)::int), updated_at = now() - make_interval(hours => (ordered.back)::int)

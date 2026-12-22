@@ -26,7 +26,8 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<ConnectedAppAgentList>()
         .add::<ConnectedAppAgentAdd>()
-        .add::<ConnectedAppAgentRemove>();
+        .add::<ConnectedAppAgentRemove>()
+        .add::<super::acts_as::ConnectedAppAccountSet>();
 }
 
 /// One of your connected apps.
@@ -101,6 +102,26 @@ async fn own_app(call: &mut OpCall<'_>, grant: Uuid) -> Result<(), OpError> {
     } else {
         Err(OpError::not_found("That connected app"))
     }
+}
+
+/// The same, or one the caller connected that works as an agent now.
+async fn app_i_connected(call: &mut OpCall<'_>, grant: Uuid) -> Result<(), OpError> {
+    let person = call.account_id();
+    let tx = call.tx().await?;
+    let mine = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM mcp_oauth_grants \
+         WHERE id = $1 AND revoked_at IS NULL \
+           AND external_agent_connection_id IS NOT NULL AND approved_by_account_id = $2)",
+    )
+    .bind(grant)
+    .bind(person)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    if mine {
+        return Ok(());
+    }
+    own_app(call, grant).await
 }
 
 async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents, OpError> {
@@ -200,8 +221,8 @@ impl Operation for ConnectedAppAgentList {
     const ACROSS_WORKSPACES: bool = true;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List the agents an app acts as";
-    const DESCRIPTION: &'static str = "For an app you connected as yourself: the agents it \
-        may also act as (a call names one with actAs and its handle), and the agents you \
+    const DESCRIPTION: &'static str = "For an app you connected: the agents it may also act \
+        as beside you (a call names one with actAs and its handle), and the agents you \
         manage that it could.";
 
     type Input = ConnectedAppRef;
@@ -212,7 +233,7 @@ impl Operation for ConnectedAppAgentList {
         input: ConnectedAppRef,
     ) -> Result<ConnectedAppAgents, OpError> {
         let grant = input.app_id.id();
-        own_app(call, grant).await?;
+        app_i_connected(call, grant).await?;
         shown(call, grant).await
     }
 }

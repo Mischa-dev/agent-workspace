@@ -75,11 +75,11 @@ export default function ProjectWhiteboards({ canEdit, projectId }: { canEdit: bo
       actions={
         canEdit ? (
           <div className="aw-overview__actions">
-            <Button icon="link" onClick={() => setDialog('link')} size="sm" variant="ghost">
-              Link a whiteboard
+            <Button aria-label="Link a whiteboard" icon="link" onClick={() => setDialog('link')} size="sm" variant="ghost">
+              Link
             </Button>
-            <Button icon="plus" onClick={() => setDialog('new')} size="sm" variant="ghost">
-              New whiteboard
+            <Button aria-label="New whiteboard" icon="plus" onClick={() => setDialog('new')} size="sm" variant="ghost">
+              New
             </Button>
           </div>
         ) : null

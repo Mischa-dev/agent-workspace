@@ -21,8 +21,10 @@ pub mod invite_links;
 pub mod kind;
 pub mod manage;
 pub mod members;
+pub mod moving;
 pub mod ops;
 pub mod personal;
+pub mod planning;
 pub mod shape;
 pub mod workspace;
 

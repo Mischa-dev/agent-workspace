@@ -331,6 +331,7 @@ if has rust && runs lint; then
   step "agentos-nyx tests" python3 -m unittest discover -s integrations/agentos-nyx -p 'test_*.py'
   step "runner SDK tests (Python)" python3 -m unittest discover -s sdks/runner-python/tests -t sdks/runner-python
   step "Hermes plugin tests" python3 -m unittest discover -s sdks/adapters/hermes/tests -p 'test_*.py'
+  step "computer link tests" python3 -m unittest discover -s packages/computer-link/tests -t packages/computer-link
 fi
 # The pinned Node and the web dependencies, for the web checks and the browser
 # smoke tests.
@@ -359,6 +360,7 @@ if has web && runs web; then
   step "web typecheck" pnpm typecheck
   step "runner SDK tests (TypeScript)" node --test 'sdks/runner-typescript/test/*.test.ts'
   step "OpenClaw plugin tests" node --import ./sdks/adapters/openclaw/test/resolve.mjs --test 'sdks/adapters/openclaw/test/*.test.ts'
+  step "example file source tests" node --test 'examples/drive-file-source/test/*.test.mjs'
 fi
 
 # 2. Web tests and build: in the background next to the Rust checks on a big

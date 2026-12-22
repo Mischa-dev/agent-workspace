@@ -44,6 +44,20 @@
   color: var(--content-fg-muted);
 }
 
+/* A module switched off where the thing is: one line that wraps under itself, its mark staying at the first line. */
+.aw-membed__off {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--content-fg-muted);
+}
+
+.aw-membed__off > :first-child {
+  flex: none;
+  margin-block-start: var(--space-1);
+}
+
 /* The embed's own box frames a lone card; the card doesn't draw another. */
 .aw-membed--thing .aw-piece__card--alone {
   padding: 0;

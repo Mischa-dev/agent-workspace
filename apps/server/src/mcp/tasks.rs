@@ -40,7 +40,6 @@ use crate::{
         record_audit, validate_assignee, validate_priority,
     },
     work_item_labels::{self, echo},
-    work_item_planning::{HAS_OPEN_BLOCKER, OPEN_BLOCKER_COUNT},
     work_items::decode_work_item_timeline_cursor,
 };
 
@@ -244,45 +243,54 @@ pub(crate) struct TaskSummary {
 
 /// The planning columns of a task line: blocked (marked or by an unfinished
 /// dependency), how many unfinished tasks it waits on, whether it's ready,
-/// its due date, milestone and acceptance criteria progress.
+/// its due date, milestone and acceptance criteria progress. They read
+/// [`TASK_PLANNING_JOINS`], which the query's FROM must hold after `item`
+/// and its `status`.
 fn task_planning_columns() -> String {
-    format!(
-        r#"
-        (item.blocked_reason IS NOT NULL OR {HAS_OPEN_BLOCKER}) AS blocked,
-        {OPEN_BLOCKER_COUNT} AS open_blocker_count,
-        ({READY}) AS ready,
+    r#"
+        (item.blocked_reason IS NOT NULL OR blockers.open_count > 0) AS blocked,
+        blockers.open_count AS open_blocker_count,
+        (item.archived_at IS NULL
+         AND status.semantic_category NOT IN ('completed', 'canceled')
+         AND item.blocked_reason IS NULL
+         AND blockers.open_count = 0) AS ready,
         item.due_date::text AS due_date,
         ({OVERDUE}) AS overdue,
         (SELECT milestone.name FROM project_milestones milestone
           WHERE milestone.project_id = item.project_id AND milestone.id = item.milestone_id) AS milestone,
-        (SELECT CASE WHEN count(*) > 0 THEN count(*) FILTER (WHERE criterion.completed) END
-           FROM work_item_acceptance_criteria criterion
-          WHERE criterion.project_id = item.project_id
-            AND criterion.work_item_id = item.id) AS criteria_done,
-        (SELECT NULLIF(count(*), 0) FROM work_item_acceptance_criteria criterion
-          WHERE criterion.project_id = item.project_id
-            AND criterion.work_item_id = item.id) AS criteria_total
+        CASE WHEN criteria.total > 0 THEN criteria.done END AS criteria_done,
+        NULLIF(criteria.total, 0) AS criteria_total
         "#
-    )
+    .replace("{OVERDUE}", OVERDUE)
 }
 
-/// SQL for a task row aliased `item` with its `status`: ready to start.
-const READY: &str = r#"
-    item.archived_at IS NULL
-    AND status.semantic_category NOT IN ('completed', 'canceled')
-    AND item.blocked_reason IS NULL
-    AND NOT EXISTS (SELECT 1
-       FROM task_dependencies ready_dependency
-       JOIN task_rows ready_blocker
-         ON ready_blocker.project_id = ready_dependency.blocking_project_id
-        AND ready_blocker.id = ready_dependency.blocking_work_item_id
-       JOIN work_item_statuses ready_status
-         ON ready_status.project_id = ready_blocker.project_id
-        AND ready_status.id = ready_blocker.status_id
-      WHERE ready_dependency.project_id = item.project_id
-        AND ready_dependency.blocked_work_item_id = item.id
-        AND ready_blocker.archived_at IS NULL
-        AND ready_status.semantic_category NOT IN ('completed', 'canceled'))
+/// What [`task_planning_columns`] reads, each looked up once per task: its
+/// unfinished blockers (the count
+/// [`crate::work_item_planning::OPEN_BLOCKER_COUNT`] gives) and its
+/// acceptance criteria. Written once rather than in each column, so
+/// PostgreSQL plans the blocker lookup once, not three times: planning this
+/// query took 33 ms on every run until a connection kept its plan.
+const TASK_PLANNING_JOINS: &str = r#"
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS open_count
+            FROM task_dependencies dependency
+            JOIN task_rows blocker
+              ON blocker.project_id = dependency.blocking_project_id
+             AND blocker.id = dependency.blocking_work_item_id
+            JOIN work_item_statuses blocker_status
+              ON blocker_status.project_id = blocker.project_id
+             AND blocker_status.id = blocker.status_id
+            WHERE dependency.project_id = item.project_id
+              AND dependency.blocked_work_item_id = item.id
+              AND blocker.archived_at IS NULL
+              AND blocker_status.semantic_category NOT IN ('completed', 'canceled')
+        ) blockers
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS total, count(*) FILTER (WHERE criterion.completed) AS done
+            FROM work_item_acceptance_criteria criterion
+            WHERE criterion.project_id = item.project_id
+              AND criterion.work_item_id = item.id
+        ) criteria
 "#;
 
 /// SQL for a task row aliased `item` with its `status`: past due, unfinished.
@@ -1186,6 +1194,7 @@ async fn list_tasks(
           ON status.project_id = item.project_id AND status.id = item.status_id
         JOIN work_item_types item_type
           ON item_type.project_id = item.project_id AND item_type.id = item.type_id
+        {TASK_PLANNING_JOINS}
         LEFT JOIN work_item_claims claim
           ON claim.work_item_id = item.id AND claim.expires_at > now()
         LEFT JOIN project_memberships assignee
@@ -1866,6 +1875,11 @@ pub(crate) struct TaskDetail {
     /// and file_upload (taskId) adds one. Comments list their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
+    /// External links attached to the task itself (url, the host it goes
+    /// to, title), oldest first; link_attachment_add adds one. Comments
+    /// list their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_links: Vec<crate::link_attachments::LinkAttachment>,
     /// Where to read how this project works: space_overview_get or page_get.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_page_id: Option<String>,
@@ -1974,6 +1988,10 @@ pub(crate) struct CommentItem {
     #[sqlx(skip)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
+    /// External links posted with the comment.
+    #[sqlx(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 pub(crate) async fn task_open(
@@ -2054,6 +2072,7 @@ pub(crate) async fn task_open(
               ON status.project_id = item.project_id AND status.id = item.status_id
             JOIN work_item_types item_type
               ON item_type.project_id = item.project_id AND item_type.id = item.type_id
+            {TASK_PLANNING_JOINS}
             LEFT JOIN project_memberships assignee
               ON assignee.project_id = item.project_id AND assignee.actor_id = item.assignee_actor_id
             WHERE item.parent_work_item_id = $1 AND item.archived_at IS NULL
@@ -2076,7 +2095,7 @@ pub(crate) async fn task_open(
         let conversations = sqlx::query_as::<_, LinkedItem>(
             r#"
             SELECT 'conversation' AS kind, conversation.id::text AS id,
-                   CASE WHEN conversation.kind = 'dm' THEN 'DM' ELSE conversation.name END AS title,
+                   CASE WHEN conversation.kind = 'dm' THEN 'DM' ELSE conversation_title(conversation) END AS title,
                    CASE WHEN conversation.kind = 'thread' THEN conversation.thread_status END AS status,
                    COALESCE(conversation.thread_outcome, '') AS text
             FROM (
@@ -2181,6 +2200,27 @@ pub(crate) async fn task_open(
                 None => files.push(summary),
             }
         }
+        // Links on the task and on its comments, as its files are.
+        let mut attached_links = Vec::new();
+        {
+            let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+            let links =
+                crate::link_attachments::for_task(&mut transaction, task_id, principal.actor_id)
+                    .await?;
+            transaction.commit().await?;
+            for link in links {
+                match link.message_id.map(|id| id.to_string()) {
+                    Some(comment_id) => {
+                        if let Some(comment) =
+                            comments.iter_mut().find(|comment| comment.id == comment_id)
+                        {
+                            comment.links.push(link);
+                        }
+                    }
+                    None => attached_links.push(link),
+                }
+            }
+        }
         let guide_page_id = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM project_pages WHERE project_id = $1 AND is_guide AND archived_at IS NULL",
         )
@@ -2259,6 +2299,7 @@ pub(crate) async fn task_open(
             links,
             comments,
             files,
+            attached_links,
             guide_page_id,
             history,
         }))

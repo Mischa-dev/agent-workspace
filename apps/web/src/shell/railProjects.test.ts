@@ -60,7 +60,7 @@ describe('railProjects', () => {
     expect(names(railProjects(after, 'birch'))).toEqual(['Alder', 'Birch', 'Cedar'])
   })
 
-  it('puts pins first in their own order, then the five most recent, then the open project', () => {
+  it('puts pins first in their own order, then the eight most recent, then the open project', () => {
     const projects = [
       project('Zinc', '2026-10-19T01:00:00Z', true),
       project('Apple', '2026-10-18T01:00:00Z', true),
@@ -69,11 +69,14 @@ describe('railProjects', () => {
       project('Date', '2026-10-19T04:00:00Z'),
       project('Clove', '2026-10-19T03:00:00Z'),
       project('Basil', '2026-10-19T02:00:00Z'),
+      project('Grape', '2026-10-18T03:00:00Z'),
+      project('Hazel', '2026-10-18T02:00:00Z'),
+      project('Iris', '2026-10-18T01:00:00Z'),
       project('Acorn', '2026-10-10T00:00:00Z'),
       project('Never', null),
     ]
-    expect(names(railProjects(projects, null))).toEqual(['Zinc', 'Apple', 'Basil', 'Clove', 'Date', 'Elm', 'Fig'])
-    expect(names(railProjects(projects, 'never'))).toEqual(['Zinc', 'Apple', 'Basil', 'Clove', 'Date', 'Elm', 'Fig', 'Never'])
+    expect(names(railProjects(projects, null))).toEqual(['Zinc', 'Apple', 'Basil', 'Clove', 'Date', 'Elm', 'Fig', 'Grape', 'Hazel', 'Iris'])
+    expect(names(railProjects(projects, 'never'))).toEqual(['Zinc', 'Apple', 'Basil', 'Clove', 'Date', 'Elm', 'Fig', 'Grape', 'Hazel', 'Iris', 'Never'])
   })
 
   it('puts dragged pins in their places, ahead of pins never placed', () => {

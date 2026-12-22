@@ -57,8 +57,9 @@ test('reach a page with the keyboard from its list and from search, then return 
   await expect(editor).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(last).toBeFocused()
+  // Past the last tool, the arrow comes round to the first.
   await page.keyboard.press('ArrowRight')
-  await expect(heading).toBeFocused()
+  await expect(bar.locator('button:enabled').first()).toBeFocused()
 
   await page.goto(at('/search'))
   const search = page.locator('#search-query')
@@ -125,7 +126,7 @@ test('Escape first clears settings search, then closes the phone list and restor
   const preview = page.locator('.aw-appearance__preview summary')
   await expect(sample).toHaveJSProperty('inert', true)
   await expect(sample).toBeHidden()
-  await expect(page.getByRole('radio', { name: 'Quiet', exact: true })).toBeInViewport()
+  await expect(page.getByRole('radio', { name: /^Quiet/ })).toBeInViewport()
   await page.setViewportSize({ width: 320, height: 640 })
   await preview.press('Enter')
   await expect(sample).toBeVisible()
@@ -246,7 +247,8 @@ test.describe('phone preview', () => {
     const note = 'Keep both exports for the handoff.'
     const box = decision.getByRole('textbox', { name: 'Or answer in your own words' })
     const send = decision.getByRole('button', { name: 'Send', exact: true })
-    await box.tap()
+    await decision.getByRole('button', { name: 'Add a note…' }).tap()
+    await expect(box).toBeFocused()
     await page.setViewportSize({ width: 390, height: 482 })
     await box.fill(note)
     await expect(box).toBeInViewport({ ratio: 1 })

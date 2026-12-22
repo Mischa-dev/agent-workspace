@@ -32,6 +32,8 @@ import { TaskDescription } from './TaskDescription'
 import { isFinished } from './taskDisplay'
 import { TitleField } from './TaskFields'
 import { TaskFiles, type TaskFilesHandle } from './TaskFiles'
+import { Paperclip } from '../files/icons'
+import { useAttachedLinks } from '../files/useLinks'
 import { TaskGlyph } from './TaskGlyph'
 import { listeners as moveListeners, pending as pendingMoves } from './moveStore'
 import { FieldEditor } from '../fields/FieldEditor'
@@ -60,6 +62,7 @@ const LinkedWhiteboards = lazy(() =>
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
+const TaskWork = lazy(() => import('./TaskWork').then((module) => ({ default: module.TaskWork })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
 // What to do about a save that stopped loads only when one does.
@@ -266,6 +269,7 @@ function TaskDetailBody({
     whiteboards: experience.shows('area.whiteboards'),
     runs: experience.shows('task.runs'),
     wakes: experience.shows('task.wakes'),
+    liveWork: experience.shows('task.live_work'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
@@ -274,6 +278,8 @@ function TaskDetailBody({
     (shown.threadLinks && item.linkedThreads.length > 0) ||
     (shown.codeLinks && (item.linkedRepositories.length > 0 || item.linkedPullRequests.length > 0))
   const ownFiles = (taskFiles.data ?? []).filter((file) => !file.commentId)
+  const taskLinks = useAttachedLinks({ kind: 'task', taskId: item.id }, shown.files)
+  const ownLinks = (taskLinks.data ?? []).filter((link) => !link.messageId)
   const finished = isFinished(item)
   const titleSave = save.pending('title')
   const saveStopped = save.stopped.length > 0 || Boolean(save.problem) || (titleSave !== null && titleSave.state !== 'saving')
@@ -422,6 +428,11 @@ function TaskDetailBody({
         <BlockerPriorityNotice item={item} onDone={() => setRaised(null)} priority={raisedTo} />
       ) : null}
       <ClaimNotice item={item} projectArchived={projectArchived} />
+      {shown.liveWork ? (
+        <Suspense fallback={null}>
+          <TaskWork taskId={item.id} title={item.title} />
+        </Suspense>
+      ) : null}
       {item.blocked ? (
         <BlockedNotice blocked={item.blocked} onUnblock={disabled ? undefined : () => save.save('blocked', { blockedReason: null })} />
       ) : null}
@@ -470,10 +481,19 @@ function TaskDetailBody({
           link
         </Button>
       ) : null}
-      {shown.files && taskFiles.isSuccess && !ownFiles.length ? (
-        <Button aria-label="Attach a file" onClick={() => files.current?.choose()} size="sm" variant="ghost">
-          file
-        </Button>
+      {shown.files && taskFiles.isSuccess && !ownFiles.length && taskLinks.isSuccess && !ownLinks.length ? (
+        <Menu
+          items={[
+            { label: 'Upload files…', icon: Paperclip, onSelect: () => afterMenu(() => files.current?.choose()) },
+            { label: 'Link…', icon: 'link', onSelect: () => afterMenu(() => files.current?.addLink()) },
+          ]}
+          label="Attach"
+          trigger={
+            <Button aria-label="Attach a file or link" size="sm" variant="ghost">
+              attachment
+            </Button>
+          }
+        />
       ) : null}
       {shown.whiteboards && boards === 0 ? (
         <Menu

@@ -110,7 +110,7 @@ fn select_sql(extra: &str) -> String {
     format!(
         r#"
         SELECT scheduled.id, scheduled.conversation_id,
-               conversation.kind AS conversation_kind, conversation.name AS conversation_name,
+               conversation.kind AS conversation_kind, conversation_title(conversation) AS conversation_name,
                conversation.parent_channel_id AS parent_conversation_id,
                conversation.workspace_id AS conversation_workspace_id,
                COALESCE(scheduled.project_id, direct_scope_id()) AS project_id,
@@ -743,6 +743,7 @@ async fn sender(
                 None => None,
             };
             Ok(Ok(MessageCommandActor {
+                automated: true,
                 actor_id: row.author_actor_id,
                 actor_kind: "human".to_owned(),
                 mcp_credential: None,
@@ -773,6 +774,7 @@ async fn sender(
             .await?;
             Ok(match credential_id {
                 Some(credential_id) => Ok(MessageCommandActor {
+                    automated: true,
                     actor_id: row.author_actor_id,
                     actor_kind: "external_agent".to_owned(),
                     mcp_credential: Some(MessageMcpCredential {

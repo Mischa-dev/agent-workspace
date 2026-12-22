@@ -76,6 +76,24 @@
   border-top: 1px solid var(--content-border);
 }
 
+/* A provider's own image on its button, beside its words. */
+.aw-auth__provider-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+/* "Taking you to Home…" while the automatic provider opens. */
+.aw-auth__status {
+  margin: 0;
+  color: var(--content-fg-muted);
+}
+
+.aw-auth__other {
+  font: var(--t-small);
+}
+
 /* "Joining as Sam. Not you? Sign out" on an invitation. */
 .aw-auth__whoami {
   margin: 0;
@@ -128,6 +146,10 @@
   cursor: pointer;
 }
 
+.aw-auth__mode input {
+  accent-color: var(--accent);
+}
+
 .aw-auth__mode label:has(input:checked) {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -156,4 +178,25 @@
   outline: 0;
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+/* What most people never change on the first page of setup. */
+.aw-auth__more > summary {
+  width: max-content;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  cursor: pointer;
+}
+
+.aw-auth__more[open] {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.aw-auth__more[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.aw-auth__more > .aw-field {
+  margin-top: var(--space-4);
 }

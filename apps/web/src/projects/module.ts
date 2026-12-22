@@ -11,8 +11,6 @@ export default {
       space: 'project',
       page: () => import('./ProjectOverviewPage').then((module) => ({ default: module.ProjectOverviewPage })),
     },
-    // Docs: every kind of document the project holds, in one tree with folders.
-    { path: '/projects/:projectId/docs', space: 'project', page: () => import('../docs/DocsPage') },
   ],
   sidebar: [{ id: 'docs', space: 'project', rank: 20, part: 'area.docs', icon: 'folder', label: 'Docs', path: '/docs' }],
   capture: [{ id: 'project', label: 'New project', icon: 'plus', path: '/projects/new' }],

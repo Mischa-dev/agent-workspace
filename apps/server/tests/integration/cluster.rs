@@ -52,7 +52,7 @@ async fn write_on_one_read_on_the_other() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("cluster-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -482,7 +482,7 @@ async fn log_project(cluster: &crate::cluster_support::Cluster) -> Uuid {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("cluster-log"),
-            json!({"key": "LOG", "name": "Log"}),
+            json!({"key": "LOG", "name": "Log", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -840,7 +840,7 @@ async fn work_channel(
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("k5-5-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -1202,7 +1202,7 @@ async fn logout_on_one_instance_closes_the_socket_on_the_other() {
         .instance(0)
         .send(browser.request("POST", "/api/v1/auth/logout", None, Value::Null))
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     // Within a second, not at the 15 s revalidation. Who is online, sent
     // when the socket opens (C2.16), may come first.
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -1689,7 +1689,7 @@ async fn side_channel(
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("k5-8-side"),
-            json!({"key": "SIDE", "name": "Side"}),
+            json!({"key": "SIDE", "name": "Side", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -2149,6 +2149,93 @@ async fn typing_on_one_instance_shows_on_the_other() {
         seen["conversationId"],
         channel.to_string(),
         "Rook saw {seen}"
+    );
+    cluster.finish().await;
+}
+
+/// AWD-350: an answer written through one instance shows as it is written
+/// on the other, to those in the DM only.
+#[tokio::test]
+async fn an_answer_being_written_shows_on_the_other_instance() {
+    if crate::cluster_support::pooler_run() {
+        eprintln!("live answers cross instances on the listener, off in the pooler run");
+        return;
+    }
+    let Some(cluster) = cluster("awd350_live_words", 2).await else {
+        return;
+    };
+    let owner = cluster.instance(0).login("owner").await;
+    let (project, _) = work_channel(&cluster, &owner).await;
+    let (_, rook) = add_person(&cluster, project, "rook").await;
+    let a = cluster.instance(0);
+    let (status, made) = a
+        .send(owner.request(
+            "POST",
+            &format!("/api/v1/projects/{project}/external-agents"),
+            None,
+            json!({"connectionName": "Wren runner", "displayName": "Wren", "handle": "wren",
+                   "role": "member", "scopes": ["read", "write"]}),
+        ))
+        .await;
+    assert!(status.is_success(), "{made}");
+    let token = made["oneTimeCredential"]["token"].as_str().expect("token");
+    let (status, dm) = a
+        .send(owner.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({"actorId": made["connection"]["actorId"]}),
+        ))
+        .await;
+    assert!(status.is_success(), "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("DM").to_owned();
+    let workspace = cluster.organization_id;
+    let wren = async |operation: &str, input: Value| {
+        let (status, body) = a
+            .send(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v2/w/{workspace}/ops/{operation}"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .header("idempotency-key", Uuid::now_v7().to_string())
+                    .body(axum::body::Body::from(input.to_string()))
+                    .expect("request"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{operation}: {body}");
+        body["value"].clone()
+    };
+    let (status, sent) = a
+        .send(owner.request(
+            "POST",
+            &format!("/api/v2/w/{workspace}/ops/message_send"),
+            Some("awd350-ask"),
+            json!({"conversationId": dm, "text": "How did it go?"}),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let request = wren("inbox_list", json!({})).await["requests"][0]["requestId"].clone();
+    wren("reply_claim", json!({"requestId": request})).await;
+
+    let mut owner_on_b = cluster.instance(1).socket(&owner).await;
+    let mut rook_on_b = cluster.instance(1).socket(&rook).await;
+    wren(
+        "reply_stream",
+        json!({"requestId": request, "text": "It went well"}),
+    )
+    .await;
+    let heard = ephemeral_of(&mut owner_on_b, "reply.live", Duration::from_secs(3))
+        .await
+        .expect("the owner sees it being written");
+    assert_eq!(heard["conversationId"], dm.as_str(), "{heard}");
+    assert_eq!(heard["requestId"], request, "{heard}");
+    assert!(heard.to_string().contains("It went well"), "{heard}");
+    assert!(
+        ephemeral_of(&mut rook_on_b, "reply.live", Duration::from_millis(700))
+            .await
+            .is_none(),
+        "nobody outside the DM hears any of it"
     );
     cluster.finish().await;
 }

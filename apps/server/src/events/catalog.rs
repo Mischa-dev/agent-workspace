@@ -199,6 +199,12 @@ pub static NOTIFICATION_KEYWORDS_CHANGED: EventType = signal(
     None,
     "Someone's keyword alerts changed",
 );
+pub static SERVER_FIRST_LOOK_CHANGED: EventType = signal(
+    "server_first_look.changed",
+    "workspace",
+    None,
+    "Who looks at problems with the server first changed",
+);
 pub static SIDEBAR_CHANGED: EventType = signal(
     "sidebar.changed",
     "messages",
@@ -499,6 +505,57 @@ pub static SHEET_UPDATED: EventType = fact(
     "A sheet's cells, tabs or name changed",
 )
 .automatable();
+// --- artifacts -------------------------------------------------------------
+pub static ARTIFACT_CREATED: EventType = fact(
+    "artifact.created",
+    "artifacts",
+    Some("artifact"),
+    "An artifact was made",
+);
+pub static ARTIFACT_REVISED: EventType = fact(
+    "artifact.revised",
+    "artifacts",
+    Some("artifact"),
+    "A new design of an artifact was saved",
+);
+pub static ARTIFACT_UPDATED: EventType = fact(
+    "artifact.updated",
+    "artifacts",
+    Some("artifact"),
+    "An artifact's title, how long it lasts or where it lives changed, or it was archived or restored",
+);
+pub static ARTIFACT_RESPONSE_RECEIVED: EventType = fact(
+    "artifact.response_received",
+    "artifacts",
+    Some("artifact"),
+    "Someone sent a response to an artifact",
+)
+.automatable();
+pub static ARTIFACT_RESPONSE_REVIEWED: EventType = fact(
+    "artifact.response_reviewed",
+    "artifacts",
+    Some("artifact"),
+    "Someone approved or declined a response to an artifact, or took the decision back",
+)
+.automatable();
+pub static ARTIFACT_VOTES_CHANGED: EventType = fact(
+    "artifact.votes_changed",
+    "artifacts",
+    Some("artifact"),
+    "Someone voted in an artifact's poll",
+);
+pub static ARTIFACT_VIEWED: EventType = fact(
+    "artifact.viewed",
+    "artifacts",
+    Some("artifact"),
+    "Someone opened an artifact's design in a viewer",
+);
+pub static ARTIFACT_STATE_CHANGED: EventType = fact(
+    "artifact.state_changed",
+    "artifacts",
+    Some("artifact"),
+    "What an artifact keeps for one viewer changed",
+);
 pub static SHEET_VERSION_RESTORED: EventType = fact(
     "sheet.version_restored",
     "sheets",
@@ -581,6 +638,20 @@ pub static WHITEBOARD_PROPOSALS_CHANGED: EventType = fact(
     "whiteboards",
     Some("whiteboard"),
     "A change to a whiteboard was proposed, or a proposal on it decided",
+);
+/// A board's voting session started, took or lost a vote, or ended
+/// (AWD-340). It names the board alone: who voted for what is in no event.
+pub static WHITEBOARD_VOTING_CHANGED: EventType = fact(
+    "whiteboard.voting_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "Voting on a whiteboard started, changed or ended",
+);
+pub static WHITEBOARD_TIMER_CHANGED: EventType = fact(
+    "whiteboard.timer_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "A whiteboard's timer was started or stopped",
 );
 pub static WHITEBOARD_PURGED: EventType = fact(
     "whiteboard.purged",
@@ -782,6 +853,18 @@ pub static FILE_REMOVED: EventType = fact(
     "workspace",
     Some("file"),
     "A file was removed",
+);
+pub static LINK_ATTACHMENT_ADDED: EventType = fact(
+    "link_attachment.added",
+    "workspace",
+    Some("link_attachment"),
+    "A link was attached to a task or a page",
+);
+pub static LINK_ATTACHMENT_REMOVED: EventType = fact(
+    "link_attachment.removed",
+    "workspace",
+    Some("link_attachment"),
+    "An attached link was removed",
 );
 pub static FILE_UPLOAD_STARTED: EventType = signal(
     "file.upload_started",
@@ -1050,6 +1133,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &CONVERSATION_PINS_CHANGED,
         &MESSAGE_DRAFT_CHANGED,
         &NOTIFICATION_KEYWORDS_CHANGED,
+        &SERVER_FIRST_LOOK_CHANGED,
         &SIDEBAR_CHANGED,
         &SAVED_SEARCHES_CHANGED,
         &FOLLOWS_CHANGED,
@@ -1099,6 +1183,14 @@ pub fn catalog() -> &'static [&'static EventType] {
         &SHEET_RANGES_CHANGED,
         &SHEET_CHARTS_CHANGED,
         &SHEET_PROPOSALS_CHANGED,
+        &ARTIFACT_CREATED,
+        &ARTIFACT_REVISED,
+        &ARTIFACT_UPDATED,
+        &ARTIFACT_RESPONSE_RECEIVED,
+        &ARTIFACT_RESPONSE_REVIEWED,
+        &ARTIFACT_VOTES_CHANGED,
+        &ARTIFACT_VIEWED,
+        &ARTIFACT_STATE_CHANGED,
         &DASHBOARD_UPDATED,
         &DATA_CONNECTION_CHANGED,
         &DATA_QUERY_CHANGED,
@@ -1106,6 +1198,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WHITEBOARD_UPDATED,
         &WHITEBOARD_VERSION_RESTORED,
         &WHITEBOARD_PROPOSALS_CHANGED,
+        &WHITEBOARD_VOTING_CHANGED,
+        &WHITEBOARD_TIMER_CHANGED,
         &WHITEBOARD_PURGED,
         &COLLECTION_UPDATED,
         &RECORD_CREATED,
@@ -1143,6 +1237,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &MODULE_EVENT,
         &FILE_ATTACHED,
         &FILE_REMOVED,
+        &LINK_ATTACHMENT_ADDED,
+        &LINK_ATTACHMENT_REMOVED,
         &FILE_UPLOAD_STARTED,
         &WORKSPACE_FILE_STORE_CHANGED,
         &WORKSPACE_TRANSFER_CHANGED,

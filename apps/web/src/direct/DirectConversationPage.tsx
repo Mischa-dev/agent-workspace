@@ -6,6 +6,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { toastError } from '../app/mutations'
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { useAuthenticatedSession } from '../auth/session'
 import { continueConversation, getConversationTimeline, retryReplyRequest, stopAllReplies, stopReplyRequest } from '../conversations/api'
 import { ConversationHeader } from '../conversations/ConversationHeader'
@@ -17,7 +19,6 @@ import { useConversationTools } from '../later/useConversationTools'
 import { useSidebarPlacement } from '../conversations/useSidebarPlacement'
 import { useHomeExperience } from '../experience/layout'
 import { ReplyStatusList } from '../conversations/ReplyStatus'
-import { groupReplyRequests } from '../conversations/replyStatusModel'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { AgentsAtWork } from '../conversations/AgentsAtWork'
 import { ThreadBoard } from '../conversations/threadBoard'
@@ -27,6 +28,7 @@ import { useRefreshThreads, useThreads } from '../conversations/threadModel'
 import { ThreadDialog } from '../conversations/ThreadDialog'
 import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow } from '../conversations/Timeline'
 import type { ConversationActor, ConversationTimelineEntry, ThreadSummary } from '../conversations/types'
+import { useAgentTalk } from '../conversations/useAgentTalk'
 import { useAutoMarkSeen } from '../conversations/useAutoMarkSeen'
 import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
@@ -51,6 +53,9 @@ import {
 } from '../ui'
 import { useTimeToShow } from '../telemetry/useTimeToShow'
 import { addGroupMember, conversationTitle, directQueryKey, removeGroupMember, useDirectOverview } from './api'
+import { roomReplyLines, useRoom } from './room'
+import { RoomLine } from './RoomLine'
+import { RoomSettings } from './RoomSettings'
 import { DmStandingBar } from './DmStandingBar'
 import { useDmStanding } from './dmRules'
 import { usePageTitle } from '../shell/documentTitleModel'
@@ -126,7 +131,6 @@ export function DirectConversationPage() {
     viewerId,
   })
 
-  const requestsByMessage = useMemo(() => groupReplyRequests(valid ? (page?.replyRequests ?? []) : []), [page?.replyRequests, valid])
   const threadsByMessage = useMemo(() => {
     const byMessage = new Map<string, ThreadSummary[]>()
     for (const thread of threads.data ?? []) {
@@ -138,7 +142,13 @@ export function DirectConversationPage() {
   const openThread = (threadId: string | null) => showPanel('thread', threadId)
   // The exchange that stopped: a working note left after it isn't part of it.
   const lastEntry = entries.filter((entry) => !entry.message?.note).at(-1)
-  const waitingForContinue = page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
+  // A group where a few agents join in (AWD-269) keeps its own count: no turns to run out of.
+  // Its line, with Stop and "Anyone else?", is the group's reply status, so it shows in every
+  // layout, as who is working does in any group. Choosing the setting is the layout part.
+  const room = useRoom(conversationId, isGroup).data
+  const casual = isGroup && room !== undefined && room.mood !== 'off'
+  const waitingForContinue =
+    !casual && page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
 
   const onSeen = useCallback(() => queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
   useAutoMarkSeen(
@@ -222,7 +232,21 @@ export function DirectConversationPage() {
   })
 
   // Starring it, or keeping it in a section you named (C2.9).
-  const placement = useSidebarPlacement(conversationId, useHomeExperience().shows('talk.sidebar_sections'))
+  const experience = useHomeExperience()
+  const placement = useSidebarPlacement(conversationId, experience.shows('talk.sidebar_sections'))
+  const workFolded = experience.shows('talk.agent_work')
+  const agents = useAgentTalk({
+    canPost,
+    conversationId,
+    entries,
+    page: valid ? page : null,
+    refetch: timeline.refetch,
+    send: sender.send,
+    showsAnswers: experience.shows('talk.live_answers'),
+    showsModes: experience.shows('talk.while_working'),
+    // A casual group has one Stop, on its own line: it ends the round.
+    stops: !casual,
+  })
 
   const letContinue = () => {
     setContinuing(true)
@@ -265,7 +289,6 @@ export function DirectConversationPage() {
         ) : undefined,
     contextKey: openThreadId ?? panel ?? undefined,
     contextHistory,
-    direct: true,
     mainClassName: 'aw-main--conversation',
     nested: true,
     onContextDismiss: () => {
@@ -296,7 +319,7 @@ export function DirectConversationPage() {
 
   const otherStatus = shownStatus(statuses.data ?? [], other?.id ?? '')
   // On a phone an open conversation leads with a way back to the list, not the menu.
-  const back = { label: 'Back to messages', to: here('/messages') }
+  const back = { label: 'Back to chats', to: here('/messages') }
   const header = isGroup ? (
     <ConversationHeader
       actions={
@@ -355,7 +378,11 @@ export function DirectConversationPage() {
   const intro = isGroup ? (
     <ConversationIntro>
       Only group members can read this conversation.
-      {memberPeople.some((member) => member.kind === 'agent') ? ' Agents can reply when asked or mentioned.' : null}
+      {casual
+        ? ' After you write, a few agents join in and the rest stay quiet.'
+        : memberPeople.some((member) => member.kind === 'agent')
+          ? ' Agents can reply when asked or mentioned.'
+          : null}
     </ConversationIntro>
   ) : other && otherKind !== 'agent' ? (
     <ConversationIntro>Only the two of you can see this conversation.</ConversationIntro>
@@ -377,7 +404,7 @@ export function DirectConversationPage() {
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
         referenceLayout={tools.experience}
-        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}`}
+        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}:${agents.liveKey}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
@@ -399,8 +426,10 @@ export function DirectConversationPage() {
         {valid && !olderCursor ? intro : null}
         <TimelineEntries
           conversationId={conversationId}
+          foldWork={workFolded}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
+          notes={agents.notes}
           onOpenHistory={messageActions.openHistory}
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
@@ -408,9 +437,11 @@ export function DirectConversationPage() {
               <>
                 {entry.message.removed ? null : (
                   <ReplyStatusList
+                    conversationId={conversationId}
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
-                    onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
-                    requests={requestsByMessage.get(entry.message.id) ?? []}
+                    // A casual group has one Stop, on its own line below: it ends the round.
+                    onStop={page?.capabilities.sendMessage && !casual ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
+                    requests={casual ? roomReplyLines(agents.requestsByMessage.get(entry.message.id) ?? []) : (agents.requestsByMessage.get(entry.message.id) ?? [])}
                   />
                 )}
                 {(threadsByMessage.get(entry.message.id) ?? []).map((thread) => {
@@ -427,9 +458,19 @@ export function DirectConversationPage() {
           viewerId={viewerId}
         />
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
+        {agents.live}
         {/* Direct messages always say who is typing; layouts are for spaces. */}
         <TypingNow conversationId={conversationId} entries={entries} viewerId={viewerId} />
-        <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+        {casual && room && page?.capabilities.sendMessage ? (
+          <RoomLine
+            onMore={() => continueConversation(conversationId).then(() => timeline.refetch())}
+            onStop={() => stopAllReplies(conversationId).then(() => timeline.refetch())}
+            room={room}
+            writing={(page.replyRequests ?? []).some((request) => request.status === 'claimed')}
+          />
+        ) : casual ? null : (
+          <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} rows={experience.shows('talk.live_answers')} />
+        )}
       </ConversationTimeline>
       {waitingForContinue ? (
         <Banner
@@ -445,6 +486,7 @@ export function DirectConversationPage() {
           They’ll wait here until someone steps in.
         </Banner>
       ) : null}
+      <AlertsOffer key={`alerts:${conversationId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewerId)} />
       {!isGroup && standing.data ? <DmStandingBar conversationId={conversationId} name={title} standing={standing.data} /> : null}
       {canPost ? (
         <StructuredComposer
@@ -460,10 +502,13 @@ export function DirectConversationPage() {
           }}
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
-          onSubmit={sender.send}
+          onSubmit={agents.submit}
+          toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message ${title}`}
           searchActors={searchMembers}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId })}
           {...tools.composer}
         />
@@ -548,6 +593,8 @@ function GroupMembers({
   viewerId: string
 }) {
   const queryClient = useQueryClient()
+  // Choosing how agents join in (layout part `talk.casual_groups`).
+  const roomShown = useHomeExperience().shows('talk.casual_groups')
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const memberIds = new Set(members.map((member) => member.id))
@@ -639,6 +686,7 @@ function GroupMembers({
           </Button>
         </form>
       ) : null}
+      {roomShown ? <RoomSettings conversationId={conversationId} /> : null}
     </aside>
   )
 }

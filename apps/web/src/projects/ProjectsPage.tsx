@@ -61,7 +61,7 @@ export function ProjectsPage() {
   const [chosen, setChosen] = useState<Shown>('active')
   const shown: Shown = archivedProjects.length ? chosen : 'active'
 
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
 
   // Opens the project at once where you left it, and records the visit in the background.
   const openProject = (project: Project, event: MouseEvent<HTMLAnchorElement>) => {
@@ -77,7 +77,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <div className="aw-page aw-page--reading">
+      <div className="aw-page">
         <PageHeader
           actions={
             canCreate ? (
@@ -140,7 +140,7 @@ export function ProjectsPage() {
           )
         ) : null}
         {shown === 'active' && projects.length > 0 ? (
-          <RowList label="Projects">
+          <RowList flat label="Projects">
             {projects.map((project) => (
               <Row
                 actions={
@@ -188,7 +188,7 @@ function ArchivedProjects({ projects }: { projects: Project[] }) {
       },
     )
   return (
-    <RowList label="Archived projects">
+    <RowList flat label="Archived projects">
       {projects.map((project) => (
         <Row
           actions={

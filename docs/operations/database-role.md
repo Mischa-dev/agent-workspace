@@ -82,6 +82,19 @@ The administrator role stays as it is. Backups, restores and `psql` on the
 host keep using it (`agent-workspace-pg-dump` reads under the backup scope
 with `--enable-row-security`), and nothing but those scripts should.
 
+## Search's indexes
+
+`app-role.sql` also marks the database's full-text match
+(`ts_match_vq`, behind `tsvector @@ tsquery`) `LEAKPROOF`. Without that,
+PostgreSQL won't look a search's words up in an index on a table with row
+rules, so every search reads every message and task its caller may see:
+about 0.7 s at 400,000 messages, growing with the workspace. The match
+answers only true or false and raises no error that depends on the row it
+reads, so marking it reveals nothing; every row still passes the row rules.
+Only a superuser can mark it, it is kept in that database's catalog, and a
+dump doesn't carry it: run `agent-workspace-app-role` again after a restore.
+`preflight` and Settings > Workspace > Server say whether it is on.
+
 ## After a restore
 
 A dump restored with `--no-owner` (the restore drill, and "A real restore"

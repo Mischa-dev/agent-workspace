@@ -292,7 +292,7 @@ button.aw-convhead__title[aria-expanded="true"] {
 
 .aw-newline span {
   padding: 1px var(--space-1-5);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--badge-bg);
   color: var(--badge-fg);
   font: var(--t-tag);
@@ -677,6 +677,112 @@ a.aw-workref:hover {
   display: none;
 }
 
+/* An agent's work on a reply (AWD-338): one contained box in the message
+   column, its steps scrolling inside it, closed once the answer follows. */
+.aw-work {
+  margin: var(--space-1) var(--space-4) var(--space-1) calc(var(--space-4) + var(--size-avatar) + var(--space-3));
+  max-width: var(--size-measure);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.aw-work__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: none;
+  font: var(--t-small);
+  line-height: 20px;
+  color: var(--content-fg-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-work__toggle:hover {
+  background: var(--content-hover);
+}
+
+.aw-work__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+}
+
+.aw-work__line {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.aw-work__title {
+  flex: none;
+  font-weight: var(--weight-semibold);
+  color: var(--content-fg);
+}
+
+.aw-work__meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-work__preview {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Open: the steps as written, kept inside the box. */
+.aw-work__list {
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--content-border);
+  font-size: 0.95em;
+}
+
+.aw-work__list .aw-msg,
+.aw-work__list .aw-event {
+  padding-left: var(--space-3);
+  padding-right: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.aw-work__list .aw-msg__gutter,
+.aw-work__list .aw-event > :first-child:empty {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .aw-work__toggle {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .aw-work {
+    margin-left: var(--space-3);
+    margin-right: var(--space-3);
+  }
+
+  .aw-work__preview {
+    display: none;
+  }
+}
+
 /* Agents */
 .aw-replies {
   display: grid;
@@ -705,6 +811,74 @@ a.aw-workref:hover {
 
 .aw-reply .aw-btn {
   margin-left: var(--space-1);
+}
+
+/* AWD-338: several agents fold into one quiet summary that opens. */
+.aw-reply__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.aw-reply__toggle:hover .aw-reply__text {
+  text-decoration: underline;
+}
+
+.aw-reply--nested {
+  padding-left: var(--space-4);
+}
+
+.aw-reply__why {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--content-fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.aw-reply__why:hover {
+  color: var(--content-fg);
+}
+
+.aw-replyreason {
+  flex-basis: 100%;
+  max-width: var(--size-measure);
+  margin: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: var(--t-small);
+  color: var(--content-fg);
+}
+
+.aw-replyreason p,
+.aw-replyreason ul {
+  margin: 0;
+}
+
+.aw-replyreason ul {
+  padding-left: var(--space-4);
+}
+
+.aw-replyreason > * + * {
+  margin-top: var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .aw-reply__toggle,
+  .aw-reply__why {
+    min-height: 44px;
+  }
 }
 
 .aw-timeline__card {
@@ -805,6 +979,8 @@ h2.aw-card__title {
 
 .aw-composer__toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   margin-bottom: var(--space-2);
 }
 
@@ -822,7 +998,7 @@ h2.aw-card__title {
 
 .aw-composer:focus-within {
   border-color: var(--focus-ring);
-  box-shadow: 0 0 0 1px var(--focus-ring);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--focus-ring) 22%, transparent);
 }
 
 .aw-composer textarea {
@@ -1325,6 +1501,35 @@ h2.aw-card__title {
   gap: var(--space-2);
 }
 
+/* AWD-269: how a group's agents join in, in its members panel */
+.aw-room {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.aw-room__agents {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-room__agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.aw-room__name {
+  overflow: hidden;
+  font: var(--t-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .aw-details__state {
   display: flex;
 }
@@ -1424,15 +1629,6 @@ h2.aw-card__title {
   .aw-composer__hint {
     display: none;
   }
-}
-
-.aw-sync-alert {
-  flex: none;
-  margin: var(--space-2) var(--space-4) 0;
-}
-
-.aw-sync-alert .aw-banner {
-  outline: none;
 }
 
 /* Connected-app label on messages written through an app, such as Claude Code */
@@ -1774,7 +1970,7 @@ button.aw-msg__edited:focus-visible {
   min-height: 26px;
   padding: 1px var(--space-2);
   border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--content-fg-muted);
   font: var(--t-caption);
@@ -1806,7 +2002,7 @@ button.aw-reaction:focus-visible {
 
 @media (pointer: coarse) {
   .aw-reaction {
-    min-height: 36px;
+    min-height: 44px;
     padding: var(--space-half) var(--space-3);
   }
 }
@@ -1878,6 +2074,18 @@ a.aw-forward__meta:hover .aw-forward__author {
   overflow-wrap: anywhere;
 }
 
+.aw-forward__text--shared {
+  max-height: 12rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.aw-forward__cut {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  color: var(--content-fg-muted);
+  font-size: 0.9em;
+}
+
 .aw-forward__removed {
   white-space: pre-wrap;
 }
@@ -1885,6 +2093,103 @@ a.aw-forward__meta:hover .aw-forward__author {
 .aw-forward__removed {
   color: var(--content-fg-muted);
   font-style: italic;
+}
+
+/* AWD-323: where a forward goes: one list, DMs and groups first, that the
+   search box above narrows. Rows are radios, so arrow keys move between them. */
+.aw-dest {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  max-height: min(280px, 40vh);
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.aw-dest__group {
+  display: grid;
+  gap: var(--space-half);
+}
+
+.aw-dest__heading {
+  padding: var(--space-1) var(--space-2) 0;
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+}
+
+.aw-dest__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--content-fg);
+  cursor: pointer;
+}
+
+.aw-dest__row:hover {
+  background: var(--content-hover);
+}
+
+.aw-dest__row.is-selected {
+  background: var(--accent-soft);
+}
+
+.aw-dest__row:has(.aw-dest__radio:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.aw-dest__radio {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.aw-dest__glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--content-fg-muted);
+}
+
+.aw-dest__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--t-ui);
+}
+
+.aw-dest__check {
+  margin-left: auto;
+  flex: none;
+  color: var(--accent);
+}
+
+.aw-dest__empty {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+/* AWD-323: a copy its forwarder shared says so, under the text. */
+.aw-forward__note {
+  margin: var(--space-1) 0 0;
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
 }
 
 /* C2.31: a message's actions in a bottom sheet on a phone, held open by a
@@ -1916,6 +2221,11 @@ a.aw-forward__meta:hover .aw-forward__author {
   padding: var(--space-1) var(--space-4);
   font: var(--t-small);
   color: var(--content-fg-muted);
+}
+
+/* AWD-269: a casual group's one line, under the message text it follows */
+.aw-room-line {
+  padding-left: calc(var(--space-4) + var(--size-avatar) + var(--space-3));
 }
 
 .aw-agents-at-work__error {

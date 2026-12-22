@@ -85,7 +85,10 @@ async fn member(
 }
 
 /// The space's kind, refusing those whose members aren't set by hand.
-async fn managed_space(connection: &mut PgConnection, space: Uuid) -> Result<(), OpError> {
+pub(super) async fn managed_space(
+    connection: &mut PgConnection,
+    space: Uuid,
+) -> Result<(), OpError> {
     let kind = sqlx::query_scalar::<_, String>("SELECT kind FROM spaces WHERE id = $1")
         .bind(space)
         .fetch_optional(&mut *connection)
@@ -106,7 +109,7 @@ async fn managed_space(connection: &mut PgConnection, space: Uuid) -> Result<(),
 }
 
 /// The account `text` names in the space's workspace: its id or @handle.
-async fn account_in(
+pub(super) async fn account_in(
     connection: &mut PgConnection,
     space: Uuid,
     text: &str,
@@ -254,7 +257,7 @@ async fn clear_lapsed(
     Ok(())
 }
 
-fn refused(error: AppError) -> OpError {
+pub(super) fn refused(error: AppError) -> OpError {
     match error {
         AppError::Forbidden => OpError::Denied {
             reason: DenyReason::Role {
@@ -270,6 +273,21 @@ fn refused(error: AppError) -> OpError {
         AppError::NotFound("project") => OpError::not_found("That space"),
         error => error.into(),
     }
+}
+
+/// Adds an account new to the workspace to a project or team space as a
+/// member, by the rules of `space_member_add`.
+pub(crate) async fn add_new(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    caller: Uuid,
+    space: Uuid,
+    account: Uuid,
+) -> Result<(), OpError> {
+    managed_space(tx, space).await?;
+    memberships::add_member(tx, caller, space, account, "member", None)
+        .await
+        .map_err(refused)?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

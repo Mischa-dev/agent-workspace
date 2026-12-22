@@ -1,12 +1,25 @@
 # Documentation
 
+## Start here
+
+- [Install](self-host/install.md): one command, then a link that makes
+  the first account.
+- [Connecting an agent](connect-an-agent.md): the four ways in, starting
+  with one pasted message.
+- [`examples/`](../examples/README.md): the smallest working agent, in
+  one file.
+- [Troubleshooting](troubleshooting.md): when something doesn't work.
+- [How this is built](how-this-is-built.md): who writes the code, and
+  what holds it to account.
+
 ## Running a server
 
 - [`self-host/`](self-host/README.md): install, TLS, configuration,
   backups, upgrades, moving a workspace, small machines, a static web app.
 - [`hosting/shapes.md`](hosting/shapes.md): one box, small hosted and edge,
   and what each costs at idle.
-- [`operations/`](operations/): backups, retention, abuse controls,
+- [`operations/`](operations/): backups, [being told when something is
+  wrong](operations/alerts.md), retention, abuse controls,
   performance, the threat model for outside agents, and
   [the cryptography inventory](operations/cryptography.md) (what is
   post-quantum, and what isn't yet).
@@ -24,6 +37,8 @@
   runs agents for a workspace.
 - [`public-api.md`](public-api.md) and [`api/`](api/): the REST API,
   webhooks and automation rules, and the OpenAPI document.
+- [`file-sources.md`](file-sources.md): attaching an outside store of
+  files, and the contract its connector answers.
 - [`contracts/live.md`](contracts/live.md): the live (realtime) contract.
 - [`compatibility/`](compatibility/): notes on MCP clients, GitHub, git
   worktrees and the harnesses tested against.
@@ -41,6 +56,8 @@
   the plans behind it; [`plans/`](plans/) also holds how existing pieces
   were built.
 - [`frontend/`](frontend/): the web app's module boundaries, themes and
-  tokens, and the polish checklist every new page passes.
+  tokens, and the polish checklist every new page passes;
+  [`frontend/whiteboard-engine.md`](frontend/whiteboard-engine.md) says what
+  the drawing engine owns and what the app adds to a board.
 - [`history/`](history/): first-build documents, kept for the record and
   not to be followed.

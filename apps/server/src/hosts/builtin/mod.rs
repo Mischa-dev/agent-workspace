@@ -88,6 +88,10 @@ pub(crate) struct Created {
 /// one active built-in run per thread, and, for a call through an app, the
 /// per-person cap counted against `cap_holder` (the sponsor of an approved
 /// run request, otherwise the requester). Every start path asks this first.
+/// What `admit` answers when a run is already working in the thread: a
+/// launch that meets it waits its turn instead of failing.
+pub(crate) const THREAD_BUSY: &str = "Thread already has an active run";
+
 pub(crate) async fn admit(
     transaction: &mut Transaction<'_, Postgres>,
     conversation_id: Uuid,
@@ -102,10 +106,7 @@ pub(crate) async fn admit(
         ));
     }
     if thread_busy(&mut **transaction, conversation_id).await? {
-        return Err(AppError::Conflict(
-            "agent_run",
-            "Thread already has an active run",
-        ));
+        return Err(AppError::Conflict("agent_run", THREAD_BUSY));
     }
     Ok(())
 }

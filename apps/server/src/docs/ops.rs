@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH};
+use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH, RecentDoc};
+use crate::spaces::moving::Audience;
 use crate::{
     access::{self, Need, Target as AccessTarget},
     error::AppError,
@@ -23,9 +24,11 @@ use crate::{
 pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<DocList>()
+        .add::<DocRecentList>()
         .add::<DocFolderCreate>()
         .add::<DocFolderUpdate>()
         .add::<DocMove>()
+        .add::<DocDuplicate>()
         .add::<DocAccessGet>()
         .add::<DocAccessSet>();
 }
@@ -318,6 +321,145 @@ impl Operation for DocList {
 }
 
 // ---------------------------------------------------------------------------
+// doc_recent_list
+
+const MAX_RECENT: u32 = 200;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocRecentListInput {
+    /// Only this space (a project): its id, link or key. Left out, every
+    /// space you are in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space_id: Option<IdRef>,
+    /// Only these kinds: page, sheet, whiteboard, collection, dashboard.
+    /// Left out, all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kinds: Option<Vec<DocKind>>,
+    /// Only documents with these words in their title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    /// How many, 60 by default and 200 at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+impl Targeted for DocRecentListInput {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocRecentListView {
+    /// Newest change first.
+    pub docs: Vec<RecentDoc>,
+}
+
+pub struct DocRecentList;
+
+impl Operation for DocRecentList {
+    const NAME: &'static str = "doc_recent_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const SPANS_WORKSPACES: bool = true;
+    // Its transaction sees every workspace the caller is in; the query
+    // keeps to the ones the call reaches.
+    const ACROSS_WORKSPACES: bool = true;
+    const TITLE: &'static str = "List recent documents";
+    const DESCRIPTION: &'static str = "The pages, sheets, whiteboards, collections and \
+        dashboards of every space you are in, the latest change first, with the space each one \
+        is in and who changed it last. Narrow to one space (spaceId), by kinds or by words in the \
+        title (query). For one space's folders and everything in them, use doc_list.";
+
+    type Input = DocRecentListInput;
+    type Output = DocRecentListView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocRecentListInput,
+    ) -> Result<DocRecentListView, OpError> {
+        let caller = call.ctx.caller.clone();
+        let workspace_id = call.ctx.workspace_id;
+        let words = input
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|words| !words.is_empty())
+            .map(str::to_owned);
+        if words
+            .as_deref()
+            .is_some_and(|words| words.chars().count() > MAX_TITLE)
+        {
+            return Err(invalid(
+                "query",
+                format!("Search for {MAX_TITLE} characters at most."),
+            ));
+        }
+        let limit = input.limit.unwrap_or(60).clamp(1, MAX_RECENT);
+        let only = input.space_id.map(IdRef::id);
+        let tx = call.tx().await?;
+        let workspaces = if workspace_id.is_nil() {
+            access::workspaces(&mut *tx, &caller)
+                .await
+                .map_err(|error| OpError::logged(Self::NAME, &error))?
+        } else {
+            vec![workspace_id]
+        };
+        let mut places = Vec::new();
+        for kind in DocKind::DOCUMENTS {
+            if input
+                .kinds
+                .as_ref()
+                .is_some_and(|only| !only.contains(&kind))
+            {
+                continue;
+            }
+            // A kind with no permission of its own is seen by whoever
+            // sees the space.
+            let need = kind.see().unwrap_or(Perm::ProjectsView);
+            let filter = access::sql_filter(&caller, need, "space.id", 3);
+            let sql = format!(
+                "SELECT space.id FROM projects space \
+                 WHERE space.organization_id = ANY($1) AND space.archived_at IS NULL \
+                   AND ($2::uuid IS NULL OR space.id = $2) AND {}",
+                filter.sql
+            );
+            let mut query = sqlx::query_scalar::<_, Uuid>(&sql)
+                .bind(&workspaces)
+                .bind(caller.confined_space)
+                .bind(filter.account_id)
+                .bind(filter.connection_id)
+                .bind(filter.permission);
+            if let Some(limited) = &filter.limited_to {
+                query = query.bind(limited);
+            }
+            let mut spaces = query.fetch_all(&mut **tx).await.map_err(AppError::from)?;
+            if let Some(only) = only {
+                spaces.retain(|space| *space == only);
+            }
+            let modules =
+                crate::modules::state::ProjectModules::load(tx, caller.account_id, &spaces).await?;
+            if let Some(module) = kind.module() {
+                places.push((kind, modules.with(&spaces, module)));
+            }
+        }
+        let docs = super::recent(
+            tx,
+            caller.account_id,
+            &places,
+            words.as_deref(),
+            i64::from(limit),
+        )
+        .await?;
+        Ok(DocRecentListView { docs })
+    }
+}
+
+// ---------------------------------------------------------------------------
 // doc_folder_create
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -596,6 +738,47 @@ pub struct DocMoveInput {
     /// The folder it goes into. Left out, the top of the tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<IdRef>,
+    /// Move it to another space of the workspace: its id, link or key, or
+    /// "me" for your own space. A page, sheet or whiteboard can move;
+    /// folderId is then a folder there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_space_id: Option<IdRef>,
+}
+
+/// Where a moved document is now, and who could open it before and can now
+/// when it changed space.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocMoved {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub kind: DocKind,
+    pub title: String,
+    /// The space it is in now.
+    #[schemars(with = "String")]
+    pub space_id: Uuid,
+    /// The folder it is in now. Left out at the top of the tree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub parent_id: Option<Uuid>,
+    /// After a move to another space: who could open what is in the space
+    /// it left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audience_before: Option<Audience>,
+    /// After a move to another space: who can open what is in the space it
+    /// is in now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audience: Option<Audience>,
+    /// Before the move it was kept to chosen people (itself or its folder).
+    pub was_restricted: bool,
+    /// It is kept to chosen people now (itself or the folder it went into).
+    pub restricted: bool,
+    /// After a move to another space: how many links to it stopped
+    /// working. Who may hold a link is decided again where it is now.
+    pub links_ended: i64,
+    /// After a move into someone's own space: how many people it was
+    /// shared with or kept to, who can no longer open it.
+    pub shares_ended: i64,
 }
 
 impl Targeted for DocMoveInput {
@@ -612,22 +795,36 @@ impl Operation for DocMove {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const PREVIEW: bool = true;
     const TITLE: &'static str = "Move a document or folder";
     const DESCRIPTION: &'static str = "Put a page, sheet, whiteboard, collection, dashboard or \
         folder into a folder of its space's Docs tree (folderId), or at the top (folderId left \
         out). A folder takes everything in it along. Whatever is in a restricted folder is seen \
         only by the people that folder names, so moving something in or out changes who sees \
-        it. A page inside another page moves with that page. Needs a role that can edit that \
-        kind of document there.";
-    const EMITS: &'static [&'static str] = &["doc.tree_changed"];
+        it. A page inside another page moves with that page. With toSpaceId a page, sheet or \
+        whiteboard moves to another space (\"me\" is your own), such as a draft from your \
+        space into a project: it keeps its id, versions and comments, links to it keep \
+        working, and who can open it becomes the new space's. The answer says who could \
+        before and who can now; preview: true shows that without moving it. Needs a role \
+        that can edit that kind of document at both ends.";
+    /// `page.updated` is staged by the page's trigger as its space changes;
+    /// `sheet.updated` tells a moved sheet's open tabs and both spaces' lists.
+    const EMITS: &'static [&'static str] = &["doc.tree_changed", "page.updated", "sheet.updated"];
 
     type Input = DocMoveInput;
-    type Output = DocPlaced;
+    type Output = DocMoved;
 
-    async fn run(call: &mut OpCall<'_>, input: DocMoveInput) -> Result<DocPlaced, OpError> {
+    async fn run(call: &mut OpCall<'_>, input: DocMoveInput) -> Result<DocMoved, OpError> {
         let id = input.id.id();
         let moving = found(call, id).await?;
         need_edit(call, moving.kind).await?;
+        if let Some(to_space) = input
+            .to_space_id
+            .map(|to| to.id())
+            .filter(|to| *to != moving.space_id)
+        {
+            return move_between(call, moving, to_space, input.folder_id.map(|to| to.id())).await;
+        }
         let to = match input.folder_id {
             Some(to) => Some(folder(call, "folderId", to.id()).await?.id),
             None => None,
@@ -700,11 +897,443 @@ impl Operation for DocMove {
         // what they watch again.
         let tx = call.tx().await?;
         access_changed(tx, moving.workspace_id, moving.space_id).await?;
-        Ok(DocPlaced {
+        let restricted = restricted_now(tx, id).await?;
+        Ok(DocMoved {
             id,
             kind: moving.kind,
             title: moving.title,
+            space_id: moving.space_id,
             parent_id: to,
+            audience_before: None,
+            audience: None,
+            was_restricted: false,
+            restricted,
+            links_ended: 0,
+            shares_ended: 0,
+        })
+    }
+}
+
+/// Whether the Docs rule keeps `id` to chosen people as it stands.
+async fn restricted_now(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(
+        sqlx::query_scalar::<_, bool>("SELECT NOT doc_open_to($1, NULL)")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?,
+    )
+}
+
+/// `doc_move` to another space: a page, sheet or whiteboard leaves the
+/// call's space for `to`, into `folder` there or at the top. The caller
+/// already holds edit on its kind where it is; here it needs the same where
+/// it goes, with the kind's module on there.
+async fn move_between(
+    call: &mut OpCall<'_>,
+    moving: Found,
+    to: Uuid,
+    folder: Option<Uuid>,
+) -> Result<DocMoved, OpError> {
+    let id = moving.id;
+    let from = moving.space_id;
+    let (permission, module) = match (moving.kind.edit(), moving.kind.module()) {
+        (Some(permission), Some(module))
+            if matches!(
+                moving.kind,
+                DocKind::Page | DocKind::Sheet | DocKind::Whiteboard
+            ) =>
+        {
+            (permission, module)
+        }
+        (None, _) | (_, None) => {
+            return Err(invalid(
+                "id",
+                "A folder stays in its space. Move what is in it, one document at a time.",
+            ));
+        }
+        _ => {
+            return Err(invalid(
+                "id",
+                "Pages, sheets and whiteboards move between spaces. A collection or a dashboard \
+                 stays in the space it was made in.",
+            ));
+        }
+    };
+    crate::spaces::moving::may_put_in(call, to, permission, module, DocMove::NAME).await?;
+    let by = call.account_id();
+    let tx = call.tx().await?;
+    // Both trees change. Pages' own locks first, as a page move takes them,
+    // then each tree's, in one order whoever moves which way.
+    crate::memory::lock_page_trees(tx, &[from, to]).await?;
+    let mut trees = [from, to];
+    trees.sort();
+    for tree in trees {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('doc-tree:' || $1::text, 0))")
+            .bind(tree)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
+    }
+    still(tx, id, by, from).await?;
+    if let Some(folder) = folder {
+        let there = super::find(tx, folder, by)
+            .await?
+            .is_some_and(|found| found.kind == DocKind::Folder && found.space_id == to);
+        if !there {
+            return Err(invalid(
+                "folderId",
+                "That isn't a folder of the space it is going to that you can see.",
+            ));
+        }
+    }
+    let was_restricted = restricted_now(tx, id).await?;
+    let audience_before = crate::spaces::moving::audience_of(tx, from).await?;
+    // What opened it on its own stops with the move: its links, and into
+    // someone's own space the people it was shared with or kept to.
+    let to_personal = crate::spaces::moving::audience_of(tx, to).await?.private;
+    let (links_ended, shares_ended) =
+        crate::access::sharing::ending_on_move(tx, id, to_personal).await?;
+    match moving.kind {
+        // A page ends them itself, for the pages inside it too.
+        DocKind::Page => {
+            crate::memory::page_move::move_page(call, id, to, None, None).await?;
+        }
+        DocKind::Sheet => crate::sheets::moving::to_space(tx, id, to, by).await?,
+        _ => crate::whiteboards::moving::to_space(tx, id, to, by).await?,
+    }
+    let tx = call.tx().await?;
+    if moving.kind != DocKind::Page {
+        crate::access::sharing::end_on_move(tx, id, to, to_personal).await?;
+    }
+    // Where it sits: the folder asked for, or the top of the new tree. A
+    // page's place follows its row; it keeps whether it is restricted.
+    sqlx::query(
+        "INSERT INTO doc_places (thing_id, thing_kind, workspace_id, space_id, parent_id) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (thing_id) DO UPDATE \
+             SET space_id = EXCLUDED.space_id, parent_id = EXCLUDED.parent_id, updated_at = now()",
+    )
+    .bind(id)
+    .bind(moving.kind.key())
+    .bind(moving.workspace_id)
+    .bind(to)
+    .bind(folder)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    let restricted = restricted_now(tx, id).await?;
+    let audience = crate::spaces::moving::audience_of(tx, to).await?;
+    // Both spaces hear of it (one tree loses it, one gains it), and live
+    // connections in both check again what their accounts may watch.
+    for space in [from, to] {
+        let event = crate::events::NewEvent::thing(
+            &crate::events::catalog::DOC_TREE_CHANGED,
+            space,
+            moving.kind.key(),
+            id,
+        )
+        .workspace(moving.workspace_id)
+        .actor(by);
+        crate::events::emit(tx, event).await?;
+        access_changed(tx, moving.workspace_id, space).await?;
+    }
+    call.audit_target(
+        moving.kind.key(),
+        id,
+        json!({ "fromSpaceId": from, "toSpaceId": to, "folderId": folder }),
+    );
+    Ok(DocMoved {
+        id,
+        kind: moving.kind,
+        title: moving.title,
+        space_id: to,
+        parent_id: folder,
+        audience_before: Some(audience_before),
+        audience: Some(audience),
+        was_restricted,
+        restricted,
+        links_ended,
+        shares_ended,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// doc_duplicate
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocDuplicateInput {
+    /// What to copy: the id of a page, sheet or whiteboard, or a link to it.
+    pub id: IdRef,
+    /// The space the copy goes in: its id, link or key, or "me" for your
+    /// own space. Left out, the same space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_space_id: Option<IdRef>,
+    /// The folder the copy goes into, in the space it goes to. Left out:
+    /// beside the original in the same space, the top of the tree in
+    /// another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_id: Option<IdRef>,
+    /// The copy's title. Left out: the original's in another space, "Copy
+    /// of …" in the same one. A page or sheet title already taken there is
+    /// numbered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl Targeted for DocDuplicateInput {
+    fn target(&self) -> Target {
+        Target::thing("doc", self.id.id())
+    }
+}
+
+/// The copy, and who can open it.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocDuplicated {
+    /// The copy's id.
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub kind: DocKind,
+    pub title: String,
+    /// The space the copy is in.
+    #[schemars(with = "String")]
+    pub space_id: Uuid,
+    /// The folder it is in. Left out at the top of the tree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub parent_id: Option<Uuid>,
+    /// What it was copied from, which stays as it was.
+    #[schemars(with = "String")]
+    pub copied_from_id: Uuid,
+    /// Who can open what is in the space the copy is in.
+    pub audience: Audience,
+    /// The copy is kept to chosen people: it sits in a restricted folder,
+    /// or the original was restricted and the copy, made beside it, is
+    /// yours alone until you say who else sees it (doc_access_set).
+    pub restricted: bool,
+}
+
+pub struct DocDuplicate;
+
+impl Operation for DocDuplicate {
+    const NAME: &'static str = "doc_duplicate";
+    const KIND: OpKind = OpKind::Create;
+    const MODULE: &'static str = "workspace";
+    // Reading the original; making that kind of document where the copy
+    // goes is checked there.
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const PREVIEW: bool = true;
+    const TITLE: &'static str = "Copy a document";
+    const DESCRIPTION: &'static str = "Copy a page, sheet or whiteboard as it is now into a new \
+        one, in the same space or another (toSpaceId; \"me\" is your own space). A page's \
+        text and files, a sheet's tabs, cells, formats, rules, named ranges and charts, a \
+        board's drawing and images are copied; comments, suggestions, history and links to \
+        the original are not, and the original stays where it is. This is how to put a \
+        private draft in front of a project while keeping your own, or to take a copy of a \
+        shared document to work on alone. Who can open the copy is the space it goes to \
+        (the answer says who; preview: true shows that without copying). Needs a role that \
+        can edit that kind of document where the copy goes.";
+    /// `file.attached` is staged as a page's files get rows on the copy.
+    const EMITS: &'static [&'static str] = &[
+        "doc.tree_changed",
+        "page.updated",
+        "sheet.updated",
+        "whiteboard.updated",
+        "file.attached",
+    ];
+
+    type Input = DocDuplicateInput;
+    type Output = DocDuplicated;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocDuplicateInput,
+    ) -> Result<DocDuplicated, OpError> {
+        let id = input.id.id();
+        let source = found(call, id).await?;
+        let (permission, module) = match (source.kind.edit(), source.kind.module()) {
+            (Some(permission), Some(module))
+                if matches!(
+                    source.kind,
+                    DocKind::Page | DocKind::Sheet | DocKind::Whiteboard
+                ) =>
+            {
+                (permission, module)
+            }
+            (None, _) | (_, None) => {
+                return Err(invalid(
+                    "id",
+                    "A folder isn't copied whole. Copy what is in it, one document at a time.",
+                ));
+            }
+            _ => {
+                return Err(invalid(
+                    "id",
+                    "Pages, sheets and whiteboards can be copied. A collection or a dashboard \
+                     can't yet.",
+                ));
+            }
+        };
+        // Its kind is one the caller sees here: the module on, and the
+        // permission to see it where the kind has one.
+        if !kinds_seen(call).await?.contains(&source.kind) {
+            return Err(OpError::not_found("That document or folder"));
+        }
+        let here = source.space_id;
+        let to = input.to_space_id.map_or(here, |to| to.id());
+        crate::spaces::moving::may_put_in(call, to, permission, module, Self::NAME).await?;
+        let wanted = match input.title.as_deref() {
+            Some(title) => {
+                let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+                let most = match source.kind {
+                    DocKind::Sheet => crate::sheets::MAX_NAME_CHARACTERS,
+                    _ => MAX_TITLE,
+                };
+                if title.is_empty()
+                    || title.chars().count() > most
+                    || title.chars().any(char::is_control)
+                {
+                    return Err(invalid(
+                        "title",
+                        format!("Give the copy a title of 1 to {most} characters, on one line."),
+                    ));
+                }
+                title
+            }
+            None if to == here => {
+                let most = match source.kind {
+                    DocKind::Sheet => crate::sheets::MAX_NAME_CHARACTERS,
+                    _ => MAX_TITLE,
+                } - "Copy of ".len()
+                    - 6;
+                format!(
+                    "Copy of {}",
+                    source
+                        .title
+                        .chars()
+                        .take(most)
+                        .collect::<String>()
+                        .trim_end()
+                )
+            }
+            None => source.title.clone(),
+        };
+        let by = call.account_id();
+        let writer = crate::memory::Writer::from(call.ctx);
+        let board_caller = crate::mcp::whiteboard_commands::caller_of(call.ctx);
+        let tx = call.tx().await?;
+        // The tree it goes into is this call's while it is placed; a page
+        // takes its space's page lock first, as making a page does.
+        if source.kind == DocKind::Page {
+            crate::memory::lock_page_trees(tx, &[to]).await?;
+        }
+        super::lock_tree(tx, to).await?;
+        // Read again now: what was kept from the caller while this waited
+        // isn't copied into the open.
+        let source = still(tx, id, by, here).await?;
+        let folder = match input.folder_id {
+            Some(folder) => {
+                let folder = folder.id();
+                let there = super::find(tx, folder, by)
+                    .await?
+                    .is_some_and(|found| found.kind == DocKind::Folder && found.space_id == to);
+                if !there {
+                    return Err(invalid(
+                        "folderId",
+                        "That isn't a folder of the space the copy goes to that you can see.",
+                    ));
+                }
+                Some(folder)
+            }
+            // Beside the original, so a copy made in a restricted folder
+            // stays in it. A page inside a page is copied to the top.
+            None if to == here => match source.parent_id {
+                Some(parent) => super::find(tx, parent, by)
+                    .await?
+                    .filter(|found| found.kind == DocKind::Folder)
+                    .map(|found| found.id),
+                None => None,
+            },
+            None => None,
+        };
+        let (copy, title) = match source.kind {
+            DocKind::Page => {
+                let take = crate::memory::page_copy::Take::Whole;
+                crate::memory::page_copy::copy_page(tx, writer, id, to, &wanted, take)
+                    .await
+                    .map_err(OpError::from)?
+            }
+            DocKind::Sheet => {
+                let take = crate::sheets::copying::Take::Whole;
+                crate::sheets::copying::copy(tx, id, to, by, &wanted, take).await?
+            }
+            _ => {
+                let copy =
+                    crate::whiteboards::copy_to_space(tx, &board_caller, id, to, &wanted).await?;
+                (copy, wanted)
+            }
+        };
+        let placed = Found {
+            id: copy,
+            kind: source.kind,
+            workspace_id: source.workspace_id,
+            space_id: to,
+            title: title.clone(),
+            parent_id: folder,
+            restricted_here: false,
+        };
+        if folder.is_some() {
+            super::place(tx, &placed, folder).await?;
+        }
+        // The original named who sees it: its copy, made in the same space,
+        // doesn't open to everyone there by being copied. It starts as the
+        // copier's alone.
+        if to == here && source.restricted_here {
+            sqlx::query(
+                "INSERT INTO thing_grants (id, workspace_id, space_id, thing_kind, thing_id, \
+                     grantee_account_id, level, granted_by_account_id) \
+                 VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 'see', $5)",
+            )
+            .bind(source.workspace_id)
+            .bind(to)
+            .bind(source.kind.key())
+            .bind(copy)
+            .bind(by)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
+            super::restrict(tx, &placed, true).await?;
+        }
+        let restricted = restricted_now(tx, copy).await?;
+        let audience = crate::spaces::moving::audience_of(tx, to).await?;
+        let event = crate::events::NewEvent::thing(
+            &crate::events::catalog::DOC_TREE_CHANGED,
+            to,
+            source.kind.key(),
+            copy,
+        )
+        .workspace(source.workspace_id)
+        .actor(by);
+        crate::events::emit(tx, event).await?;
+        call.audit_target(
+            source.kind.key(),
+            copy,
+            json!({ "copiedFrom": id, "toSpaceId": to, "folderId": folder }),
+        );
+        Ok(DocDuplicated {
+            id: copy,
+            kind: source.kind,
+            title,
+            space_id: to,
+            parent_id: folder,
+            copied_from_id: id,
+            audience,
+            restricted,
         })
     }
 }
@@ -1001,10 +1630,12 @@ impl Operation for DocAccessSet {
             .map_err(AppError::from)?;
         } else if thing.kind != DocKind::Page {
             // A page's named people are its shares, which stand on their
-            // own; nothing else is shared one by one.
+            // own; nothing else is shared with a person one by one. Its
+            // links stay: they open it again now it is open to its space.
             sqlx::query(
                 "UPDATE thing_grants SET revoked_at = now() \
-                 WHERE thing_id = $1 AND revoked_at IS NULL",
+                 WHERE thing_id = $1 AND revoked_at IS NULL \
+                   AND grantee_account_id IS NOT NULL",
             )
             .bind(thing.id)
             .execute(&mut **tx)

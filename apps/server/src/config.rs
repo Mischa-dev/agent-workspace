@@ -10,6 +10,12 @@ use std::{
 
 use thiserror::Error;
 
+mod sign_in;
+pub use sign_in::{
+    ClaimMap, ClaimRule, JoinRule, OidcSettings, Provider, ProviderKind, SignInConfig,
+    workos_issuer,
+};
+
 const PREFIX: &str = "AGENT_WORKSPACE_";
 pub const GITHUB_API_VERSION: &str = "2026-03-10";
 
@@ -123,6 +129,11 @@ pub struct AppConfig {
     /// front of this one, on the public origin's host. The web app reads it
     /// from `/client-config`.
     pub live_origin: Option<String>,
+    /// The content site (`AGENT_WORKSPACE_CONTENT_ORIGIN`, AWD-340): the
+    /// origin artifacts' own files are served from, on a host no page of
+    /// the app is served from, so code someone made never runs where a
+    /// sign-in is. Unset, artifacts can be made and read but not opened.
+    pub content_origin: Option<String>,
     pub database_url: SecretString,
     /// The session connection the wake listener uses (K5.4): the main URL
     /// unless `AGENT_WORKSPACE_DATABASE_LISTEN_URL` names another (straight
@@ -162,9 +173,11 @@ pub struct AppConfig {
     pub command_harness_dirs: Vec<PathBuf>,
     pub demo_executor: bool,
     pub github: Option<GitHubConfig>,
+    /// WorkOS's credentials: for people signing in through it, when
+    /// `sign_in` lists it, and for agents registering through it.
     pub workos: Option<WorkOsConfig>,
-    /// Plain OpenID Connect sign-in with one issuer (H1.18).
-    pub oidc: Option<OidcConfig>,
+    /// How people sign in (AWD-336).
+    pub sign_in: SignInConfig,
     pub log_filter: String,
     /// The secrets master keyring (S1): an owner-only file outside the data
     /// and release roots. Unset in development, a keyring under
@@ -390,30 +403,12 @@ fn with_file_values(
 pub struct WorkOsConfig {
     pub client_id: String,
     pub api_key: SecretString,
-    pub allow_signup: bool,
     pub authkit_domain: Option<String>,
     pub google_enabled: bool,
     pub agent_registration_enabled: bool,
     /// Where the WorkOS API lives: always `https://api.workos.com` outside
     /// development, where the browser tests point it at a stand-in.
     pub api_base: String,
-}
-
-/// One OpenID Connect issuer people sign in with (H1.18).
-#[derive(Clone, Debug)]
-pub struct OidcConfig {
-    /// The issuer's identifier, without a trailing slash: an https URL, or
-    /// a loopback stand-in in development.
-    pub issuer: String,
-    pub client_id: String,
-    pub client_secret: SecretString,
-    /// What the sign-in button says: "Continue with <name>".
-    pub name: String,
-    /// Whether someone with a verified email and no account here gets one.
-    pub allow_signup: bool,
-    /// People whose verified email is in this domain join this workspace
-    /// (by its address).
-    pub join: Option<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -576,6 +571,7 @@ impl AppConfig {
         let public_origin = public_origin(values)?;
         let live_origin = live_origin(values, public_origin.as_deref())?;
         let allowed_origins = allowed_origins(values, environment, public_origin.as_deref())?;
+        let content_origin = content_origin(values, public_origin.as_deref(), &allowed_origins)?;
         let mcp_hosts = mcp_hosts(values)?;
 
         validate_loopback("SERVER_ADDR", server_addr, environment)?;
@@ -672,7 +668,8 @@ impl AppConfig {
         }
 
         let workos = workos_config(values, environment, &data_root, &web_root)?;
-        let oidc = oidc_config(values, environment, &data_root, &web_root)?;
+        let sign_in =
+            sign_in::sign_in_config(values, environment, &data_root, &web_root, workos.as_ref())?;
         let (secrets_key_path, secrets_key_missing) =
             secrets_key_path(values, &data_root, &web_root)?;
         // The master key opens every stored credential; a checkout (or an
@@ -929,6 +926,7 @@ impl AppConfig {
             )
             .map(SecretString::new),
             live_origin,
+            content_origin,
             database_url: SecretString::new(database_url),
             database_max_connections,
             database_statement_cache,
@@ -951,7 +949,7 @@ impl AppConfig {
             demo_executor,
             github,
             workos,
-            oidc,
+            sign_in,
             log_filter,
             secrets_key_path,
             push_contact,
@@ -1439,6 +1437,38 @@ fn live_origin(
     Ok(Some(live))
 }
 
+/// `CONTENT_ORIGIN`: an origin on a host of its own. A bundle someone made
+/// is served from it into a sandboxed frame; were it a host the app is
+/// served from, that code would sit where sign-in cookies are, so such a
+/// setting is refused here.
+fn content_origin(
+    values: &BTreeMap<String, String>,
+    public_origin: Option<&str>,
+    allowed_origins: &[String],
+) -> Result<Option<String>, ConfigError> {
+    let Some(content) = origin_setting(values, "CONTENT_ORIGIN")? else {
+        return Ok(None);
+    };
+    let host = |origin: &str| url::Url::parse(origin).ok()?.host_str().map(str::to_owned);
+    let content_host = host(&content);
+    let shared = public_origin
+        .into_iter()
+        .chain(allowed_origins.iter().map(String::as_str))
+        .any(|origin| host(origin) == content_host);
+    if content_host.is_none() || shared {
+        return Err(ConfigError::Invalid {
+            key: format!("{PREFIX}CONTENT_ORIGIN"),
+            reason: format!(
+                "must be on a host of its own, not the host of {PREFIX}PUBLIC_ORIGIN or of any \
+                 of {PREFIX}ALLOWED_ORIGINS: artifacts' files are served there so that they \
+                 never run where people are signed in. Point another name at this server \
+                 (such as content.example.com beside workspace.example.com) and set that"
+            ),
+        });
+    }
+    Ok(Some(content))
+}
+
 /// An origin setting such as `PUBLIC_ORIGIN` or `LIVE_ORIGIN`: https, or
 /// http on localhost or a loopback address, with nothing after the host.
 fn origin_setting(
@@ -1810,105 +1840,6 @@ fn percent_decode(value: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-/// `AGENT_WORKSPACE_OIDC_*`: unset, no OpenID Connect sign-in.
-fn oidc_config(
-    values: &BTreeMap<String, String>,
-    environment: Environment,
-    data_root: &Path,
-    web_root: &Path,
-) -> Result<Option<OidcConfig>, ConfigError> {
-    let issuer = values.get("AGENT_WORKSPACE_OIDC_ISSUER");
-    let client_id = values.get("AGENT_WORKSPACE_OIDC_CLIENT_ID");
-    let secret_path = values.get("AGENT_WORKSPACE_OIDC_CLIENT_SECRET_PATH");
-    if issuer.is_none() && client_id.is_none() && secret_path.is_none() {
-        return Ok(None);
-    }
-    let invalid = |key: &str, reason: &str| ConfigError::Invalid {
-        key: format!("{PREFIX}{key}"),
-        reason: reason.into(),
-    };
-    let together = || {
-        invalid(
-            "OIDC_ISSUER",
-            "set the issuer, client ID and protected client secret file together",
-        )
-    };
-    let issuer = url::Url::parse(issuer.ok_or_else(together)?.trim())
-        .map_err(|_| invalid("OIDC_ISSUER", "must be a URL"))?;
-    let loopback = issuer.scheme() == "http"
-        && matches!(issuer.host_str(), Some("127.0.0.1" | "localhost"))
-        && environment.is_development();
-    if (issuer.scheme() != "https" && !loopback)
-        || issuer.host_str().is_none()
-        || !issuer.username().is_empty()
-        || issuer.password().is_some()
-        || issuer.query().is_some()
-        || issuer.fragment().is_some()
-    {
-        return Err(invalid(
-            "OIDC_ISSUER",
-            "must be an https URL with no query (a loopback http one in development)",
-        ));
-    }
-    let client_id = client_id
-        .map(|id| id.trim().to_owned())
-        .filter(|id| !id.is_empty() && id.len() <= 255 && id.chars().all(|c| c.is_ascii_graphic()))
-        .ok_or_else(together)?;
-    let path = PathBuf::from(secret_path.ok_or_else(together)?);
-    validate_secret_file("OIDC_CLIENT_SECRET_PATH", &path, data_root, web_root, 4096)?;
-    let secret = std::fs::read_to_string(&path).map_err(|_| together())?;
-    let secret = secret.trim();
-    if secret.is_empty() {
-        return Err(together());
-    }
-    let name = values
-        .get("AGENT_WORKSPACE_OIDC_NAME")
-        .map(|name| name.trim().to_owned())
-        .unwrap_or_else(|| "single sign-on".to_owned());
-    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
-        return Err(invalid("OIDC_NAME", "1 to 60 characters"));
-    }
-    let allow_signup = match values
-        .get("AGENT_WORKSPACE_OIDC_ALLOW_SIGNUP")
-        .map(String::as_str)
-    {
-        None | Some("false") => false,
-        Some("true") => true,
-        _ => return Err(invalid("OIDC_ALLOW_SIGNUP", "true or false")),
-    };
-    let join = values
-        .get("AGENT_WORKSPACE_OIDC_JOIN")
-        .map(|value| {
-            let (domain, workspace) = value
-                .split_once('=')
-                .map(|(domain, workspace)| (domain.trim(), workspace.trim()))
-                .filter(|(domain, workspace)| {
-                    domain.contains('.')
-                        && !domain.contains('@')
-                        && !workspace.is_empty()
-                        && domain
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
-                })
-                .ok_or_else(|| {
-                    invalid(
-                        "OIDC_JOIN",
-                        "domain=workspace-address, such as example.com=acme",
-                    )
-                })?;
-            Ok::<_, ConfigError>((domain.to_ascii_lowercase(), workspace.to_owned()))
-        })
-        .transpose()?;
-    Ok(Some(OidcConfig {
-        issuer: issuer.as_str().trim_end_matches('/').to_owned(),
-        client_id,
-        client_secret: SecretString::new(secret),
-        name,
-        allow_signup,
-        join,
-    }))
-}
-
 pub const WORKOS_API_BASE: &str = "https://api.workos.com";
 
 fn workos_config(
@@ -1936,14 +1867,6 @@ fn workos_config(
     if !key.trim().starts_with("sk_") {
         return Err(error());
     }
-    let allow_signup = match values
-        .get("AGENT_WORKSPACE_WORKOS_ALLOW_SIGNUP")
-        .map(String::as_str)
-    {
-        None | Some("false") => false,
-        Some("true") => true,
-        _ => return Err(error()),
-    };
     let authkit_domain = values
         .get("AGENT_WORKSPACE_WORKOS_AUTHKIT_DOMAIN")
         .map(|value| {
@@ -2001,7 +1924,6 @@ fn workos_config(
         agent_registration_enabled,
         client_id,
         api_key: SecretString::new(key.trim()),
-        allow_signup,
     }))
 }
 

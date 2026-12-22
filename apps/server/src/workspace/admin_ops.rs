@@ -246,8 +246,9 @@ tool_op!(WorkspaceUpdate {
     title: "Change workspace",
     description: "Rename the workspace or change its address, or switch its modules on or \
         off (by id from module_list, or from a preset); inProjectOnly switches them in one \
-        space. Off hides a module without deleting anything. Takes managing the workspace's \
-        settings.",
+        space. Off hides a module without deleting anything, and ends the share links to its \
+        things for good (linksEnded): switching it on again publishes nothing by itself. \
+        Takes managing the workspace's settings.",
     emits: ["workspace.updated"],
     input: module_tools::WorkspaceUpdateArguments,
     output: module_tools::WorkspaceUpdateValue,

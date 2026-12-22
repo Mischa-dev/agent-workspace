@@ -68,15 +68,28 @@ const dmRulesChanged: Handler = () => [
   direct,
 ]
 
-/** Someone's profile or avatar changed: profiles and avatars read again. */
-const profileChanged: Handler = () => [opAnswers('profile_get'), opAnswers('profile_avatar_list')]
+/**
+ * An account's profile or its agent settings changed: the profile and the
+ * settings read it again. After a rename, so does everything on hand that
+ * names the account, and nothing else.
+ */
+const profileChanged: Handler = (event) => {
+  const accountId = payloadId(event, 'accountId', 'account_id')
+  const renamed = (event.payload as { renamed?: unknown } | undefined)?.renamed === true
+  return [
+    ...['profile_get', 'profile_avatar_list', 'agent_settings_get', 'agent_history_list'].map(opAnswers),
+    ...(accountId && renamed
+      ? [{ id: `names:${accountId}`, filters: { predicate: ({ state }: { state: { data?: unknown } }) => !!JSON.stringify(state.data)?.includes(accountId) } }]
+      : []),
+  ]
+}
 
 /** A theme you made, or one the workspace offers, changed: the theme lists and that theme. */
 const themesChanged: Handler = (event) => {
   const themeId = payloadId(event, 'themeId', 'theme_id')
   const named = (query: { queryKey: readonly unknown[] }) => (query.queryKey[3] as { id?: unknown } | undefined)?.id === themeId
   return [
-    { id: 'op:theme_list', filters: { predicate: (query) => query.queryKey[0] === 'op' && query.queryKey[2] === 'theme_list' } },
+    opAnswers('theme_list'),
     ...(themeId
       ? [{ id: `theme:${themeId}`, filters: { predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === 'op' && query.queryKey[2] === 'theme_get' && named(query) } }]
       : []),
@@ -96,6 +109,7 @@ export const peopleHandlers: Record<string, Handler> = {
   'workspace_themes.changed': themesChanged,
   'message_draft.changed': ownList('message_draft_list'),
   'notification_keywords.changed': ownList('notification_keyword_list'),
+  'server_first_look.changed': ownList('server_problem_list'),
   'sidebar.changed': ownList('sidebar_list'),
   'saved_searches.changed': ownList('saved_search_list'),
   'inbox_views.changed': ownList('inbox_view_list'),

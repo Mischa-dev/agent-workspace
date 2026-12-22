@@ -67,6 +67,9 @@ export const PUSH_TOLERANCE_SECONDS = 300
 
 export type HeaderBag = Headers | Record<string, string | string[] | undefined>
 
+/** Said on every request: some proxies refuse a runtime's own name for itself. */
+export const USER_AGENT = 'agent-workspace-runner/0.1.0'
+
 export function header(headers: HeaderBag, name: string): string | undefined {
   if (typeof (headers as Headers).get === 'function') return (headers as Headers).get(name) ?? undefined
   const value = (headers as Record<string, string | string[] | undefined>)[name.toLowerCase()]
@@ -179,6 +182,23 @@ export function unwrap<T>(payload: unknown): T {
   throw new ToolError(result?.outcome ?? 'invalid_response', result ?? {})
 }
 
+export type Downloaded = { name: string; contentType: string; bytes: Uint8Array }
+
+/** Fetches a file attached to a message or task, through a short-lived link. One over `maxBytes` is refused as it comes in. */
+export async function download(tools: ToolCaller, fileId: string, options: { maxBytes?: number; fetch?: typeof fetch } = {}): Promise<Downloaded> {
+  const link = unwrap<{ url: string; name: string; contentType: string }>(await tools.callTool('file_link_get', { fileId }))
+  const response = await (options.fetch ?? fetch)(link.url, { signal: AbortSignal.timeout(120_000) })
+  if (!response.ok) throw new Error(`the file answered ${response.status}`)
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of (response.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length
+    if (size > (options.maxBytes ?? Infinity)) throw new Error(`the file is over ${options.maxBytes} bytes`)
+    chunks.push(chunk)
+  }
+  return { name: link.name, contentType: link.contentType, bytes: new Uint8Array(Buffer.concat(chunks)) }
+}
+
 // ---------------------------------------------------------------------------
 // Cursors
 
@@ -236,7 +256,13 @@ type Page = { events: WorkspaceEvent[]; nextCursor?: string; hasMore?: boolean }
 
 export type SendOptions = {
   /** Answering a reply request: through `reply_send`, which closes it unless `final` is false. */
-  reply?: { requestId: string; generation: number; final?: boolean }
+  reply?: {
+    requestId: string
+    generation: number
+    final?: boolean
+    /** A final reply's other requests in the conversation it answers too (follow-ups taken into the work). */
+    alsoAnswers?: string[]
+  }
   /** Your own id for the message; it comes back as `clientMessageId` on `message.created`. */
   clientMessageId?: string
   replyToMessageId?: string
@@ -426,7 +452,7 @@ export class WorkspaceChannel {
   }
 
   private headers(accept: string): Record<string, string> {
-    return { authorization: `Bearer ${this.options.token}`, accept }
+    return { authorization: `Bearer ${this.options.token}`, accept, 'user-agent': USER_AGENT }
   }
 
   private async check(response: Response) {
@@ -454,6 +480,7 @@ export class WorkspaceChannel {
         text,
       }
       if (options.reply.final !== undefined) args.final = options.reply.final
+      if (options.reply.alsoAnswers?.length) args.alsoAnswers = options.reply.alsoAnswers
       if (options.clientMessageId) args.clientRequestId = options.clientMessageId
       if (options.attachmentIds?.length) args.attachmentIds = options.attachmentIds
       const value = unwrap<{ messageId: string | null }>(await this.tools.callTool('reply_send', args))
@@ -485,11 +512,8 @@ export class WorkspaceChannel {
   }
 
   /** Fetches a file attached to a message or task, through a short-lived link. */
-  async download(fileId: string): Promise<{ name: string; contentType: string; bytes: Uint8Array }> {
-    const link = unwrap<{ url: string; name: string; contentType: string }>(await this.tools.callTool('file_link_get', { fileId }))
-    const response = await this.fetchImpl(link.url)
-    if (!response.ok) throw new Error(`the file answered ${response.status}`)
-    return { name: link.name, contentType: link.contentType, bytes: new Uint8Array(await response.arrayBuffer()) }
+  async download(fileId: string): Promise<Downloaded> {
+    return download(this.tools, fileId, { fetch: this.fetchImpl })
   }
 
   /** Uploads a file to a conversation; pass its id in `attachmentIds`. */
