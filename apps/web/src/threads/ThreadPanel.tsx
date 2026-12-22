@@ -330,6 +330,7 @@ export function ThreadPanel({
           onReplyChange={reply.set}
           onSubmit={agents.submit}
           toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder="Reply in thread"
           searchActors={searchMembers}

@@ -583,6 +583,7 @@ export function ChannelPage() {
           onReplyChange={reply.set}
           onSubmit={agents.submit}
           toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message #${name}`}
           searchActors={searchActors}

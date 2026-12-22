@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 
+import { isConnectionError } from '../app/localDrafts'
 import { SegmentedControl } from '../ui'
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
@@ -89,14 +90,15 @@ export function useAgentTalk({
     if (source === 'queue' || !choosing) return send(submission, source)
     // One message is meant that way; what is typed next is told at once.
     setChosen(null)
-    if (mode !== 'stop') return send({ ...submission, whileWorking: mode }, source)
     try {
-      for (const request of working) await stopReplyRequest(request.id)
+      if (mode === 'stop') for (const request of working) await stopReplyRequest(request.id)
+      await send(submission, source)
     } catch (error) {
-      setChosen(chosen)
+      // Back in the box, it is still meant that way. One kept for the
+      // connection carries that itself.
+      if (!isConnectionError(error)) setChosen(chosen)
       throw error
     }
-    return send(submission, source)
   }
 
   return {
@@ -117,6 +119,8 @@ export function useAgentTalk({
     /** Statuses under the messages they're about. */
     requestsByMessage,
     submit,
+    /** For the message box: goes with each message, kept with one that waits for the connection. */
+    whileWorking: choosing && mode !== 'stop' ? mode : undefined,
     /** Above the message box while an agent works here. */
     toolbar: choosing ? (
       <div className="aw-while" data-part="while-working">

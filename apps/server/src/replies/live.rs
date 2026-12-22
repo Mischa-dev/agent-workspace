@@ -34,8 +34,9 @@ const MAX_DETAIL_BYTES: usize = 128 * 1024;
 /// The longest answer that can be shown as it is written: a message's own
 /// limit.
 pub(crate) const MAX_DRAFT_CHARACTERS: usize = 20_000;
-/// Steps named by one live frame, so it fits a notification.
-const STEPS_PER_FRAME: usize = 12;
+/// The most bytes of words or steps one live frame carries, as JSON writes
+/// them, so that it fits a notification with the ids and the line beside it.
+const BYTES_PER_FRAME: usize = 5_000;
 /// The id a step made from a plain progress line starts with.
 const LINE: &str = "line-";
 
@@ -300,19 +301,24 @@ fn changed_words<'a>(before: &str, after: &'a str) -> Option<(usize, &'a str)> {
     Some((units, &after[bytes..]))
 }
 
-/// The most bytes of words one live frame carries.
-const WORDS_PER_FRAME: usize = 4_000;
-
 /// `words` from `at` as the pieces its frames carry, in order. Even no
 /// words make one piece: the end was taken back.
 fn pieces(at: usize, words: &str) -> Vec<(usize, &str)> {
     let mut pieces = Vec::new();
     let (mut at, mut rest) = (at, words);
     loop {
-        let mut end = rest.len().min(WORDS_PER_FRAME);
-        while !rest.is_char_boundary(end) {
-            end -= 1;
-        }
+        let mut bytes = 0;
+        let end = rest
+            .char_indices()
+            .find(|(_, character)| {
+                bytes += match character {
+                    '"' | '\\' | '\n' | '\r' | '\t' => 2,
+                    control if control.is_control() => 6,
+                    other => other.len_utf8(),
+                };
+                bytes > BYTES_PER_FRAME
+            })
+            .map_or(rest.len(), |(end, _)| end);
         let (piece, tail) = rest.split_at(end);
         pieces.push((at, piece));
         at += piece.encode_utf16().count();
@@ -321,6 +327,25 @@ fn pieces(at: usize, words: &str) -> Vec<(usize, &str)> {
             return pieces;
         }
     }
+}
+
+/// `steps` as its frames carry them, in order. No steps make one batch: the
+/// line alone.
+fn batches(steps: Vec<ReplyStep>) -> Vec<Vec<ReplyStep>> {
+    let mut batches = vec![Vec::new()];
+    let mut bytes = 0;
+    for step in steps {
+        let size = serde_json::to_string(&step).map_or(0, |step| step.len() + 1);
+        if bytes > 0 && bytes + size > BYTES_PER_FRAME {
+            batches.push(Vec::new());
+            bytes = 0;
+        }
+        bytes += size;
+        if let Some(batch) = batches.last_mut() {
+            batch.push(step);
+        }
+    }
+    batches
 }
 
 /// A claimed request, held while its work changes, and who hears of it.
@@ -547,12 +572,8 @@ pub(crate) async fn record_work(
     if shown.is_empty() && line.is_none() {
         return Ok(Told::default());
     }
-    let mut batches = shown.chunks(STEPS_PER_FRAME).collect::<Vec<_>>();
-    if batches.is_empty() {
-        batches.push(&[]);
-    }
-    let mut frames = Vec::with_capacity(batches.len());
-    for batch in batches {
+    let mut frames = Vec::new();
+    for batch in batches(shown) {
         let mut changes = json!({ "stepCount": steps.count, "steps": batch });
         if let Some(line) = line {
             changes["progress"] = json!(line);
@@ -807,6 +828,54 @@ mod tests {
     }
 
     #[test]
+    fn every_frame_fits_a_notification() {
+        let held = Held {
+            request_id: Uuid::now_v7(),
+            agent_id: Uuid::now_v7(),
+            generation: i32::MAX,
+            workspace_id: Uuid::now_v7(),
+            asked_in: Uuid::now_v7(),
+            answers_in: Uuid::now_v7(),
+            space: Uuid::now_v7(),
+            root: Uuid::now_v7(),
+            restricted: false,
+            progress_at: None,
+            lease_expires_at: Utc::now(),
+        };
+        let size = |changes: Value| {
+            serde_json::to_string(&held.frame(changes))
+                .expect("a frame as JSON")
+                .len()
+        };
+        for letter in ["語", "\u{1f600}", "\"", "a"] {
+            let line = letter.repeat(200);
+            let mut steps = Steps::default();
+            let reported = (0..MAX_STEPS_PER_REPORT)
+                .map(|index| step(&format!("{index}{}", letter.repeat(90)), Some(&line), None))
+                .collect::<Vec<_>>();
+            steps.report(&reported, Utc::now()).expect("taken");
+            let batches = batches(steps.kept.clone());
+            assert_eq!(batches.concat(), steps.kept);
+            for batch in batches {
+                let changes = json!({"stepCount": 50, "steps": batch, "progress": line});
+                assert!(size(changes) < 7_300, "{letter}");
+            }
+            let words = letter.repeat(MAX_DRAFT_CHARACTERS);
+            let pieces = pieces(0, &words);
+            assert_eq!(
+                pieces.iter().map(|(_, piece)| *piece).collect::<String>(),
+                words
+            );
+            for (at, piece) in pieces {
+                assert!(
+                    size(json!({"at": at, "text": piece, "length": 20_000})) < 7_300,
+                    "{letter}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn old_steps_are_counted_and_let_go() {
         let mut steps = Steps::default();
         for index in 0..MAX_STEPS + 5 {
@@ -891,7 +960,7 @@ mod tests {
             let (at, words) = changed_words(before, after).expect("changed");
             let mut shown = before.to_owned();
             for (at, words) in pieces(at, words) {
-                assert!(words.len() <= WORDS_PER_FRAME);
+                assert!(words.len() <= BYTES_PER_FRAME);
                 shown = apply(&shown, at, words);
             }
             assert_eq!(shown, after);

@@ -1306,11 +1306,16 @@ pub(crate) async fn reply_progress(
             return ReplyToolResult::unavailable();
         }
     };
+    // `progress_at` is when people were last told, so an agent that reports all
+    // the time still has them told every few seconds.
+    let due = held
+        .progress_at
+        .is_none_or(|last| (chrono::Utc::now() - last).num_seconds() >= PROGRESS_NOTICE_SECONDS);
     let Ok((status, lease_expires_at)) = sqlx::query_as::<_, (Option<String>, String)>(
         r#"
         UPDATE reply_requests
         SET progress_text = COALESCE($2, progress_text),
-            progress_at = now(),
+            progress_at = CASE WHEN $4 THEN now() ELSE progress_at END,
             lease_expires_at = now() + make_interval(mins => $3), updated_at = now()
         WHERE id = $1
         RETURNING progress_text, lease_expires_at::text
@@ -1319,6 +1324,7 @@ pub(crate) async fn reply_progress(
     .bind(request_id)
     .bind(line.as_deref())
     .bind(LEASE_MINUTES)
+    .bind(due)
     .fetch_one(&mut *transaction)
     .await
     else {
@@ -1336,9 +1342,6 @@ pub(crate) async fn reply_progress(
         )
         .await;
     }
-    let due = held
-        .progress_at
-        .is_none_or(|last| (chrono::Utc::now() - last).num_seconds() >= PROGRESS_NOTICE_SECONDS);
     if due
         && notify_request(
             &mut transaction,

@@ -82,7 +82,7 @@ function Chat({ replies = [], questions = [], send = vi.fn(), ...parts }: {
       {talk.live}
       {talk.toolbar}
       <p>{[...talk.requestsByMessage.keys()].join() || 'no status lines'}</p>
-      <button onClick={() => void talk.submit(written)} type="button">Send it</button>
+      <button onClick={() => void talk.submit({ ...written, whileWorking: talk.whileWorking }).catch(() => undefined)} type="button">Send it</button>
       <button onClick={() => void talk.submit(written, 'queue')} type="button">Send the waiting one</button>
     </>
   )
@@ -161,8 +161,17 @@ describe('useAgentTalk', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: 'Stop and send' }))
     fireEvent.click(screen.getByRole('button', { name: 'Send it' }))
-    await waitFor(() => expect(send).toHaveBeenLastCalledWith(written, undefined))
+    await waitFor(() => expect(send).toHaveBeenLastCalledWith({ ...written, whileWorking: undefined }, undefined))
     expect(stopReplyRequest).toHaveBeenCalledWith('r-1')
+  })
+
+  it('keeps how a refused message was meant, for sending it again', async () => {
+    const send = vi.fn(() => Promise.reject(new Error('Too long.')))
+    show(<Chat replies={[answering()]} send={send} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Do next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send it' }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Do next' })).toBeChecked())
   })
 
   it('sends a message that waited for the connection as it was meant', async () => {
