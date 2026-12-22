@@ -1,10 +1,28 @@
 /* What a task in review waits on: a mark on its card, a line on its page. */
 .aw-waiting {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   min-width: 0;
+  max-width: 180px;
   font: var(--t-small);
   color: var(--content-fg-muted);
+}
+
+.aw-waiting:empty {
+  display: none;
+}
+
+.aw-waiting .aw-taskmeta__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On a board card it has a line of its own. */
+.aw-tcard > .aw-waiting {
+  justify-self: start;
+  max-width: 100%;
 }
 
 .aw-waitingline {

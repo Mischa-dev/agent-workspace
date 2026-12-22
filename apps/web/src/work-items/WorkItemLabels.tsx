@@ -21,8 +21,8 @@ function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | nul
       const more = element.querySelector<HTMLElement>('[data-more]')
       const parentStyle = getComputedStyle(parent)
       const parentGap = parseFloat(parentStyle.columnGap) || 0
-      const siblings = [...parent.children].filter((child) => child !== element)
-      const besides = siblings.reduce((sum, child) => sum + child.getBoundingClientRect().width + parentGap, 0)
+      const siblings = [...parent.children].filter((child) => child !== element).map((child) => child.getBoundingClientRect().width)
+      const besides = siblings.reduce((sum, width) => sum + (width ? width + parentGap : 0), 0)
       const inner = parent.clientWidth - (parseFloat(parentStyle.paddingLeft) || 0) - (parseFloat(parentStyle.paddingRight) || 0)
       const gap = parseFloat(getComputedStyle(element).columnGap) || 0
       const widths = chips.map((chip) => chip.getBoundingClientRect().width)

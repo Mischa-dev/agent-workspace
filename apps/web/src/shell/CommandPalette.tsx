@@ -21,6 +21,7 @@ import { moduleSwitchable, ownerOf } from '../modules/ownership'
 import { moduleOfPath } from '../modules/pageOwners'
 import { paletteEntries } from '../modules/registry'
 import { ProjectInitials } from '../projects/ProjectInitials'
+import { chooseTheme, lookInUse, lookOf, LOOKS, themeFor, type Light } from '../theme/lookChoice'
 import { THEME_PRESETS } from '../theme/slots'
 import { useTheme } from '../theme/themeContext'
 import { Avatar, Button, Dialog, countLabel, isMac, showToast, type CommandItem } from '../ui'
@@ -39,6 +40,11 @@ import { VIEW_NAMES, viewKeys, type KeyedView } from '../views/viewKeys'
 import { parseTaskKey } from './shortcuts'
 import { projectPath, useRouteProject } from './useRouteProject'
 
+const LIGHTS = [
+  { id: 'light:light', light: 'light', label: 'Use light mode', icon: 'palette', keywords: ['light', 'theme', 'light mode'] },
+  { id: 'light:dark', light: 'dark', label: 'Use dark mode', icon: 'moon', keywords: ['dark', 'theme', 'dark mode', 'night'] },
+  { id: 'light:device', light: 'device', label: 'Match the device’s light or dark', icon: 'palette', keywords: ['theme', 'system', 'dark mode', 'light mode'] },
+] as const satisfies readonly { id: string; light: Light; label: string; icon: string; keywords: string[] }[]
 
 /** A module's palette entry (M1.4), as the menu lists it. */
 function paletteItem(entry: PaletteEntry) {
@@ -243,12 +249,12 @@ export function CommandPalette() {
       list.push({
         id: 'a:pin',
         group: 'Actions',
-        label: pinned ? `Unpin ${project.name} from the rail` : `Pin ${project.name} to the rail`,
+        label: pinned ? `Unpin ${project.name}` : `Pin ${project.name} to the top`,
         icon: 'star',
-        keywords: ['pin', 'favorite', 'rail'],
+        keywords: ['pin', 'favorite', 'sidebar'],
         onSelect: () => {
           updateNavigation({ projectId: project.id, expectedVersion: project.navigation.version, navigation: project.navigation, pinned: !pinned })
-            .then(() => showToast({ tone: 'success', title: pinned ? `${project.name} unpinned from the rail` : `${project.name} pinned to the rail` }))
+            .then(() => showToast({ tone: 'success', title: pinned ? `${project.name} unpinned` : `${project.name} pinned` }))
             .catch((reason: unknown) =>
               showToast({ tone: 'danger', title: 'The pin didn’t change', description: reason instanceof Error ? reason.message : 'Try again.' }),
             )
@@ -341,7 +347,7 @@ export function CommandPalette() {
         : []),
       ...paletteEntries('workspace').filter((entry) => !entry.part || homeExperience.shows(entry.part)).map((entry) => ({ ...paletteItem(entry), group: 'Go to', onSelect: go(entry.path) })),
       { id: 'g:search', group: 'Go to', label: 'Search', icon: 'search', shortcut: '/', onSelect: go('/search') },
-      { id: 'g:appearance', group: 'Go to', label: 'Appearance', icon: 'palette', shortcut: 'G A', keywords: ['theme', 'dark', 'light', 'density'], onSelect: go('/settings/account/appearance') },
+      { id: 'g:appearance', group: 'Go to', label: 'Appearance', icon: 'palette', shortcut: 'G A', keywords: ['theme', 'colors', 'density', 'text size'], onSelect: go('/settings/account/appearance') },
       { id: 'g:settings', group: 'Go to', label: 'Settings', icon: 'settings', keywords: ['account', 'profile', 'workspace', 'security', 'tokens'], onSelect: go('/settings') },
     )
 
@@ -393,24 +399,38 @@ export function CommandPalette() {
       }
     }
 
-    list.push({
-      id: 'theme:system',
-      group: 'Theme',
-      label: 'Use the system theme',
-      icon: 'palette',
-      keywords: ['theme', 'dark mode', 'light mode'],
-      hint: theme.theme === 'system' ? 'Current' : undefined,
-      onSelect: () => theme.setTheme('system'),
-    })
+    const inUse = lookInUse(theme)
+    for (const look of LOOKS) {
+      list.push({
+        id: `look:${look.id}`,
+        group: 'Look',
+        label: `Switch to ${look.name}`,
+        icon: 'palette',
+        keywords: ['look', 'theme', 'appearance', 'style', look.name],
+        hint: inUse.look === look.id ? 'Current' : look.note,
+        onSelect: () => chooseTheme(theme, themeFor(look.id, inUse.light), `${look.name} is on`),
+      })
+    }
+    for (const { light, ...entry } of LIGHTS) {
+      list.push({
+        ...entry,
+        group: 'Look',
+        keywords: [...entry.keywords],
+        hint: inUse.light === light ? 'Current' : undefined,
+        // A theme of your own has both halves; colors alone have one, so Quiet stands in.
+        onSelect: () => (theme.customTheme ? theme.setMode(light === 'device' ? 'system' : light) : chooseTheme(theme, themeFor(inUse.look ?? 'quiet', light))),
+      })
+    }
     for (const preset of THEME_PRESETS) {
+      if (lookOf(preset.id)) continue
       list.push({
         id: `theme:${preset.id}`,
-        group: 'Theme',
-        label: `Switch to ${preset.name}`,
+        group: 'Colors',
+        label: `Use the ${preset.name} colors`,
         icon: 'palette',
-        keywords: ['theme', preset.scheme === 'dark' ? 'dark mode' : 'light mode'],
-        hint: theme.theme === preset.id ? 'Current' : undefined,
-        onSelect: () => theme.setTheme(preset.id),
+        keywords: ['theme', 'colors', preset.name, preset.scheme === 'dark' ? 'dark mode' : 'light mode'],
+        hint: theme.theme === preset.id && !theme.customTheme ? 'Current' : undefined,
+        onSelect: () => chooseTheme(theme, preset.id, `${preset.name} colors are on`),
       })
     }
     // Typed words that aren't a place or a command: ask the assistant, in your DM with it.
@@ -459,7 +479,7 @@ export function CommandPalette() {
         },
       })
     }
-    const quiet = new Set(['Threads', 'People', 'Theme'])
+    const quiet = new Set(['Threads', 'People', 'Look', 'Colors'])
     // The project's main places; the rest (Timeline, Graph, Import a plan…) come up as you type.
     const projectFirst = new Set(['p:overview', 'p:tasks', 'p:board', 'p:pages'])
     return shownItems.filter(
