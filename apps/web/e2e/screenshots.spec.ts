@@ -63,7 +63,7 @@ const keyPages: KeyPage[] = [
   {
     name: 'project-agents',
     path: () => `/settings/projects/${seededValue('E2E_PROJECT_ID')}/agents`,
-    ready: (page) => expect(page.getByRole('heading', { name: 'Project agents' })).toBeVisible(),
+    ready: (page) => expect(page.getByRole('heading', { name: 'Started from here' })).toBeVisible(),
   },
   {
     name: 'workspace-roles',

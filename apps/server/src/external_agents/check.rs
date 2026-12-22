@@ -194,21 +194,21 @@ fn judge(facts: &Facts, now: DateTime<Utc>) -> Vec<Check> {
         }
         Some((host, heard, false)) => checks.push(match heard {
             Some(heard) if now - *heard < Duration::minutes(10) => {
-                Check::new("host", Ok, format!("{host}, the host it runs on, is on."))
+                Check::new("host", Ok, format!("{host}, where it runs, is on."))
             }
             Some(heard) => Check::new(
                 "host",
                 Problem,
                 format!(
-                    "{host}, the host it runs on, was last heard from {} ago.",
+                    "{host}, where it runs, was last heard from {} ago.",
                     span(now - *heard)
                 ),
             )
-            .fix("Turn that computer on and start its host."),
+            .fix("Turn that computer on and make sure it’s online."),
             None => Check::new(
                 "host",
                 Waiting,
-                format!("{host}, the host it runs on, hasn’t connected yet."),
+                format!("{host}, where it runs, hasn’t connected yet."),
             ),
         }),
         None if facts.has_connection => checks.push(setup(facts, now)),

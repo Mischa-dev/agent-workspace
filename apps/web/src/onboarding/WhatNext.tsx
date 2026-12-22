@@ -52,7 +52,7 @@ export function WhatNext({
         ) : null}
         {!later && onboarding.canAddAgents ? (
           <Next icon="bot" says="Each one has its own job, name and memory.">
-            <Link className="aw-row__link" to={here('/messages/agents?manage=1')}>
+            <Link className="aw-row__link" to={here('/messages/agents/new')}>
               Add another agent
             </Link>
           </Next>

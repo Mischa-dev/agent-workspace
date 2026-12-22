@@ -148,12 +148,6 @@ button.aw-onboarding__step:hover {
   color: var(--content-fg-muted);
 }
 
-.aw-onboarding__pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
 .aw-onboarding__again {
   display: grid;
   justify-items: start;
@@ -248,7 +242,7 @@ button.aw-onboarding__step:hover {
 }
 
 /* The first words with an agent. */
-.aw-hello {
+.aw-sayhi {
   display: grid;
   gap: var(--space-4);
   margin: 0;
@@ -256,31 +250,31 @@ button.aw-onboarding__step:hover {
   list-style: none;
 }
 
-.aw-hello__message {
+.aw-sayhi__message {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
 }
 
-.aw-hello__body {
+.aw-sayhi__body {
   flex: 1;
   min-width: 0;
   font: var(--t-body);
   overflow-wrap: anywhere;
 }
 
-.aw-hello__name {
+.aw-sayhi__name {
   display: block;
   font: var(--t-ui-strong);
 }
 
-.aw-hello__waiting {
+.aw-sayhi__waiting {
   padding-left: calc(32px + var(--space-3));
   font: var(--t-small);
   color: var(--content-fg-muted);
 }
 
-.aw-hello__starters {
+.aw-sayhi__starters {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -315,11 +309,7 @@ button.aw-onboarding__step:hover {
     clip-path: inset(50%);
   }
 
-  .aw-onboarding__pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .aw-hello__starters .aw-btn {
+  .aw-sayhi__starters .aw-btn {
     width: 100%;
     justify-content: flex-start;
     height: auto;

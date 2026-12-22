@@ -32,7 +32,7 @@ export function PlanThis({ projectId }: { projectId: string }) {
   if (!loaded) return null
   if (!planner) {
     return can(workspace, 'agents.create') ? (
-      <ButtonLink icon="bot" size="sm" to={here('/messages/agents?manage=1')}>
+      <ButtonLink icon="bot" size="sm" to={here('/messages/agents/new')}>
         Add an agent to plan it with
       </ButtonLink>
     ) : null

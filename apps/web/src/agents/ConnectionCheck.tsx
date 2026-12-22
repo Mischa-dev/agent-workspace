@@ -57,7 +57,7 @@ function Fix({ accountId, onNewSetupMessage, step }: { accountId: string; onNewS
     )
   }
   return (
-    <ButtonLink size="sm" to={here(step.remedy === 'settings' ? `/messages/agents/${encodeURIComponent(accountId)}` : '/messages/agents?manage=1')}>
+    <ButtonLink size="sm" to={here(`/messages/agents/${encodeURIComponent(accountId)}`)}>
       {step.remedy === 'turn_on' ? 'Turn it on' : step.remedy === 'settings' ? 'Open settings' : 'Set it up again'}
     </ButtonLink>
   )

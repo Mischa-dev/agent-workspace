@@ -7,7 +7,7 @@ import { callOp } from '../api/ops'
 import { AuthenticatedSessionProvider, type AuthenticatedSession } from '../auth/session'
 import { getConversationTimeline, sendConversationMessage } from '../conversations/api'
 import { getDirectOverview, openDm } from '../direct/api'
-import { createExternalAgentSetupLink, listExternalAgents, listSetupRecipes } from '../external-agents/api'
+import { AddAgent, type AddAgentProps } from '../agents/connect/AddAgent'
 import { getOnboarding, updateOnboarding, type FirstAgent, type Onboarding, type OnboardingStepId } from './api'
 import { OnboardingPage } from './OnboardingPage'
 
@@ -18,12 +18,8 @@ vi.mock('../api/ops', async (actual) => {
   return { ...real, callOp: call, opQuery: (name: string, input: unknown) => ({ queryKey: ['op', name, input], queryFn: () => call(name, input) }) }
 })
 vi.mock('../agents/assistant', () => ({ useAssistant: () => ({ data: { ready: false }, isPending: false }) }))
-vi.mock('../external-agents/api', async (actual) => ({
-  ...(await actual<typeof import('../external-agents/api')>()),
-  createExternalAgentSetupLink: vi.fn(),
-  listExternalAgents: vi.fn(),
-  listSetupRecipes: vi.fn(),
-}))
+// Where it runs is AddAgent's own question, with its own tests; here it only hands over what it made.
+vi.mock('../agents/connect/AddAgent', () => ({ AddAgent: vi.fn() }))
 vi.mock('../direct/api', () => ({ directQueryKey: ['direct'], getDirectOverview: vi.fn(), openDm: vi.fn() }))
 vi.mock('../conversations/api', () => ({ getConversationTimeline: vi.fn(), sendConversationMessage: vi.fn() }))
 vi.mock('../conversations/MessageContent', () => ({ MessageContent: ({ fallbackPlainText }: { fallbackPlainText: string }) => <p>{fallbackPlainText}</p> }))
@@ -109,11 +105,28 @@ describe('OnboardingPage', () => {
   afterEach(cleanup)
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(listSetupRecipes).mockResolvedValue([{ id: 'other', title: 'Another app' }])
+    vi.mocked(AddAgent).mockImplementation(({ onMade, preset }: AddAgentProps) => (
+      <button
+        onClick={() =>
+          onMade?.({
+            accountId: 'agent-1',
+            name: preset?.name ?? 'Mine',
+            handle: preset?.handle ?? 'mine',
+            link: { url: 'https://example.test/connect/agent/abc', app: 'other', expiresAt: '2026-12-21T10:30:00Z' },
+            token: null,
+            missing: null,
+            hello: null,
+          })
+        }
+        type="button"
+      >
+        Add {preset?.teammate ?? 'mine'}
+      </button>
+    ))
     vi.mocked(getDirectOverview).mockResolvedValue({ workspaceSpaceId: 'home' } as Awaited<ReturnType<typeof getDirectOverview>>)
     vi.mocked(callOp).mockImplementation(((name: string) => {
       if (name === 'teammate_list') return Promise.resolve({ teammates: [researcher] })
-      if (name === 'agent_create') return Promise.resolve({ accountId: 'agent-1' })
+      if (name === 'agent_recipe_list') return Promise.resolve({ recipes: [{ id: 'other', title: 'Another app' }] })
       if (name === 'agent_connection_get') {
         return Promise.resolve({ state: 'waiting', checks: [{ id: 'setup', state: 'waiting', says: 'Nobody has used the setup message yet.' }] })
       }
@@ -123,39 +136,29 @@ describe('OnboardingPage', () => {
 
   it('adds a ready-made agent and shows its one message with what it waits for', async () => {
     vi.mocked(getOnboarding).mockResolvedValueOnce(onboarding(['name'])).mockResolvedValue(onboarding(['name'], { agent: agent() }))
-    vi.mocked(listExternalAgents).mockResolvedValue({
-      connections: [{ id: 'c1', actorId: 'agent-1', status: 'active', version: 1, handle: 'researcher' }],
-    } as Awaited<ReturnType<typeof listExternalAgents>>)
-    vi.mocked(createExternalAgentSetupLink).mockResolvedValue({
-      setupLink: { url: 'https://example.test/connect/agent/abc', app: 'other', expiresAt: '2026-12-21T10:30:00Z' },
-    } as Awaited<ReturnType<typeof createExternalAgentSetupLink>>)
     renderPage()
 
     const steps = within(await screen.findByRole('navigation', { name: 'Setup steps' }))
     expect(steps.getAllByRole('button')).toHaveLength(3)
     expect(steps.getByRole('button', { name: /Your first agent/ })).toHaveAttribute('aria-current', 'step')
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Researcher' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose where it runs' }))
+    expect(await screen.findByRole('heading', { name: 'Where should Researcher run?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add researcher' }))
 
     expect(await screen.findByText(/https:\/\/example\.test\/connect\/agent\/abc/)).toBeInTheDocument()
     expect(await screen.findByText('Nobody has used the setup message yet.')).toBeInTheDocument()
-    const made = vi.mocked(callOp).mock.calls.find(([name]) => name === 'agent_create')
-    expect(made?.[1]).toMatchObject({ displayName: 'Researcher', handle: 'researcher', teammate: 'researcher' })
   })
 
   it('keeps to the agent just added when another is connected already', async () => {
     const otto = agent({ accountId: 'agent-0', name: 'Otto', handle: 'otto', teammate: null, connected: true })
     vi.mocked(getOnboarding).mockResolvedValue(onboarding(['name', 'agent'], { agent: otto }))
-    vi.mocked(listExternalAgents).mockResolvedValue({
-      connections: [{ id: 'c1', actorId: 'agent-1', status: 'active', version: 1, handle: 'researcher' }],
-    } as Awaited<ReturnType<typeof listExternalAgents>>)
-    vi.mocked(createExternalAgentSetupLink).mockResolvedValue({
-      setupLink: { url: 'https://example.test/connect/agent/abc', app: 'other', expiresAt: '2026-12-21T10:30:00Z' },
-    } as Awaited<ReturnType<typeof createExternalAgentSetupLink>>)
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: /Your first agent/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Add a different one' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Researcher' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose where it runs' }))
+    expect(await screen.findByRole('heading', { name: 'Where should Researcher run?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add researcher' }))
 
     expect(await screen.findByRole('heading', { name: 'Connect Researcher' })).toBeInTheDocument()
     expect(screen.getByText(/https:\/\/example\.test\/connect\/agent\/abc/)).toBeInTheDocument()

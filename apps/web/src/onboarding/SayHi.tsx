@@ -101,17 +101,17 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
         </div>
       </div>
       {messages.length ? (
-        <ol aria-label={`You and ${agent.name}`} aria-live="polite" className="aw-hello" data-part="first-chat">
+        <ol aria-label={`You and ${agent.name}`} aria-live="polite" className="aw-sayhi" data-part="first-chat">
           {messages.slice(-SHOWN).map((message) => (
-            <li className="aw-hello__message" data-mine={message.author.id === user.actorId || undefined} key={message.id}>
+            <li className="aw-sayhi__message" data-mine={message.author.id === user.actorId || undefined} key={message.id}>
               <Avatar
                 kind={message.author.id === user.actorId ? 'person' : 'agent'}
                 name={message.author.displayName}
                 seed={message.author.id}
                 size={32}
               />
-              <div className="aw-hello__body">
-                <strong className="aw-hello__name">{message.author.displayName}</strong>
+              <div className="aw-sayhi__body">
+                <strong className="aw-sayhi__name">{message.author.displayName}</strong>
                 <MessageContent
                   actors={message.mentionedActors}
                   content={message.content}
@@ -123,7 +123,7 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
             </li>
           ))}
           {mine && !answered ? (
-            <li className="aw-hello__waiting">{asked?.status === 'claimed' ? `${agent.name} is writing a reply…` : `Waiting for ${agent.name} to reply`}</li>
+            <li className="aw-sayhi__waiting">{asked?.status === 'claimed' ? `${agent.name} is writing a reply…` : `Waiting for ${agent.name} to reply`}</li>
           ) : null}
         </ol>
       ) : null}
@@ -142,7 +142,7 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
       ) : (
         <form className="aw-onboarding__form" onSubmit={submit}>
           {starters.length ? (
-            <div aria-label="Things to say" className="aw-hello__starters" role="group">
+            <div aria-label="Things to say" className="aw-sayhi__starters" role="group">
               {starters.map((starter) => (
                 <Button
                   key={starter}

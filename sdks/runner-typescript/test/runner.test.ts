@@ -120,6 +120,7 @@ function fakeMcp(tools: Record<string, (args: Record<string, unknown>) => unknow
     const message = JSON.parse(String(init.body)) as { id?: number; method: string; params?: { name: string; arguments: Record<string, unknown> } }
     const headers = init.headers as Record<string, string>
     assert.equal(headers.authorization, 'Bearer token-1')
+    assert.match(headers['user-agent'], /^agent-workspace-runner\/\d/)
     sessions.push(headers['mcp-session-id'] ?? null)
     if (message.id === undefined) return new Response(null, { status: 202 })
     let result: unknown = {}
@@ -278,6 +279,7 @@ function fakeServer(options: { stream?: boolean; tools?: Record<string, (args: R
     if (url.pathname === '/files/f1') return new Response('hello', { headers: { 'content-type': 'text/plain' } })
     const headers = init.headers as Record<string, string>
     assert.equal(headers.authorization, 'Bearer token-1')
+    assert.match(headers['user-agent'], /^agent-workspace-runner\/\d/)
     reads.push({ accept: headers.accept, lastEventId: headers['last-event-id'] ?? null, cursor: url.searchParams.get('cursor') })
     if (reads.length > 1) {
       // Nothing more: answer an empty page (or end the stream) after the first read.

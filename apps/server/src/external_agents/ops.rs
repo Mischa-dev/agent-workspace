@@ -24,6 +24,9 @@ pub fn register_ops(registry: &mut crate::ops::Registry) {
         .add::<AgentCreate>()
         .add::<super::teammates::TeammateList>()
         .add::<super::check::AgentConnectionGet>()
+        .add::<super::hello::AgentHelloAsk>()
+        .add::<super::history::AgentHistoryList>()
+        .add::<super::setup::AgentPlaceSet>()
         .add::<super::scope::AgentScopeGet>();
 }
 
@@ -35,9 +38,10 @@ pub struct AgentCreate;
 pub struct AgentCreateInput {
     /// Its name here.
     pub display_name: String,
-    /// Its handle here, for mentions.
-    pub handle: String,
-    /// Its credential's label. Defaults to the display name.
+    /// Its handle here, for mentions. Left out: a free one made from its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// Its credential's label. Defaults to its handle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_name: Option<String>,
     /// Its role here. Default: the workspace's default role.
@@ -58,7 +62,17 @@ pub struct AgentCreateInput {
     /// it later with agent_settings_set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// Where it runs, set up in the same step; the answer then has no
+    /// credential. Left out: you get its credential and connect it yourself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<super::setup::AgentSetup>,
+    /// Projects it joins at once, as a member. Takes managing their members.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<IdRef>,
 }
+
+/// The most projects an agent joins as it is made.
+pub(crate) const MAX_JOINS: usize = 100;
 
 impl Targeted for AgentCreateInput {
     fn target(&self) -> Target {
@@ -83,6 +97,10 @@ pub struct AgentCreateView {
     pub credential: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credential_expires_at: Option<String>,
+    /// With a setup in an app: the link to paste there, in the answer that
+    /// made the agent only. agent_place_set makes another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<super::setup::SetupLink>,
 }
 
 impl Operation for AgentCreate {
@@ -116,28 +134,29 @@ impl Operation for AgentCreate {
                 "Give a name of 1 to 80 characters on one line.",
             ));
         }
-        let handle = crate::workspace::normalize_handle(&input.handle).map_err(|_| {
-            OpError::invalid(
-                "handle",
-                "Use 2 to 32 lowercase letters, digits, - or _, starting with a letter or digit.",
-            )
-        })?;
+        let handle = input
+            .handle
+            .as_deref()
+            .map(crate::workspace::normalize_handle)
+            .transpose()
+            .map_err(|_| {
+                OpError::invalid(
+                    "handle",
+                    "Use 2 to 32 lowercase letters, digits, - or _, starting with a letter or digit.",
+                )
+            })?;
         let connection_name = input
             .connection_name
             .as_deref()
-            .unwrap_or(&display_name)
-            .trim()
-            .to_owned();
-        if connection_name.is_empty()
-            || connection_name.chars().count() > 80
-            || !connection_name
-                .chars()
-                .enumerate()
-                .all(|(index, character)| {
+            .map(|name| name.trim().to_owned());
+        if connection_name.as_deref().is_some_and(|name| {
+            name.is_empty()
+                || name.chars().count() > 80
+                || !name.chars().enumerate().all(|(index, character)| {
                     character.is_ascii_alphanumeric()
                         || (index > 0 && matches!(character, '.' | '_' | '-' | ' '))
                 })
-        {
+        }) {
             return Err(OpError::invalid(
                 "connectionName",
                 "Use 1 to 80 letters, digits, spaces, ., _ or -, starting with a letter or digit.",
@@ -155,9 +174,16 @@ impl Operation for AgentCreate {
             )
         })?;
         let start = teammates::start(input.teammate.as_deref(), input.instructions.as_deref())?;
+        if input.joins.len() > MAX_JOINS {
+            return Err(OpError::invalid(
+                "joins",
+                "Name at most 100 projects, and add it to the others after.",
+            ));
+        }
         let workspace_id = call.ctx.workspace_id;
         let caller = call.ctx.caller.clone();
         let request_id = call.ctx.request_id.clone();
+        let state = call.state;
         let tx = call.tx().await?;
         if let Some(request_id) = request_id.as_deref() {
             let made = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
@@ -179,6 +205,7 @@ impl Operation for AgentCreate {
                     space_id,
                     credential: None,
                     credential_expires_at: None,
+                    link: None,
                 });
             }
         }
@@ -226,6 +253,10 @@ impl Operation for AgentCreate {
                 Owner::Account(owner.id())
             }
         };
+        let handle = match handle {
+            Some(handle) => handle,
+            None => free_handle(tx, workspace_id, &display_name).await?,
+        };
         let taken = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM organization_actor_profiles \
              WHERE organization_id = $1 AND lower(handle) = lower($2))",
@@ -266,6 +297,13 @@ impl Operation for AgentCreate {
         .map_err(super::map_database_error)?;
         teammates::give(tx, account_id, &start).await?;
         let space_id = engine::join_workspace_space(tx, workspace_id, account_id).await?;
+        for space in &input.joins {
+            crate::spaces::members::add_new(tx, caller.account_id, space.id(), account_id).await?;
+        }
+        let connection_name = match connection_name {
+            Some(name) => name,
+            None => free_label(tx, space_id, &handle).await?,
+        };
         let (connection_id, credential) = super::connect(
             tx,
             workspace_id,
@@ -284,6 +322,25 @@ impl Operation for AgentCreate {
                 .await
                 .map_err(AppError::from)?;
         }
+        let link = match &input.setup {
+            None => None,
+            Some(setup) => {
+                if setup.computer.is_some() {
+                    on_ones_own_computer(tx, setup, account_id).await?;
+                }
+                super::setup::apply(
+                    tx,
+                    state,
+                    caller.account_id,
+                    workspace_id,
+                    account_id,
+                    setup,
+                )
+                .await?
+            }
+        };
+        // Signed in by its setup: the first credential went with it.
+        let credential = input.setup.is_none().then_some(credential);
         call.audit_target(
             "account",
             account_id,
@@ -293,14 +350,87 @@ impl Operation for AgentCreate {
                 "connectionId": connection_id,
                 "scopes": scopes,
                 "teammate": input.teammate,
+                "joins": input.joins.iter().map(|space| space.id()).collect::<Vec<_>>(),
             }),
         );
         Ok(AgentCreateView {
             account_id,
             connection_id,
             space_id,
-            credential: Some(credential.token),
-            credential_expires_at: Some(credential.expires_at),
+            credential_expires_at: credential
+                .as_ref()
+                .map(|credential| credential.expires_at.clone()),
+            credential: credential.map(|credential| credential.token),
+            link,
         })
     }
+}
+
+/// A handle for `name` nobody in the workspace has.
+async fn free_handle(
+    connection: &mut sqlx::PgConnection,
+    workspace_id: Uuid,
+    name: &str,
+) -> Result<String, AppError> {
+    let base = crate::agent_profiles::handle_from(name);
+    let taken = sqlx::query_scalar::<_, String>(
+        "SELECT lower(handle) FROM organization_actor_profiles \
+         WHERE organization_id = $1 AND starts_with(lower(handle), $2)",
+    )
+    .bind(workspace_id)
+    .bind(&base)
+    .fetch_all(connection)
+    .await?;
+    // One more than the handles that start like it is always enough to try.
+    Ok(std::iter::once(base.clone())
+        .chain((2..).map(|number| format!("{base}-{number}")))
+        .take(taken.len() + 1)
+        .find(|handle| !taken.contains(handle))
+        .unwrap_or(base))
+}
+
+/// A label for the credential nothing in the space has: the handle, or,
+/// where an agent that had it before was renamed or removed, the handle with
+/// something after it.
+async fn free_label(
+    connection: &mut sqlx::PgConnection,
+    space_id: Uuid,
+    handle: &str,
+) -> Result<String, AppError> {
+    let taken = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM external_agent_connections \
+         WHERE project_id = $1 AND connection_name = $2)",
+    )
+    .bind(space_id)
+    .bind(handle)
+    .fetch_one(connection)
+    .await?;
+    Ok(if taken {
+        format!("{handle}-{}", Uuid::now_v7().simple())
+    } else {
+        handle.to_owned()
+    })
+}
+
+/// An agent on somebody's own computer works with that person's files, so
+/// to begin with only its managers can ask it. Who can ask is on its page.
+async fn on_ones_own_computer(
+    connection: &mut sqlx::PgConnection,
+    setup: &super::setup::AgentSetup,
+    account_id: Uuid,
+) -> Result<(), AppError> {
+    let host = setup
+        .computer
+        .as_ref()
+        .map(|computer| computer.host_id.id());
+    sqlx::query(
+        "UPDATE actors SET who_can_ask = 'owner', settings_version = settings_version + 1 \
+         WHERE id = $1 AND EXISTS (SELECT 1 FROM hosts \
+             WHERE id = $2 AND owner_account_id IS NOT NULL)",
+    )
+    .bind(account_id)
+    .bind(host)
+    .execute(connection)
+    .await?;
+    Ok(())
 }

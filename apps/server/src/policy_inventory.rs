@@ -883,12 +883,25 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
         "/api/v1/host/heartbeat",
         HostCredential
     ),
+    boundary_route!("hosts/routes", Post, "/api/v1/host/leave", HostCredential),
     boundary_route!("hosts/routes", Post, "/api/v1/host/windows", HostCredential),
     boundary_route!("hosts/routes", Post, "/api/v1/host/notices", HostCredential),
     boundary_route!(
         "hosts/routes",
         Post,
         "/api/v1/host/agents/register",
+        HostCredential
+    ),
+    boundary_route!(
+        "hosts/routes",
+        Post,
+        "/api/v1/host/agents/credential",
+        HostCredential
+    ),
+    boundary_route!(
+        "hosts/routes",
+        Post,
+        "/api/v1/host/agents/adopt",
         HostCredential
     ),
     boundary_route!(

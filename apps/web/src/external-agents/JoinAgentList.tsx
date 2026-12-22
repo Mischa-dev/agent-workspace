@@ -4,11 +4,11 @@ import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { useOp } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
-import { Avatar, Button, showToast } from '../ui'
+import { Avatar, Button, Row, RowList, showToast } from '../ui'
 import { useJoinableAccounts } from './addPaths'
 
 /**
- * A2.18: "Add one you already have": agents and apps you manage in other
+ * "Yours in another workspace": agents and apps you manage in other
  * workspaces, added here with the workspace's role for new agents. A
  * workspace that asks an admin first says so, and the agent arrives once
  * they approve.
@@ -31,13 +31,14 @@ export function JoinAgentList({ projectId }: { projectId: string }) {
   })
   if (accounts.length === 0) return null
   return (
-    <ul className="aw-agents__joinable">
-        {accounts.map((account) => (
-          <li className="aw-agents__joinable-row" key={account.accountId}>
-            <Avatar kind="agent" name={account.displayName} seed={account.accountId} size={28} />
-            <span className="aw-agents__joinable-name">
-              <strong>{account.displayName}</strong> <span className="aw-agents__joinable-handle">@{account.handle}</span>
-            </span>
+    <RowList label="Your agents in other workspaces">
+      {accounts.map((account) => (
+        <Row
+          key={account.accountId}
+          leading={<Avatar kind="agent" name={account.displayName} seed={account.accountId} size={28} />}
+          meta={account.handleTaken ? `Someone here is already @${account.handle}.` : `@${account.handle}`}
+          title={account.displayName}
+          actions={
             <Button
               busy={add.isPending && add.variables?.account === account.accountId}
               disabled={add.isPending || account.handleTaken}
@@ -47,12 +48,12 @@ export function JoinAgentList({ projectId }: { projectId: string }) {
                   { onError: (error) => toastError(`${account.displayName} wasn’t added`, error) },
                 )
               }
-              title={account.handleTaken ? `Someone here is already @${account.handle}.` : undefined}
             >
               Add
             </Button>
-          </li>
-        ))}
-    </ul>
+          }
+        />
+      ))}
+    </RowList>
   )
 }

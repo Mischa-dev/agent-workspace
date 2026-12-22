@@ -1039,8 +1039,8 @@ impl Operation for AgentActionRun {
         let caller = call.ctx.caller.clone();
         let tx = call.tx().await?;
         let input_value = input.input.unwrap_or_else(|| json!({}));
-        if serde_json::to_vec(&input_value).map_or(true, |bytes| bytes.len() > 16 * 1024) {
-            return Err(OpError::invalid("input", "Keep the input under 16 KB."));
+        if serde_json::to_vec(&input_value).map_or(true, |bytes| bytes.len() > 60 * 1024) {
+            return Err(OpError::invalid("input", "Keep the input under 60 KB."));
         }
         let (host_id, reference) = match (input.account, input.host) {
             (Some(account), None) => {
