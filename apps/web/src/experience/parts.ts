@@ -109,6 +109,7 @@ export const PART_IDS = [
   'workspace.hosts',
   'workspace.computers',
   'workspace.agent_controls',
+  'agent_home.machine',
   'workspace.budgets',
   'workspace.start_calls',
   'workspace.agent_connection',

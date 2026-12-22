@@ -1,0 +1,52 @@
+.aw-machines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.aw-machine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.aw-machine__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aw-machine__head h2 {
+  margin: 0;
+  font: var(--t-ui-strong);
+  color: var(--content-fg);
+}
+
+.aw-machine__when {
+  margin-inline-end: auto;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-machine__problems {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+  font: var(--t-small);
+  color: var(--danger);
+}
+
+.aw-machine__code {
+  display: block;
+  overflow-wrap: anywhere;
+  font: var(--t-code);
+  color: var(--content-fg-muted);
+}
+
+.aw-machine__undo,
+.aw-machine__ports {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}

@@ -792,6 +792,13 @@
       "default": true
     },
     {
+      "id": "agent_home.machine",
+      "group": "workspace",
+      "label": "An agent’s machine",
+      "description": "In an agent’s home in Messages: the machine it runs on, what it keeps running there, and its changes with how to undo each.",
+      "default": true
+    },
+    {
       "id": "workspace.budgets",
       "group": "workspace",
       "label": "Budgets",

@@ -542,6 +542,8 @@ export type LiveSource = { address?: string | null; checkedAt?: string | null; f
 
 export type LiveWork = { commit?: string | null; name?: string | null; since: string }
 
+export type MachineView = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 
 export type ManifestSummary = { accountName: string; description: string; digest: string; events: string[]; fileSource?: boolean; frameOrigins: string[]; key: string; kinds: string[]; name: string; operations: OperationSummary[]; panels: PanelSummary[]; publisher?: string | null; scopes: ScopeView[]; version: string }
@@ -2234,6 +2236,18 @@ export type LinkAttachmentRemoveInput = { linkId: string }
 
 export type LinkAttachmentRemoveOutput = { linkId: string; removed: boolean }
 
+export type MachineDeleteInput = { account?: string | null; machine: string }
+
+export type MachineDeleteOutput = { forgotten: boolean }
+
+export type MachineListInput = { account?: string | null }
+
+export type MachineListOutput = { machines: MachineView[] }
+
+export type MachineReportInput = { machine: string; report: unknown }
+
+export type MachineReportOutput = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+
 export type MemoryPageGetInput = { conversation?: string | null; space?: string | null }
 
 export type MemoryPageGetOutput = { page?: MemoryPageView | null }
@@ -3711,6 +3725,9 @@ export type Operations = {
   link_attachment_get: { input: LinkAttachmentGetInput; output: LinkAttachmentGetOutput }
   link_attachment_list: { input: LinkAttachmentListInput; output: LinkAttachmentListOutput }
   link_attachment_remove: { input: LinkAttachmentRemoveInput; output: LinkAttachmentRemoveOutput }
+  machine_delete: { input: MachineDeleteInput; output: MachineDeleteOutput }
+  machine_list: { input: MachineListInput; output: MachineListOutput }
+  machine_report: { input: MachineReportInput; output: MachineReportOutput }
   memory_page_get: { input: MemoryPageGetInput; output: MemoryPageGetOutput }
   memory_page_set: { input: MemoryPageSetInput; output: MemoryPageSetOutput }
   message_delete: { input: MessageDeleteInput; output: MessageDeleteOutput }
