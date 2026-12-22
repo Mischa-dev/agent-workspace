@@ -418,7 +418,8 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
     let recent = task(&world, "WORK", "Landed while it was in review").await;
     let merging = task(&world, "WORK", "Merged by its pull request").await;
     let open = task(&world, "WORK", "One pull request still open").await;
-    for done in [old, recent, merging, open] {
+    let undone = task(&world, "WORK", "Taken back again").await;
+    for done in [old, recent, merging, open, undone] {
         moved(&world, rook, done, "review").await;
     }
     let now = Utc::now();
@@ -454,12 +455,23 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
                 &format!("{}: recent", key(&world, recent).await),
                 now,
             ),
+            commit(
+                &"e".repeat(40),
+                &format!("Speed it up ({})", key(&world, undone).await),
+                now,
+            ),
+            commit(
+                &"f".repeat(40),
+                &format!("Revert \"Speed it up ({})\"", key(&world, undone).await),
+                now + Duration::minutes(5),
+            ),
         ],
     )
     .await;
     settle(&world).await;
     assert_eq!(category(&world, old).await, "review");
     assert_eq!(category(&world, recent).await, "completed");
+    assert_eq!(category(&world, undone).await, "review", "taken back");
 
     // The next one holds a merge: its task is found by the pull request,
     // and went to verification on the merge.

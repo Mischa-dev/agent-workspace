@@ -6,7 +6,7 @@ import { opQuery, useOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { memoryKeys, updatePage } from '../memory/api'
-import { AskAgentDialog } from '../pieces/AskAgentDialog'
+import { AskAgent } from '../pieces/AskAgent'
 import { thingUrl } from '../pieces/resourceActions'
 import { hrefFor } from '../app/thingHref'
 import { Banner, Button, Dialog, Icon, Row, RowList, SelectField, describeError, formatFullDate, formatRelative, showToast } from '../ui'
@@ -88,7 +88,7 @@ export default function DocFreshness({ canEdit, page }: { canEdit: boolean; page
           'Check it before relying on it.'
         )}
       </Banner>
-      {asking ? <AskAgentDialog onClose={() => setAsking(false)} text={updateText(page.title, thingUrl('page', page.id), reason)} title="Ask for an update" /> : null}
+      {asking ? <AskAgent onClose={() => setAsking(false)} text={updateText(page.title, thingUrl('page', page.id), reason)} title="Ask for an update" /> : null}
     </>
   )
 }

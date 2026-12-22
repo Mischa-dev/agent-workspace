@@ -7,6 +7,7 @@ import { opQuery, useOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { spaceHref } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
+import { AskAgent } from '../pieces/AskAgent'
 import { readyStores, resourceItem, resourceMenu, thingUrl, useFileStores } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
@@ -20,7 +21,6 @@ import { OUT_OF_DATE, outOfDateChip, sortText, updateText } from './freshnessMod
 import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
 
-const AskAgentDialog = lazy(() => import('../pieces/AskAgentDialog').then((module) => ({ default: module.AskAgentDialog })))
 const ReportsDialog = lazy(() => import('./DocFreshness').then((module) => ({ default: module.ReportsDialog })))
 const BringInDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.BringInDialog })))
 
@@ -336,9 +336,7 @@ function Docs({ projectId }: { projectId: string }) {
         </div>
       ) : null}
       {open?.dialog === 'ask' ? (
-        <Suspense fallback={null}>
-          <AskAgentDialog onClose={() => setOpen(null)} text={open.text} title={open.title} />
-        </Suspense>
+        <AskAgent onClose={() => setOpen(null)} text={open.text} title={open.title} />
       ) : null}
       {open?.dialog === 'reports' && list.data ? (
         <Suspense fallback={null}>

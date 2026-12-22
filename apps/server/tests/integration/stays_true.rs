@@ -315,6 +315,25 @@ async fn a_document_says_when_it_is_out_of_date() {
     .await
     .expect("edited");
     assert!(why("owner", &better).await.is_null());
+
+    // What is known about it goes along when it moves.
+    ok(&mark("owner", &better, json!({ "mark": "report" })).await);
+    let mine = personal_space(&world, "owner").await;
+    ok(&op(
+        &world,
+        "owner",
+        "doc_move",
+        json!({ "id": better, "toSpaceId": mine }),
+    )
+    .await);
+    assert_eq!(entry(&world, "owner", &mine, &better).await["report"], true);
+    let space: String =
+        sqlx::query_scalar("SELECT space_id::text FROM doc_upkeep WHERE thing_id = $1::uuid")
+            .bind(&better)
+            .fetch_one(world.pool())
+            .await
+            .expect("upkeep");
+    assert_eq!(space, mine);
     world.finish().await;
 }
 

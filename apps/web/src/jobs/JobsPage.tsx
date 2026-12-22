@@ -11,7 +11,7 @@ import { describeSchedule, type Schedule } from '../automations/schedule'
 import { sendConversationMessage } from '../conversations/api'
 import type { ConversationKind } from '../conversations/types'
 import { openDm } from '../direct/api'
-import { AskAgentDialog } from '../pieces/AskAgentDialog'
+import { AskAgent } from '../pieces/AskAgent'
 import { projectLocationHref } from '../projects/locations'
 import { projectSettingsHref } from '../settings/paths'
 import { deviceTimeZone } from '../settings/timeZones'
@@ -232,7 +232,7 @@ export function JobsPage() {
           ready={open.dialog === 'new' ? open.ready : undefined}
         />
       ) : null}
-      {open?.dialog === 'fix' ? <AskAgentDialog onClose={() => setOpen(null)} text={fixText(open.job)} title={`Fix “${open.job.name}”`} /> : null}
+      {open?.dialog === 'fix' ? <AskAgent onClose={() => setOpen(null)} text={fixText(open.job)} title={`Fix “${open.job.name}”`} /> : null}
       {open?.dialog === 'delete' ? (
         <ConfirmDialog busy={remove.isPending} confirmLabel="Delete job" onClose={() => setOpen(null)} onConfirm={() => remove.mutate(open.job)} open title={`Delete ${open.job.name}?`}>
           It stops for good. What agents already answered stays in the conversation.

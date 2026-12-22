@@ -7,12 +7,12 @@ import { useWorkspaceId } from '../app/workspace'
 import { Banner, Button, Dialog, SegmentedControl, Section, StatusChip, TextArea, TextField, describeError, showToast } from '../ui'
 import { DatePicker, formatDateLabel } from '../ui/pickers'
 import { relativeDay } from '../ui/time'
-import { AskAgentDialog } from '../pieces/AskAgentDialog'
+import { AskAgent } from '../pieces/AskAgent'
 import { HEALTHS, freshText, healthTone, type Health, type OfferedUpdate } from './projectStatusModel'
 import { UpdateLine } from './UpdateLine'
 import './projectStatus.css'
 
-const Markdown = lazy(() => import('../ui/markdown').then((module) => ({ default: module.Markdown })))
+const Markdown = lazy(() => import('../ui/markdown/Markdown').then((module) => ({ default: module.Markdown })))
 
 /**
  * A project's status on its home (T1.43): its health, target date and lead,
@@ -81,7 +81,7 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
         )}
       </div>
       {posting ? <PostUpdateDialog current={data.health as Health | undefined} offer={posting.offer} onClose={() => setPosting(null)} projectId={projectId} workspaceId={workspaceId} /> : null}
-      {asking ? <AskAgentDialog onClose={() => setAsking(false)} text={freshText(projectName)} title="Ask for a fresh update" /> : null}
+      {asking ? <AskAgent onClose={() => setAsking(false)} text={freshText(projectName)} title="Ask for a fresh update" /> : null}
     </Section>
   )
 }

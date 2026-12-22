@@ -304,6 +304,12 @@ fn merged_pull_request(subject: &str) -> Option<i64> {
         .flatten()
 }
 
+/// What a commit's first line says it takes back: `Revert "Fix it (#12)"`.
+fn taken_back(subject: &str) -> Option<&str> {
+    let quoted = subject.strip_prefix("Revert \"")?;
+    Some(quoted.rsplit_once('"').map_or(quoted, |(inner, _)| inner))
+}
+
 /// Finds the tasks a release's commits name and holds them for settling.
 /// Returns how many there were.
 pub async fn read_commits(
@@ -322,7 +328,20 @@ pub async fn read_commits(
     };
     let mut keys = std::collections::HashMap::<String, DateTime<Utc>>::new();
     let mut numbers = std::collections::HashMap::<i64, DateTime<Utc>>::new();
+    // Work a later commit took back isn't live, whatever else names it.
+    let mut undone_keys = std::collections::HashMap::<String, DateTime<Utc>>::new();
+    let mut undone_numbers = std::collections::HashMap::<i64, DateTime<Utc>>::new();
     for commit in commits {
+        if let Some(undone) = taken_back(&commit.subject) {
+            for key in crate::github::task_keys_in(undone) {
+                let at = undone_keys.entry(key).or_insert(commit.landed_at);
+                *at = (*at).max(commit.landed_at);
+            }
+            if let Some(number) = merged_pull_request(undone) {
+                undone_numbers.insert(number, commit.landed_at);
+            }
+            continue;
+        }
         for key in crate::github::task_keys_in(&commit.subject) {
             let landed = keys.entry(key).or_insert(commit.landed_at);
             *landed = (*landed).max(commit.landed_at);
@@ -344,6 +363,7 @@ pub async fn read_commits(
     }
     let shas = commits
         .iter()
+        .filter(|commit| taken_back(&commit.subject).is_none())
         .map(|commit| commit.sha.clone())
         .collect::<Vec<_>>();
     let numbered = numbers.keys().copied().collect::<Vec<_>>();
@@ -368,7 +388,19 @@ pub async fn read_commits(
     .fetch_all(&mut *connection)
     .await?;
     for (task, number, merged_at) in linked {
-        hold(task, numbers.get(&number).copied().unwrap_or(merged_at));
+        let landed = numbers.get(&number).copied().unwrap_or(merged_at);
+        if undone_numbers.get(&number).is_none_or(|at| *at < landed) {
+            hold(task, landed);
+        }
+    }
+    let named = undone_keys.keys().cloned().collect::<Vec<_>>();
+    for (task, key) in tasks_with_keys(connection, space_id, &named).await? {
+        if tasks
+            .get(&task)
+            .is_some_and(|landed| *landed <= undone_keys[&key])
+        {
+            tasks.remove(&task);
+        }
     }
     let tasks = tasks
         .into_iter()
@@ -419,6 +451,17 @@ mod tests {
         assert_eq!(merged_pull_request("Fix #12 at last"), None);
         assert_eq!(merged_pull_request("Fix it (#12, #13)"), None);
         assert_eq!(merged_pull_request("(#0)"), None);
+    }
+
+    #[test]
+    fn a_revert_says_what_it_takes_back() {
+        assert_eq!(
+            taken_back("Revert \"Fix the board (AWD-7) (#412)\" (#415)"),
+            Some("Fix the board (AWD-7) (#412)")
+        );
+        // Bringing it back is new work, and a sentence isn't a revert.
+        assert_eq!(taken_back("Reapply \"Fix the board (AWD-7)\""), None);
+        assert_eq!(taken_back("Revert the board (AWD-7)"), None);
     }
 
     #[test]
