@@ -253,6 +253,20 @@ describe('StructuredComposer', () => {
     expect(window.localStorage.length).toBe(0)
   })
 
+  it('sends what waited for the connection the way it was meant for a working agent', async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(undefined)
+    const box = (whileWorking?: 'queue') => <StructuredComposer draftKey="channel-3" onSubmit={onSubmit} searchActors={vi.fn()} whileWorking={whileWorking} />
+    const { rerender } = render(box('queue'))
+    type('Then the changelog')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    rerender(box())
+    await waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith(expect.anything(), 'queue'))
+    const [first, retry] = onSubmit.mock.calls.map(([submission]) => submission)
+    expect(first.whileWorking).toBe('queue')
+    expect(retry).toMatchObject({ idempotencyKey: first.idempotencyKey, whileWorking: 'queue' })
+    window.localStorage.clear()
+  })
+
   it('keeps a failed send as the draft when the box closed while it was sending', async () => {
     let refuse: (reason: Error) => void = () => undefined
     const onSubmit = vi.fn(() => new Promise<void>((_, reject) => (refuse = reject)))

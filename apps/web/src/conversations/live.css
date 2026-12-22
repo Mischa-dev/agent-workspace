@@ -1,0 +1,211 @@
+/* Agents at work in a conversation (AWD-350): an answer as it is written,
+   the steps behind it, and how a message sent meanwhile reaches it. */
+
+.aw-live__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-live__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+button.aw-live__toggle {
+  cursor: pointer;
+}
+
+button.aw-live__toggle:hover .aw-live__doing {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.aw-live__toggle > :is(svg, .aw-dots) {
+  flex: none;
+}
+
+/* One line, whatever the step is called. */
+.aw-live__doing {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--content-fg);
+}
+
+.aw-live__facts {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aw-live__error {
+  margin: var(--space-1) 0 0;
+  font: var(--t-small);
+  color: var(--danger);
+}
+
+.aw-live__steps {
+  margin-block: var(--space-1) var(--space-2);
+}
+
+.aw-live__words {
+  margin-top: var(--space-1);
+}
+
+/* Steps: a quiet list down one rule. */
+.aw-steps {
+  display: grid;
+  gap: var(--space-half);
+  max-width: var(--size-measure);
+  margin: var(--space-1) 0;
+  padding: 0 0 0 var(--space-3);
+  border-left: 1px solid var(--content-border);
+  list-style: none;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-steps__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 24px;
+  padding: var(--space-half) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+button.aw-steps__line {
+  cursor: pointer;
+}
+
+button.aw-steps__line:hover {
+  color: var(--content-fg);
+}
+
+.aw-steps__icon,
+.aw-steps__more {
+  flex: none;
+  margin-top: 3px;
+}
+
+.aw-steps__icon {
+  display: grid;
+  place-items: center;
+  width: 14px;
+}
+
+.aw-steps__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aw-steps__item.is-running {
+  color: var(--content-fg);
+}
+
+.aw-steps__item.is-failed .aw-steps__icon {
+  color: var(--danger);
+}
+
+.aw-steps__detail {
+  max-height: 240px;
+  margin: 0 0 var(--space-1) calc(14px + var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: var(--t-code-sm);
+  color: var(--content-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aw-steps__before {
+  padding: var(--space-half) 0;
+}
+
+/* On the finished answer: "Worked 2m, 6 steps". */
+.aw-worked__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--content-fg-muted);
+  cursor: pointer;
+}
+
+.aw-worked__toggle:hover {
+  color: var(--content-fg);
+}
+
+.aw-worked__note {
+  margin: var(--space-1) 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+/* Above the message box while an agent works. */
+.aw-while {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aw-while__label {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+/* Under the names, where only Stop all is left of the line. */
+.aw-agents-at-work.aw-agents-at-work--said {
+  padding-left: calc(var(--space-4) + var(--size-avatar) + var(--space-3) - var(--space-2));
+}
+
+/* The choices say it on a phone; the group is named for those who hear it. */
+@media (max-width: 640px) {
+  .aw-while__label {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  button.aw-live__toggle,
+  button.aw-steps__line,
+  .aw-worked__toggle {
+    min-height: 44px;
+  }
+
+  button.aw-steps__line {
+    align-items: center;
+  }
+
+  button.aw-steps__line :is(.aw-steps__icon, .aw-steps__more) {
+    margin-top: 0;
+  }
+}

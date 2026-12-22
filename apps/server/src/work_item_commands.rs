@@ -3363,6 +3363,13 @@ pub async fn insert_activity(
     .bind(activity_id)
     .execute(&mut **transaction)
     .await?;
+    if let Some(status) = payload
+        .get("statusId")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|id| id.parse::<Uuid>().ok())
+    {
+        crate::requests::results::task_moved(transaction, work_item_id, status).await?;
+    }
     Ok(activity_id)
 }
 

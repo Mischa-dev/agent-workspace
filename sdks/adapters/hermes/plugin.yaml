@@ -25,6 +25,6 @@ optional_env:
     prompt: "Cursor file (or empty)"
     password: false
   - name: AGENT_WORKSPACE_HOME_CONVERSATION
-    description: "A conversation id for cron and notification delivery"
+    description: "A conversation id for cron and notification delivery. Empty: the DM with someone who manages the agent"
     prompt: "Home conversation id (or empty)"
     password: false

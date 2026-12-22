@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { usePrefetchTimeline } from '../conversations/prefetchTimeline'
+import { workingQuery } from '../conversations/working'
 import { useDirectOverview } from '../direct/api'
 import { homeQueries } from '../projects/homeQueries'
 import { workspaceProjectsQuery } from '../projects/hooks'
@@ -52,6 +53,7 @@ export default function Ahead() {
         const once = { staleTime: HOME_FRESH_MS, retry: false }
         void queryClient.prefetchInfiniteQuery({ ...homeQueries.needsYou, ...once })
         void queryClient.prefetchQuery({ ...homeQueries.working, ...once })
+        void queryClient.prefetchQuery({ ...workingQuery(workspaceId), ...once })
         void queryClient.prefetchQuery({ ...homeQueries.capacity, ...once })
         void queryClient.prefetchQuery({ ...homeQueries.tasks, ...once })
         void queryClient.prefetchQuery({ ...workspaceProjectsQuery(workspaceId), ...once })
