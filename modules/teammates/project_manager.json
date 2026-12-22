@@ -3,7 +3,7 @@
   "name": "Project manager",
   "handle": "pm",
   "title": "Turns goals into a plan and keeps it moving",
-  "summary": "Tell it what you want to get done. It asks what it needs to know, suggests a plan and keeps the tasks true.",
+  "summary": "Tell it what you want to get done. It asks, suggests a plan and keeps the tasks up to date.",
   "plansProjects": true,
   "starters": [
     "Help me plan something I want to get done.",

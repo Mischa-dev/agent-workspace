@@ -74,6 +74,14 @@ async fn call(world: &Workspace, agent: &Agent, name: &str, arguments: Value) ->
     answer["value"].clone()
 }
 
+/// The agent takes the one thing it is asked, as its app would: its inbox, then a claim.
+async fn claim(world: &Workspace, agent: &Agent) -> Value {
+    let inbox = call(world, agent, "inbox_list", json!({})).await;
+    let request = inbox["requests"][0]["requestId"].clone();
+    assert!(request.is_string(), "{inbox}");
+    call(world, agent, "reply_claim", json!({"requestId": request})).await
+}
+
 /// The person's DM with the agent, and what they say in it.
 async fn say(world: &Workspace, person: &Person, agent: Uuid, words: &str) -> String {
     let (status, dm) = send(
@@ -311,12 +319,24 @@ async fn a_ready_made_teammate_reads_its_job_when_it_is_asked() {
 
     // Its job comes with what it is asked, whichever agent it is.
     let rook = &world.agents["rook"];
+    let settings = done(
+        &world,
+        owner,
+        "agent_settings_get",
+        "rook-now",
+        json!({"agent": rook.actor}),
+    )
+    .await;
     done(
         &world,
         owner,
         "agent_settings_set",
         "rooks-job",
-        json!({"agent": rook.actor, "instructions": reviewer["instructions"]}),
+        json!({
+            "agent": rook.actor,
+            "expectedVersion": settings["version"],
+            "instructions": reviewer["instructions"],
+        }),
     )
     .await;
     say(&world, owner, rook.actor, "Could you look at this?").await;
@@ -330,7 +350,7 @@ async fn a_ready_made_teammate_reads_its_job_when_it_is_asked() {
             .any(|step| step["id"] == "answer" && step["state"] == "waiting"),
         "{own}"
     );
-    let claimed = call(&world, rook, "reply_claim", json!({})).await;
+    let claimed = claim(&world, rook).await;
     assert!(
         claimed
             .to_string()
@@ -393,7 +413,7 @@ async fn a_project_is_planned_with_an_agent_from_its_first_message() {
     assert_eq!(said[0].0, owner.actor, "it is the person who asks");
     assert!(said[0].1.contains("Six raised beds by May."), "{said:?}");
     // The agent is asked to answer, as anyone mentioned there is.
-    let claimed = call(&world, rook, "reply_claim", json!({})).await;
+    let claimed = claim(&world, rook).await;
     assert!(claimed.to_string().contains("Six raised beds"), "{claimed}");
 
     // Someone who can't add people can ask who is there, and nobody else;

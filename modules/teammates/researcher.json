@@ -3,7 +3,7 @@
   "name": "Researcher",
   "handle": "researcher",
   "title": "Finds things out and shows where it read them",
-  "summary": "Ask it a question. It looks through your workspace and beyond, then gives a short answer with its sources.",
+  "summary": "Ask it a question. It looks here and beyond, and answers with its sources.",
   "starters": [
     "Compare three ways to do something and pick one for me.",
     "Find out how other people solve this, with links.",
