@@ -110,6 +110,11 @@ export function useHomeQueue() {
   const change = (body: InboxUpdate, failed: string, done?: { title: string; undo: InboxUpdate['action'] }) =>
     update.mutate(body, {
       onSuccess: (result) => {
+        // The open one stays in the queue from this copy once it has left the unread list.
+        if (body.action === 'read' || body.action === 'unread') {
+          const read = body.action === 'read'
+          setPicked((now) => (now && result.updated.includes(now.id) ? { ...now, read } : now))
+        }
         if (done && result.updated.length)
           showToast({ tone: 'success', title: done.title, onUndo: () => update.mutateAsync({ action: done.undo, ids: result.updated } as InboxUpdate).then(() => undefined) })
         if (result.refused) toastError(failed, result.refused)
@@ -142,7 +147,7 @@ export function useHomeQueue() {
       setPicked(null)
     },
     toggleRead: (item: InboxNotification) => {
-      setPicked({ ...item, read: !item.read })
+      setPicked(item)
       change({ action: item.read ? 'unread' : 'read', ids: [item.id] }, item.read ? 'It wasn’t marked unread' : 'It wasn’t marked read')
     },
     archive: (item: InboxNotification) => {
@@ -160,7 +165,7 @@ export function useHomeQueue() {
     },
     /** After an answer or a reply from here: it is read, and stays open to show what became of it. */
     settled: (item: InboxNotification) => {
-      setPicked({ ...item, read: true })
+      setPicked(item)
       if (!item.read) change({ action: 'read', ids: [item.id] }, 'It wasn’t marked read')
       void inbox.refetch()
     },

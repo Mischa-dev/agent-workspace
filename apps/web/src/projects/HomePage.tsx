@@ -80,7 +80,7 @@ export function HomePage() {
     </>
   )
   const greeting = homeGreeting(firstName(session.user.displayName), firstVisit)
-  const handover = experience.moduleOn('messages') && experience.moduleOn('agents') ? <Handover /> : null
+  const handover = experience.shows('home.handover') && experience.moduleOn('messages') && experience.moduleOn('agents') ? <Handover /> : null
 
   if (deck) {
     return (
