@@ -18,6 +18,8 @@
   // Pages whose list hasn't come yet, and when each page was last opened.
   var opening = []
   var opened = {}
+  // Pages whose answers are still coming.
+  var arriving = new Set()
 
   function inOrder(key, value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value
@@ -51,9 +53,16 @@
     }
     var until = now + (from === undefined ? FIRST_MS : WARM_MS)
     var mine = []
-    var page = { pathname: from === undefined ? null : pathname }
+    var page = { pathname: from === undefined ? null : pathname, stop: new AbortController(), dropped: false }
     page.listed = new Promise(function (listed) {
-      fetch('/api/v1/start?' + parameters, { credentials: 'same-origin', headers: { accept: 'application/x-ndjson' } })
+      // What was promised and didn't come is asked for the usual way.
+      page.end = function () {
+        mine.forEach(function (entry) {
+          entry.settle(null)
+        })
+        listed()
+      }
+      fetch('/api/v1/start?' + parameters, { credentials: 'same-origin', headers: { accept: 'application/x-ndjson' }, signal: page.stop.signal })
         .then(function (response) {
           var kind = response.headers.get('content-type') || ''
           if (!response.ok || !response.body || kind.indexOf('application/x-ndjson') < 0) return
@@ -62,6 +71,8 @@
           var rest = ''
           var head = null
           function line(text) {
+            // What came in before the stop took hold is as out of date as the rest.
+            if (page.dropped) return
             if (!mine.length) {
               mine = JSON.parse(text).reads.map(function (read) {
                 var entry = { name: nameOf(read[0], read[1], read[2]), until: until }
@@ -71,6 +82,12 @@
                 held.set(entry.name, entry)
                 return entry
               })
+              // What nobody asked for goes when its time is up.
+              window.setTimeout(function () {
+                mine.forEach(function (entry) {
+                  if (held.get(entry.name) === entry) held.delete(entry.name)
+                })
+              }, Math.max(0, until - Date.now()))
               listed()
             } else if (!head) {
               head = JSON.parse(text)
@@ -92,16 +109,14 @@
         })
         .catch(function () {})
         .then(function () {
-          // What was promised and didn't come is asked for the usual way.
-          mine.forEach(function (entry) {
-            entry.settle(null)
-          })
-          listed()
+          page.end()
+          arriving.delete(page)
         })
     }).then(function () {
       opening.splice(opening.indexOf(page), 1)
     })
     opening.push(page)
+    arriving.add(page)
     return page.listed
   }
 
@@ -139,7 +154,13 @@
     open: open,
     take: take,
     // Something changed, or someone else signed in: what is still held may be out of date.
+    // What is still on its way is stopped, and whoever waits for it asks the server.
     drop: function () {
+      arriving.forEach(function (page) {
+        page.dropped = true
+        page.stop.abort()
+        page.end()
+      })
       held.clear()
       opened = {}
     },

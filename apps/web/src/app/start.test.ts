@@ -78,6 +78,41 @@ describe('the first reads of a page', () => {
     expect(await start.take('GET', '/api/v1/my-work', undefined)).toBeNull()
   })
 
+  it('stops what is still on its way when someone else signs in', async () => {
+    const start = openPage('/w/acme/home')
+    const unlisted = start.take('GET', '/api/v1/inbox', undefined)
+    start.drop()
+    expect(await unlisted).toBeNull()
+    // The first account's answers, sent before the stop took hold.
+    answers[0].write(promise(['GET', '/api/v1/inbox'], ['GET', '/api/v1/home']) + kept(0, { of: 'the first' }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(start.take('GET', '/api/v1/inbox', undefined)).toBeNull()
+
+    void start.open('/w/acme/inbox', '/w/acme/home')
+    answers[1].write(promise(['GET', '/api/v1/inbox']))
+    window.history.replaceState(null, '', '/w/acme/inbox')
+    const waiting = start.take('GET', '/api/v1/inbox', undefined)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    start.drop()
+    answers[1].write(kept(0, { of: 'the first' }))
+    expect(await waiting).toBeNull()
+  })
+
+  it('lets go of what nobody asked for', async () => {
+    vi.useFakeTimers()
+    try {
+      const start = openPage('/w/acme/home')
+      const has = vi.spyOn(Map.prototype, 'delete')
+      answers[0].write(promise(['GET', '/api/v1/home']) + kept(0, {}))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(has.mock.calls.some(([name]) => String(name).startsWith('GET /api/v1/home'))).toBe(true)
+      expect(start.take('GET', '/api/v1/home', undefined)).toBeNull()
+      has.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('opens a page from another once, and doesn’t hold up reads of the page still showing', async () => {
     const start = openPage('/w/acme/home')
     answers[0].write(promise(['GET', '/api/v1/home']))
