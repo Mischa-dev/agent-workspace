@@ -64,8 +64,9 @@ class AcpSession(Session):
     ) -> None:
         self._title = title
         self._setup = setup
-        # It takes no standing words of its own: they come with the first message.
-        self._words: Optional[str] = setup.words
+        # It takes no standing words of its own: they come with the first
+        # message, of a session picked up again too, as they may have changed.
+        self._words = setup.words
         self._process = LineProcess(command, setup.folder, child_environment(settings))
         self._rpc = JsonRpc(self._process)
         servers = [{"name": "agent_workspace", "command": setup.tools[0], "args": list(setup.tools[1:]), "env": []}]
@@ -88,7 +89,6 @@ class AcpSession(Session):
                 except RpcRefused as error:
                     raise CannotResume(short(error)) from None
                 self.ref = resume
-                self._words = None
             else:
                 started = self._rpc.call("session/new", {"cwd": setup.folder, "mcpServers": servers}, timeout=120)
                 self.ref = str(started["sessionId"])
@@ -120,7 +120,7 @@ class AcpSession(Session):
 
     def _turn(self, prompt: str, talk: Talk) -> str:
         text = f"{self._words}\n\n{prompt}" if self._words else prompt
-        self._words = None
+        self._words = ""
         asked = self._rpc.start("session/prompt", {"sessionId": self.ref, "prompt": [{"type": "text", "text": text}]})
         cancelled = False
         # What it writes after its last tool call is the answer.

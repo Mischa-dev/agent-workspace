@@ -16,7 +16,7 @@ from agent_workspace_link.agents import LinkedAgent
 from agent_workspace_link.bridge import Bridge
 from agent_workspace_link.computer import Computer
 from agent_workspace_link.host import HostError
-from agent_workspace_link.process import ProgramError
+from agent_workspace_link.process import JsonRpc, ProgramError
 from agent_workspace_link.programs import acp, claude_code, codex, hermes
 from agent_workspace_link.programs.base import CannotResume, Found, Program, Session, Setup
 from agent_workspace_link.service import Launchd, Systemd, search_path
@@ -90,7 +90,7 @@ class Context:
 
 
 def setup(folder, **more):
-    return Setup(folder=folder, words="You are Otto.", tools=["python3", "link.pyz", "mcp"], **more)
+    return Setup(**{"folder": folder, "words": "You are Otto.", "tools": ["python3", "link.pyz", "mcp"], **more})
 
 
 class Sessions(unittest.TestCase):
@@ -138,6 +138,22 @@ class Sessions(unittest.TestCase):
                 session.turn("wait for me", Talk(context))
                 self.assertLess(time.monotonic() - began, 5)
                 self.assertTrue(session.alive)
+
+    def test_a_session_picked_up_again_hears_what_changed(self):
+        # What people ask of an agent can change between two messages.
+        changed = setup(self.folder, words="Answer in French.")
+        with mock.patch.object(JsonRpc, "call", autospec=True, side_effect=JsonRpc.call) as call:
+            session = codex.Codex().session(Found(fake("codex")), changed, "th-1")
+            self.addCleanup(session.close)
+        asked = {made.args[1]: made.args[2] for made in call.call_args_list if len(made.args) > 2}
+        self.assertEqual(asked["thread/resume"]["developerInstructions"], "Answer in French.")
+        session = acp.AcpProgram("some", "Some", "some", (), {}).session(Found(fake("acp")), changed, "s-1")
+        self.addCleanup(session.close)
+        with mock.patch.object(session._rpc, "start", side_effect=session._rpc.start) as start:
+            session.turn("run it", Talk(Context()))
+            self.assertIn("Answer in French.", start.call_args.args[1]["prompt"][0]["text"])
+            session.turn("run it", Talk(Context()))
+            self.assertNotIn("Answer in French.", start.call_args.args[1]["prompt"][0]["text"])
 
     def test_a_forgotten_session_says_so(self):
         with self.assertRaises(CannotResume):
@@ -633,6 +649,23 @@ class HermesProfiles(OnAComputer):
         self.assertEqual(self.program.calls[2:], [("begin", "start")])
         self.assertEqual(self.workspace.signed, ["hermes:default"])
         self.assertNotIn("hermes:default", computer._problems)
+
+    def test_a_sign_in_that_stopped_working_is_replaced(self):
+        computer = self.computer()
+        computer.look()
+        self.workspace.given.append(given("hermes:default", "a", signed_in=False))
+        self.settle(computer)
+        # So new that what the workspace said may be older: left alone.
+        self.settle(computer)
+        self.assertEqual(self.workspace.signed, ["hermes:default"])
+        computer._asked_sign_in.clear()
+        self.settle(computer)
+        self.assertEqual(self.workspace.signed, ["hermes:default"] * 2)
+        self.assertEqual(self.program.calls[-2:], [("in", "hermes:default"), ("begin", None)])
+        # One that was signed in before the link is its owner's to mend.
+        next(agent for agent in self.workspace.given if agent["hostAgentRef"] == "hermes:work")["signedIn"] = False
+        self.settle(computer)
+        self.assertNotIn("hermes:work", self.workspace.signed)
 
     def test_a_gateway_the_link_runs_is_looked_after(self):
         computer = self.computer()

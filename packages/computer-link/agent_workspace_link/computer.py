@@ -321,7 +321,7 @@ class Computer:
         kept = self.home.agent(reference).sign_in()
         if reference in self._setting_up:
             return
-        if kept.get("accountId") == given["accountId"]:
+        if self._holds(kept, reference, given):
             if kept.get("own") or not (kept.get("waiting") or kept.get("kept")):
                 return
             if not kept.get("waiting") and self._minded.get(reference) == self._looked:
@@ -333,6 +333,16 @@ class Computer:
         # Its gateway can take minutes to start; the others don't wait for it.
         self._setting_up.add(reference)
         threading.Thread(target=self._set_up, args=(program, found, reference, dict(given)), daemon=True).start()
+
+    def _holds(self, kept: Mapping[str, Any], reference: str, given: Mapping[str, Any]) -> bool:
+        """Whether the profile's sign-in still works. One the link made is
+        replaced when the workspace says it doesn't, unless it is so new that
+        what the workspace said may be older."""
+        if kept.get("accountId") != given["accountId"]:
+            return False
+        asked = self._asked_sign_in.get(reference)
+        new = asked is not None and time.monotonic() - asked < SIGN_IN_SECONDS
+        return bool(kept.get("own") or given.get("signedIn") or new)
 
     def _set_up(self, program: Any, found: Found, reference: str, given: Mapping[str, Any]) -> None:
         tries = self._tries.pop(reference, (0, 0.0))[0]
@@ -352,7 +362,7 @@ class Computer:
         home = self.home.agent(reference)
         profile = program.profile(reference)
         kept = home.sign_in()
-        if kept.get("accountId") != given["accountId"]:
+        if not self._holds(kept, reference, given):
             state = program.held(found, profile, self.client.origin)
             mark = (self._adopted().get(reference) or {}).get("token")
             if state.get("token") and mark == _digest(state["token"]):

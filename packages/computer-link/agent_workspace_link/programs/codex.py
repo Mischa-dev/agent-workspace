@@ -84,7 +84,7 @@ class CodexSession(Session):
             self._rpc = _opened(self._process)
             if resume:
                 try:
-                    self._rpc.call("thread/resume", {"threadId": resume, "cwd": setup.folder})
+                    self._rpc.call("thread/resume", {**self._thread(), "threadId": resume})
                 except RpcRefused as error:
                     raise CannotResume(short(error)) from None
                 self.ref = resume
