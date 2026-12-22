@@ -374,7 +374,7 @@ function Channels({ base, project }: { base: string; project: Project }) {
             {channels.map((channel) => (
               <li key={channel.id}>
                 <Link className={channel.unread ? 'is-unread' : undefined} to={`${base}/chat/${encodeURIComponent(channel.id)}`}>
-                  <Icon name="hash" size={16} />
+                  <Icon name={channel.private ? 'lock' : 'hash'} size={16} />
                   <span>{channel.name}</span>
                   <small>{channelMeta(channel)}</small>
                 </Link>

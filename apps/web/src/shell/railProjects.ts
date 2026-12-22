@@ -41,19 +41,22 @@ export function projectsInside(projects: Project[], parentId: string) {
   return projects.filter((project) => project.parentId === parentId && !project.archivedAt).sort(byName)
 }
 
+/** How many projects show beside the pinned ones; "All projects" has the rest. */
+const RECENT = 8
+
 /**
- * The rail's projects: pins first, in the order you dragged them into (or
- * pinned them), then the five opened most recently. Those five sit in name
- * order, so opening one doesn't shuffle the tiles under your pointer. A
- * sub-project has no tile of its own unless you pin it: it is reached from
- * the project it is inside, whose tile stands for it.
+ * The sidebar's projects: pins first, in the order you dragged them into (or
+ * pinned them), then the ones opened most recently. Those sit in name order,
+ * so opening one doesn't shuffle the rows under your pointer. A sub-project
+ * has no row of its own unless you pin it: it is reached from the project it
+ * is inside, whose row stands for it.
  */
 export function railProjects(projects: Project[], currentProjectId: string | null) {
   const pinned = projects.filter((project) => project.navigation.pinned).sort(byPlace)
   const recent = projects
     .filter((project) => !project.navigation.pinned && !listedParent(projects, project.id))
     .sort((left, right) => projectRecency(right) - projectRecency(left))
-    .slice(0, 5)
+    .slice(0, RECENT)
     .sort(byName)
   const visible = [...pinned, ...recent]
   const active = projects.find((project) => project.id === topProjectId(projects, currentProjectId))
@@ -62,7 +65,7 @@ export function railProjects(projects: Project[], currentProjectId: string | nul
 }
 
 /**
- * Your pinned order after dropping a tile before or after another one. A tile
+ * Your pinned order after dropping a row before or after another one. A row
  * dragged into the pins is pinned there; dropped among the recent ones, it
  * joins the end of the pins. Null when nothing moved.
  */
