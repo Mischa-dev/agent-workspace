@@ -780,8 +780,9 @@ class PluginTest(PluginCase):
 
         fetched = []
 
-        def urlopen(url, timeout=None):
-            fetched.append(url)
+        def urlopen(request, timeout=None):
+            fetched.append(request.full_url)
+            self.assertEqual(request.get_header("User-agent"), adapter_module.USER_AGENT)
             return Response(b"\x89PNG fake")
 
         self.workspace.texts["r1"] = ""

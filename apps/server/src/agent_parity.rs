@@ -690,6 +690,23 @@ mod tests {
         ),
         (
             Post,
+            "/api/v1/host/agents/adopt",
+            Plumbing(
+                "a linked computer taking on an agent already signed in there, with its own credential",
+            ),
+        ),
+        (
+            Post,
+            "/api/v1/host/agents/credential",
+            Plumbing("a linked computer signing in an agent it was given, with its own credential"),
+        ),
+        (
+            Post,
+            "/api/v1/host/leave",
+            Plumbing("a linked computer unlinking itself, with its own credential"),
+        ),
+        (
+            Post,
             "/api/v1/host/commands/{command_id}/ack",
             Plumbing("a host acknowledging a command, with its own credential"),
         ),

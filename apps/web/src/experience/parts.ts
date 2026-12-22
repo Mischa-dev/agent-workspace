@@ -103,6 +103,8 @@ export const PART_IDS = [
   'workspace.inbox_views',
   'workspace.runs',
   'workspace.hosts',
+  'workspace.computers',
+  'workspace.agent_controls',
   'agent_home.machine',
   'workspace.budgets',
   'workspace.start_calls',
