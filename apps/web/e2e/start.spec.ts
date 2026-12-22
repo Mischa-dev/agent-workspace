@@ -29,12 +29,8 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
   await page.goto('about:blank')
   const asked: Request[] = []
   let seen = false
-  // The page before may still be finishing a read as this one is asked for;
-  // only what comes after this page's own navigation is this page's.
-  let opened = false
   const watch = (request: Request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) opened = true
-    if (opened && !seen && new URL(request.url()).pathname.startsWith('/api/')) asked.push(request)
+    if (!seen && new URL(request.url()).pathname.startsWith('/api/')) asked.push(request)
   }
   page.on('request', watch)
   const start = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/start')
