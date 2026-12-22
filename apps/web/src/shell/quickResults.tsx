@@ -49,6 +49,17 @@ export function useQuickSearch(typed: string, spaceId: string | undefined, enabl
   })
 }
 
+/** A name without the sign it's written with: `#general`, `@mara`. */
+const bare = (name: string) => name.trim().replace(/^[#@](?=.)/, '')
+
+/** The groups also known by what stands beside the name: a person's handle, a project's key. */
+const BY_HINT = new Set(['People', 'Projects'])
+
+/** How well what's typed names an entry, by its name or by its handle or key. */
+function namedBy(item: CommandItem, typed: string) {
+  return Math.max(matchScore(bare(item.label), bare(typed)), BY_HINT.has(item.group) && item.hint ? matchScore(bare(item.hint), bare(typed)) : 0)
+}
+
 const words = (text: string) => text.toLocaleLowerCase().split(/\s+/).filter(Boolean)
 
 /** Whether a result for the letters typed before still fits the ones typed now. */
@@ -112,7 +123,7 @@ export function withResults({
     .filter((item) => NAMED.has(item.group))
     .map((item, order) => {
       const thing = thingOf(item.id)
-      return { item, order, thing, score: matchScore(item.label.replace(/^#/, ''), typed), weight: used.get(thing) ?? 0 }
+      return { item, order, thing, score: namedBy(item, typed), weight: used.get(thing) ?? 0 }
     })
     // By the start of a word: letters scattered through a title are no reason to lead.
     .filter((candidate) => candidate.score >= 60 && !people.has(candidate.thing))

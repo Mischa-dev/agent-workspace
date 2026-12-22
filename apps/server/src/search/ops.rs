@@ -452,6 +452,14 @@ impl Reach {
     }
 }
 
+/// A name as it is stored: `#general` and `@mara` are how they are written.
+pub(super) fn bare(typed: &str) -> &str {
+    match typed.strip_prefix(['#', '@']) {
+        Some(name) if !name.trim().is_empty() => name.trim(),
+        _ => typed,
+    }
+}
+
 /// The places here whose name has `typed` (lowercase) in it, best matches
 /// first: up to 20 of each kind, each only where the caller can open it.
 pub(super) async fn places(
@@ -460,6 +468,7 @@ pub(super) async fn places(
     typed: &str,
 ) -> Result<Vec<PlaceHit>, OpError> {
     let (account, workspace) = (call.account_id(), call.ctx.workspace_id);
+    let typed = bare(typed);
     let pattern = format!(
         "%{}%",
         typed
@@ -669,9 +678,7 @@ pub(super) async fn places(
     .await
     .map_err(AppError::from)?;
     for (id, name, handle) in rows {
-        let by_handle = handle
-            .as_deref()
-            .map_or(0, |handle| score(handle, typed.trim_start_matches('@')));
+        let by_handle = handle.as_deref().map_or(0, |handle| score(handle, typed));
         hits.push(PlaceHit {
             kind: "person".to_owned(),
             id,
@@ -767,5 +774,9 @@ mod tests {
         assert_eq!(task_key("awd-12"), Some(("AWD".to_owned(), 12)));
         assert_eq!(task_key("design-notes"), None);
         assert_eq!(task_key("-12"), None);
+        assert_eq!(
+            [bare("@mara"), bare("#general"), bare("#"), bare("mara")],
+            ["mara", "general", "#", "mara"]
+        );
     }
 }

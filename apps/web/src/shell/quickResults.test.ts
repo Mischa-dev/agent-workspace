@@ -69,6 +69,18 @@ describe('quick search results', () => {
     expect(stillFits(page, 'deploy fri')).toBe(true)
     expect(stillFits(page, 'deploy monday')).toBe(false)
   })
+
+  it('finds a person by handle, a project by key and a channel by its written name', () => {
+    const items = [
+      { ...item(`u:${id(1)}`, 'People', 'Tamara Jones'), hint: '@tj' },
+      { ...item(`pr:${id(2)}`, 'Projects', 'Launch'), hint: 'AWD' },
+      item(`c:${id(3)}`, 'Channels', '#general'),
+    ]
+    for (const typed of ['@tj', 'tj', '@tamara']) expect(shown(typed, { items })).toEqual(['Results: Tamara Jones'])
+    expect(shown('awd', { items })).toEqual(['Results: Launch'])
+    for (const typed of ['#gen', 'general']) expect(shown(typed, { items })).toEqual(['Results: #general'])
+  })
+
   it('keeps the last results as more is typed, and never another workspace’s or project’s', async () => {
     callOp.mockResolvedValueOnce({ hits: [hit(1, 'page', 'Private plan')] }).mockReturnValue(new Promise(() => undefined))
     const client = new QueryClient()

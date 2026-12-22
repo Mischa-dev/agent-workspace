@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{
     MAX_QUERY_CHARACTERS, SearchFilter, SearchHit, grammar,
-    ops::{PlaceHit, Reach, places},
+    ops::{PlaceHit, Reach, bare, places},
 };
 use crate::{
     addresses::Addresses,
@@ -134,7 +134,7 @@ impl Operation for QuickSearch {
             places(call, &reach, &name).await?
         };
         Ok(QuickSearchResults {
-            hits: ranked(names, inside, &name, here, Utc::now(), limit),
+            hits: ranked(names, inside, bare(&name), here, Utc::now(), limit),
         })
     }
 }

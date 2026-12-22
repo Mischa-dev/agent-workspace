@@ -182,6 +182,14 @@ async fn one_search_finds_every_kind_newest_first_and_nothing_private() {
         "{found:?}"
     );
 
+    // Names as they are written, with the sign in front.
+    let found = hits(app, nina, "@mara").await;
+    assert_eq!(found[0]["id"], json!(mara.actor), "{found:?}");
+    let found = hits(app, lena, "@mara").await;
+    assert_eq!(found[0]["id"], dm.as_str(), "{found:?}");
+    let found = hits(app, lena, &format!("#{word}")).await;
+    assert!(ids(&found).contains(&channel.as_str()), "{found:?}");
+
     // The grammar narrows it, and a filter half typed finds nothing yet.
     let found = hits(app, lena, &format!("{word} from:@mara is:dm")).await;
     assert_eq!(ids(&found), [whispered.as_str()], "{found:?}");
