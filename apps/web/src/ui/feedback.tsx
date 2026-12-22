@@ -2,7 +2,7 @@ import { forwardRef, useId, type ComponentPropsWithoutRef, type ReactNode } from
 
 import { Button } from './controls'
 import { describeLoadError } from './errorText'
-import { Icon, type IconName } from './icons'
+import { Icon, type IconGlyph, type IconName } from './icons'
 import { formatFullDate, formatTime } from './time'
 
 /** A single event. Its short summary stays visible above any supporting evidence. */
@@ -94,7 +94,7 @@ export const Banner = forwardRef<
     action?: ReactNode
     children?: ReactNode
     className?: string
-    icon?: IconName
+    icon?: IconGlyph
     /** Adds a "Try again" button when there's no other action. */
     onRetry?: () => void
     /** Overrides the live-region role; danger banners are alerts, the rest are status by default. */

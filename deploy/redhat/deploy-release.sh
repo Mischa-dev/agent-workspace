@@ -111,6 +111,7 @@ sudo install -m 0755 \
   deploy/redhat/agent-workspace-pg-dump \
   deploy/redhat/agent-workspace-backup \
   deploy/redhat/agent-workspace-backup-key \
+  deploy/redhat/agent-workspace-backup-report \
   deploy/redhat/agent-workspace-backup-lib.sh \
   deploy/redhat/agent-workspace-daily-backup \
   deploy/redhat/agent-workspace-restore-drill \

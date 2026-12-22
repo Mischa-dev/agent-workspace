@@ -260,7 +260,94 @@
   border-radius: inherit;
 }
 
-.aw-avatar.is-working::after {
+/* An agent without a picture: its own shape, so no tile behind it. */
+.aw-avatar.is-face {
+  background: none;
+  border-radius: 0;
+}
+
+/* An agent as its initial, on a tint of its colour. */
+.aw-avatar.is-mark {
+  background: color-mix(in oklab, var(--who) 30%, var(--r-bg));
+  color: color-mix(in oklab, var(--who) 38%, var(--r-fg-strong));
+  font-weight: var(--weight-semibold);
+  font-size: calc(var(--av-size) * 0.48); /* design-exception: initials scale with the avatar */
+}
+
+/* How the agent is doing: a dot, filled while it can answer. */
+.aw-mood {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: max(7px, calc(var(--av-size) * 0.26));
+  height: max(7px, calc(var(--av-size) * 0.26));
+  border-radius: var(--radius-full);
+  background: var(--presence-online);
+  box-shadow: 0 0 0 2px var(--r-bg);
+}
+
+.aw-mood--working {
+  background: var(--agent-working);
+  animation: aw-breathe 1.6s ease-in-out infinite;
+}
+
+.aw-mood--asleep,
+.aw-mood--off {
+  background: var(--r-bg);
+  box-shadow:
+    inset 0 0 0 1.5px var(--r-fg-muted),
+    0 0 0 2px var(--r-bg);
+}
+
+.aw-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.aw-face__body {
+  fill: var(--face);
+}
+
+.aw-face__eye {
+  fill: var(--face-ink);
+}
+
+.aw-face__line {
+  fill: none;
+  stroke: var(--face-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.aw-face.is-asleep .aw-face__body {
+  fill: color-mix(in oklch, var(--face) 55%, var(--r-bg));
+}
+
+.aw-face.is-off .aw-face__body {
+  fill: var(--face-off);
+}
+
+/* Working: it looks from side to side, the one thing about it that moves. */
+.aw-face.is-working .aw-face__look {
+  animation: aw-look 2.4s var(--ease-in-out) infinite;
+}
+
+@keyframes aw-look {
+  0%,
+  20%,
+  100% {
+    transform: translateX(-2.4px);
+  }
+
+  50%,
+  70% {
+    transform: translateX(2.4px);
+  }
+}
+
+.aw-avatar.is-working:not(.is-face, .is-mark)::after {
   content: "";
   position: absolute;
   inset: -4px;
@@ -269,7 +356,7 @@
   animation: aw-breathe 1.6s ease-in-out infinite;
 }
 
-.aw-avatar--round.is-working::after {
+.aw-avatar--round.is-working:not(.is-face, .is-mark)::after {
   border-radius: var(--radius-full);
 }
 
@@ -304,7 +391,7 @@
   display: inline-flex;
 }
 
-.aw-stack .aw-avatar {
+.aw-stack .aw-avatar:not(.is-face) {
   box-shadow: 0 0 0 2px var(--r-bg);
 }
 

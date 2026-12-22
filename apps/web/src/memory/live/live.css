@@ -408,7 +408,7 @@
   box-shadow: var(--shadow-focus);
 }
 
-.aw-live__outline-list {
+.aw-live__outline-list:not([hidden]) {
   display: grid;
   gap: var(--space-half);
   margin: var(--space-1) 0 0;
@@ -458,7 +458,7 @@
     top: calc(var(--aw-sticky-top, 0px) + var(--space-2));
   }
 
-  .aw-live__outline-list {
+  .aw-live__outline-list:not([hidden]) {
     max-height: calc(var(--app-height, 100dvh) - var(--space-12) * 2);
     overflow-y: auto;
   }

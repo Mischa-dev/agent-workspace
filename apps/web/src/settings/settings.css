@@ -114,6 +114,19 @@
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
+.aw-settings__more {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--content-fg-muted);
+  text-align: start;
+  cursor: pointer;
+}
+
+.aw-settings__more[aria-expanded='true'] > .aw-icon {
+  transform: rotate(180deg);
+}
+
 .aw-settings__link > .aw-icon {
   flex: none;
   color: var(--content-fg-muted);
@@ -468,6 +481,67 @@
 .aw-servercheck__ok {
   display: inline-flex;
   color: var(--content-fg-muted);
+}
+
+.aw-serverproblems__clear {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+/* One problem: what it is, what it means, and what the server said about it. */
+.aw-serverproblem {
+  align-items: flex-start;
+}
+
+.aw-serverproblem .aw-row__title {
+  overflow: visible;
+  white-space: normal;
+}
+
+.aw-serverproblem .aw-row__lead {
+  min-width: 0;
+}
+
+/* As tall as the title's line, so the two sit level. */
+.aw-serverproblem__mark {
+  display: grid;
+  place-items: center;
+  font: var(--t-ui-strong);
+  height: 1lh;
+  color: var(--content-fg-muted);
+}
+
+.aw-serverproblem__mark.is-now {
+  color: var(--danger);
+}
+
+/* Under the words on a phone, level with them. */
+@media (max-width: 640px) {
+  .aw-serverproblem:not(.aw-row--link) .aw-row__actions {
+    padding-left: var(--space-4);
+  }
+}
+
+.aw-serverproblem__meaning {
+  margin: var(--space-1) 0 0;
+}
+
+.aw-serverproblem .aw-disclosure {
+  gap: 0;
+  margin-top: var(--space-1);
+}
+
+.aw-serverproblem__detail {
+  display: block;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--content-hover);
+  font: var(--t-code);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .aw-secret-key {

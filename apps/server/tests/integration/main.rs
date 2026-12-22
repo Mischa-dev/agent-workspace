@@ -202,6 +202,7 @@ mod roles_and_access;
 mod search_grammar;
 mod search_kinds;
 mod server_operators;
+mod server_problems;
 mod settings_accounts;
 mod shapes;
 mod sign_in_providers;

@@ -27,7 +27,6 @@ import { WorkItemDetailPage } from './WorkItemDetailPage'
 import { EMPTY_PLANNING } from './testFixtures'
 import { ApiError } from '../api/errors'
 import { useProject } from '../projects/hooks'
-import { useRememberProjectLocation } from '../projects/useRememberProjectLocation'
 import { useProjectConversationSidebar } from '../conversations/hooks'
 
 vi.mock('../auth/session', () => ({
@@ -248,7 +247,6 @@ beforeEach(() => {
     isError: false,
     isSuccess: true,
   } as unknown as ReturnType<typeof useProject>)
-  vi.mocked(useRememberProjectLocation).mockReturnValue({ error: null, retry: vi.fn() })
   vi.mocked(useWorkItemWorkflow).mockReturnValue({
     data: workflow,
     isPending: false,

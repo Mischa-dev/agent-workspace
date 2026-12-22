@@ -344,6 +344,7 @@ function SettingsNav({
     setShownGroup(currentGroup)
     if (!openGroups.has(currentGroup)) setOpenGroups(new Set([...openGroups, currentGroup]))
   }
+  const [unfolded, setUnfolded] = useState<ReadonlySet<SettingsGroup>>(() => new Set())
   const toggleGroup = (group: SettingsGroup) =>
     setOpenGroups((current) => {
       const next = new Set(current)
@@ -372,9 +373,40 @@ function SettingsNav({
     )
   }
 
-  // Related pages sit together, with a little air before each next cluster.
-  const links = (group: SettingsGroup) =>
-    clustersIn(group, contexts[group]).flatMap((cluster, at) => cluster.map((entry, index) => link(entry, at > 0 && index === 0)))
+  // What people change day to day comes first. The rest folds under "More",
+  // open while you are on one of its pages. Related pages sit together.
+  const links = (group: SettingsGroup) => {
+    const [everyday = [], ...rest] = clustersIn(group, contexts[group])
+    const more = rest.flat()
+    const inMore = group === currentGroup && more.some((entry) => entry.id === currentSection)
+    // Folding a single page away would save nothing.
+    const open = inMore || more.length < 2 || unfolded.has(group)
+    return (
+      <>
+        {everyday.map((entry) => link(entry, false))}
+        {open ? rest.flatMap((cluster) => cluster.map((entry, index) => link(entry, index === 0))) : null}
+        {inMore || more.length < 2 ? null : (
+          <li className={open ? 'aw-settings__gap' : undefined}>
+            <button
+              aria-expanded={open}
+              className="aw-settings__link aw-settings__more"
+              onClick={() =>
+                setUnfolded((current) => {
+                  const next = new Set(current)
+                  if (!next.delete(group)) next.add(group)
+                  return next
+                })
+              }
+              type="button"
+            >
+              <Icon name={open ? 'chevron-down' : 'more'} />
+              <RowLabel title={open ? 'Show less' : `${more.length} more`} />
+            </button>
+          </li>
+        )}
+      </>
+    )
+  }
 
   // A group's name opens and closes it; beside it, which workspace or project
   // it's about, unless the open group's own picker already says so.

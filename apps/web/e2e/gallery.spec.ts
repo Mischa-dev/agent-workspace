@@ -22,15 +22,15 @@ async function savedAppearance(page: Page, appearance: AppearancePreferences) {
   return writes
 }
 
-test('the built-in themes take one Tab stop and browsing them keeps the saved choice', async ({ page }) => {
+test('the looks take one Tab stop and browsing them keeps the saved choice', async ({ page }) => {
   const writes = await savedAppearance(page, DEFAULT_APPEARANCE)
   await page.goto('/settings/account/appearance')
-  const group = page.getByRole('radiogroup', { name: 'Theme', exact: true })
-  const selected = group.getByRole('radio', { name: 'Match system' })
+  const group = page.getByRole('radiogroup', { name: 'Look', exact: true })
+  const selected = group.getByRole('radio', { name: /^Quiet/ })
   await expect(selected).toBeChecked()
   const before = await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)
   await selected.press('Tab')
-  await expect(page.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { checked: true })).toBeFocused()
+  await expect(page.getByRole('radiogroup', { name: 'Light or dark' }).getByRole('radio', { checked: true })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(selected).toBeFocused()
   await selected.dispatchEvent('keydown', { key: 'End', isComposing: true })

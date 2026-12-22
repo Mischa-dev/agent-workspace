@@ -101,6 +101,8 @@ All in `deploy/redhat/`:
 - `agent-workspace-restore-drill`: the restore drill.
 - `agent-workspace-backup-lib.sh`: shared helpers, including the transport.
   All off-host copying goes through its `remote_*` functions.
+- `agent-workspace-backup-report`: records how a backup went, for the app to
+  read. `agent-workspace-daily-backup` calls it, and so can any other tool.
 - `backup.env.example`: every setting, with comments.
 - `agent-workspace-daily-backup.service` and `.timer`: run
   `agent-workspace-daily-backup` at 03:30 with low CPU and I/O priority and a
@@ -186,7 +188,7 @@ Do these once on the Red Hat host.
    `BACKUP_SECRETS_KEY_FILE` out is only accepted while the database stores no
    secrets; after that the key backup fails until it is set.
 
-6. **Install the scripts and units.** `deploy-release.sh` copies the four
+6. **Install the scripts and units.** `deploy-release.sh` copies the
    backup scripts into the release `bin` directory with the other wrappers,
    so deploy a release that has them first. Then:
 
@@ -206,6 +208,31 @@ Do these once on the Red Hat host.
 
 8. **Run the restore drill** (below). When it passes, delete the old
    unencrypted `daily-*.dump` files in `/var/backups/agent-workspace` by hand.
+
+## Backups made by another tool
+
+A host may already have a backup of its own that covers the database and the
+data folder, such as restic to another machine. The app can't see it, so it
+says none has run. End that job with a call to
+`agent-workspace-backup-report`, which names each part and how it went:
+
+```bash
+started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+if dump_the_database; then database=ok; else database=failed; fi
+if copy_it_elsewhere; then copy=ok; else copy=failed; fi
+/opt/agent-workspace/current/bin/agent-workspace-backup-report \
+  --started "${started}" --step "database=${database}" --step "offHost=${copy}"
+```
+
+The Server page then shows the last run, and whoever runs the server is told
+when a part failed or when the last run is more than a day and a half old
+(`alerts.md`). Report the copy off the machine as a part of its own: a backup
+that never leaves the host is lost with it. Only times, the names of the parts
+and ok or failed are kept, so don't put an address in a name. One job reports
+for the whole backup; two jobs that both do overwrite each other.
+
+Back up what "What is backed up" lists, the secrets key with it, and keep the
+password that opens the backup somewhere other than the host.
 
 ## Restore drill
 

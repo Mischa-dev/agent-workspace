@@ -1,10 +1,13 @@
 # Themes
 
-Every part of the app's look is a theme. Quiet (light and dark) is the
-default. The other built-in themes are Paper, Frame, Indigo, Midnight,
-Daylight, Evergreen, Graphite and the classic palettes. Anyone can make
-their own theme in Settings › Account › Appearance, or through the theme
-tools.
+Every part of the app's look is a theme: its colors, and a few choices such
+as where the sidebar is and how an agent is drawn. Quiet (light and dark) is
+the default. Desk puts everything on one screen; Studio and Arcade draw agents
+as characters and chats as bubbles; Paper and Terminal are quieter still. The
+rest (Frame, Indigo, Midnight, Daylight, Evergreen, Graphite and the classic
+palettes) change colors only. One click in Settings › Account › Appearance
+puts a look on, and every choice below can be changed by itself after that.
+Anyone can make their own theme there, or through the theme tools.
 
 ## What a theme is
 
@@ -16,6 +19,7 @@ A theme is one document, stored in the workspace it was made in:
   "format": 1,
   "light": { "base": "quiet", "tokens": { "accent": "#1f6f8b", "radius-md": "4px" } },
   "dark": { "base": "quiet-dark", "tokens": { "accent": "#6fc3df" } },
+  "choices": { "corners": "round", "faces": "characters" },
   "css": ".aw-card { border-width: 2px; }"
 }
 ```
@@ -24,6 +28,9 @@ A theme is one document, stored in the workspace it was made in:
   (`base`). They change any token (`tokens`). A token left out keeps the
   base's value. Which half shows follows the device, unless the person picks
   Light or Dark under Mode.
+- **`choices`** are the parts of a look that aren't colors (below). A choice
+  left out is the standard one, and someone wearing the theme can still
+  change any of them for themselves.
 - **`css`** applies in both modes. It loads after the app's own styles.
 - **`name`** is only in files. Export writes it and Import reads it.
 
@@ -32,6 +39,7 @@ A theme is one document, stored in the workspace it was made in:
 
 - the tokens and their groups: color, type, spacing, shape, depth and motion;
 - the built-in themes;
+- the choices and their options, the standard one first;
 - the published part names;
 - the functions and at-rules the CSS may use;
 - the size limits.
@@ -53,6 +61,29 @@ A value can't contain `;`, braces, `<`, `>`, `\`, `@`, `!`, a comment or
 A color token that other colors follow also moves the colors derived
 from it, unless the theme sets those too. For example, `content-bg` moves
 the hover and divider colors.
+
+## Choices
+
+| Choice | Options (the first is standard) | What it changes |
+| --- | --- | --- |
+| `shell` | `sidebar`, `desk` | A sidebar, or everything on one screen |
+| `side` | `left`, `right` | Which side the sidebar is on |
+| `home` | `list`, `one` | What needs you as a list, or one at a time |
+| `chat` | `plain`, `bubbles` | How a chat between two looks |
+| `faces` | `letters`, `characters` | What stands for an agent without a picture |
+| `color` | `calm`, `vivid` | An agent's color on the agent only, or across the frame |
+| `corners` | `standard`, `crisp`, `round` | How round everything is |
+| `gap` | `standard`, `none`, `wide` | How much of the frame shows around the page |
+| `font` | `standard`, `serif`, `mono` | The typeface for everything but code |
+| `motion` | `calm`, `lively` | How much things move |
+
+A look that isn't standard says so on `<html>`, as `data-chat="bubbles"`, so a
+theme's CSS can follow it.
+
+An agent's color is made from its id and is the same everywhere. A piece that
+belongs to an agent carries it as `--who`, and CSS reads it as
+`var(--who, var(--accent))`, with `var(--face-ink)` for text on it. The eight
+colors are the `--face-*` tokens.
 
 ## Part names
 
@@ -105,4 +136,6 @@ same operations the Appearance page runs.
   part, or is listed as unpublished with a reason.
 
 A new piece gets its part name in `contract.json`. Renaming a part is a new
-contract `format`.
+contract `format`. A new choice goes in `contract.json` and
+`src/theme/looks.ts`, with its CSS keyed on the attribute; what only a
+non-standard choice needs loads with it (`shell/LookExtras.tsx`).

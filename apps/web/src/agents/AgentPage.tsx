@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { here } from '../app/href'
 import { hrefFor } from '../app/thingHref'
 import { useWorkspaceId } from '../app/workspace'
+import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { opQuery, useOp, type OpOutput } from '../api/ops'
 import { AgentProjectSetup } from '../external-agents/AgentProjectSetup'
@@ -17,6 +18,7 @@ import {
   Button,
   ButtonLink,
   ErrorState,
+  Icon,
   PageHeader,
   PageSkeleton,
   Row,
@@ -72,10 +74,13 @@ export function AgentPage() {
   const { accountId = '' } = useParams()
   const workspaceId = useWorkspaceId() ?? undefined
   const settings = useQuery({ ...opQuery('agent_settings_get', { agent: accountId }, { workspaceId }), enabled: Boolean(accountId) })
-  useShellPage({ direct: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
 
   return (
     <div className="aw-page aw-agentpage">
+      <Link className="aw-agentpage__back" to={here('/messages/agents')}>
+        <Icon name="arrow-left" size={14} /> Agents
+      </Link>
       {settings.isPending ? (
         <PageSkeleton />
       ) : settings.isError ? (
@@ -90,15 +95,22 @@ export function AgentPage() {
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
   const startCallShown = useHomeExperience().shows('workspace.start_calls')
+  const chat = useDirectOverview().data?.conversations.find(
+    (conversation) => conversation.kind === 'dm' && conversation.members.some((member) => member.id === settings.agent),
+  )
   return (
     <>
       <PageHeader
         actions={
-          <ButtonLink icon="arrow-left" to={here('/messages/agents')}>
-            Agents
+          <ButtonLink
+            icon="message"
+            to={here(chat ? `/messages/${encodeURIComponent(chat.id)}` : `/messages/new?to=${encodeURIComponent(settings.agent)}`)}
+            variant="primary"
+          >
+            Message
           </ButtonLink>
         }
-        mark={<Avatar kind="agent" name={name} seed={settings.agent} size={32} />}
+        mark={<Avatar kind="agent" name={name} seed={settings.agent} size={48} />}
         title={name}
       >
         <span className="aw-agentpage__sub">
@@ -122,17 +134,23 @@ function AgentDetails({ settings }: { settings: Settings }) {
         <Banner tone="info">{name} doesn’t take reply requests, so nobody asks it. It can still read and post.</Banner>
       ) : null}
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
-      <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />
-      {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
-      {settings.canEdit && startCallShown ? (
-        <Section
-          description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
-          title="Connection"
-        >
-          <AgentStartCall accountId={settings.agent} name={name} />
-        </Section>
-      ) : null}
-      <RecentAsks settings={settings} />
+      <div className="aw-agentpage__columns">
+        <div>
+          <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />
+          {settings.canEdit && startCallShown ? (
+            <Section
+              description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
+              title="Connection"
+            >
+              <AgentStartCall accountId={settings.agent} name={name} />
+            </Section>
+          ) : null}
+        </div>
+        <div>
+          <RecentAsks settings={settings} />
+          {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
+        </div>
+      </div>
     </>
   )
 }
@@ -220,11 +238,11 @@ function SettingsForm({ settings }: { settings: Settings }) {
       ) : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {editable ? (
-        <div className="aw-card__actions aw-agentpage__save">
-          <Button busy={save.isPending} disabled={!changed || tooLong} type="submit" variant="primary">
-            Save
-          </Button>
-          {changed ? (
+        changed || save.isPending ? (
+          <div className="aw-card__actions aw-agentpage__save">
+            <Button busy={save.isPending} disabled={!changed || tooLong} type="submit" variant="primary">
+              Save
+            </Button>
             <Button
               disabled={save.isPending}
               onClick={() => {
@@ -236,8 +254,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
             >
               Undo changes
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : null
       ) : (
         <p className="aw-quiet">Only {settings.displayName} and whoever manages it can change these.</p>
       )}
@@ -307,7 +325,7 @@ function RecentAsks({ settings }: { settings: Settings }) {
             meta={
               <span title={formatFullDate(ask.createdAt)}>
                 {[
-                  ask.askedBecause ? (BECAUSE_WORDS[ask.askedBecause] ?? ask.askedBecause) : null,
+                  ask.askedBecause && ask.conversationKind !== 'dm' ? (BECAUSE_WORDS[ask.askedBecause] ?? ask.askedBecause) : null,
                   ask.required ? 'needs an answer' : 'optional',
                   formatRelative(ask.createdAt),
                 ]

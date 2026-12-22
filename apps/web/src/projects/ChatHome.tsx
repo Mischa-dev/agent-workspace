@@ -102,7 +102,7 @@ export default function ChatHome() {
     <Section
       actions={
         <span className="aw-chat-home__actions">
-          <ButtonLink icon="compose" size="sm" to={href('/messages')} variant="primary">
+          <ButtonLink icon="compose" size="sm" to={href('/messages/new')} variant="primary">
             New message
           </ButtonLink>
           {canCreateChannel ? (

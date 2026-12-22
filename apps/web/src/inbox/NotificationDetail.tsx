@@ -1,24 +1,26 @@
 import { here, legacyPathOf } from '../app/href'
 import { useState, type FormEvent } from 'react'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
 import { localDraftOwner, readLocal, writeLocal } from '../app/localDrafts'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { atPhrase } from '../later/when'
 import {
+  Avatar,
   Button,
   ButtonLink,
+  Icon,
   IconButton,
   Menu,
-  StatusChip,
   TextArea,
   countLabel,
+  eventLabel,
   formatDateTime,
   formatFullDate,
   plainPreview,
   showToast,
 } from '../ui'
-import { RequestAsker } from '../pieces/RequestCard'
 import { RequestReview } from '../pieces/RequestReview'
 import { BatchLaunch } from './BatchLaunch'
 import { isExternalHref, snoozeMenu, type InboxNotification, type InboxView, type SnoozeTarget } from './api'
@@ -77,6 +79,7 @@ function ReplyInPlace({ conversationId, onSent, to }: { conversationId: string; 
 
 /** The preview pane: what happened, and every way to act on it. */
 export function NotificationDetail({
+  back = 'Inbox',
   item,
   onAnswered,
   onArchive,
@@ -89,6 +92,8 @@ export function NotificationDetail({
   onUnsnooze,
   view,
 }: {
+  /** Where the phone's back button goes, by name. */
+  back?: string
   item: InboxNotification
   /** After a request card here was answered. */
   onAnswered: () => void
@@ -106,45 +111,52 @@ export function NotificationDetail({
   const external = isExternalHref(item.href)
   const preview = plainPreview(item.preview)
   const runPage = item.subject.kind === 'agent_run' ? here(`/runs/${encodeURIComponent(item.subject.id)}`) : null
-  const requestTitle = item.request?.title === item.title
+  // What it is on, unless the title or the project's name says so already.
+  const about = [item.title, item.request?.title, item.projectName, item.actor?.name].includes(item.subject.title) || item.title.includes(item.subject.title ?? '') ? null : item.subject.title
   return (
-    <article aria-label={requestTitle ? item.title : undefined} aria-labelledby={requestTitle ? undefined : 'inbox-detail-title'} className="aw-inbox__card">
+    <article aria-label={item.request?.title} aria-labelledby={item.request ? undefined : 'inbox-detail-title'} className="aw-inbox__card">
       <div className="aw-inbox__return">
         <Button className="aw-inbox__back" icon="arrow-left" onClick={onBack} variant="ghost">
-          Inbox
+          {back}
         </Button>
       </div>
       <p className="aw-inbox__card-meta">
-        <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
-        {item.subject.title === item.title || item.subject.title === item.request?.title ? null : <span>{item.subject.title}</span>}
-        <IconButton className="aw-inbox__close" icon="x" label="Close preview" onClick={onBack} />
-      </p>
-      {!requestTitle ? <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2> : null}
-      <p className="aw-inbox__card-when">
+        {item.actor ? (
+          <>
+            <Avatar kind={item.actor.kind} name={item.actor.name} seed={item.actor.id} size={24} />
+            <strong>{item.actor.name}</strong>
+          </>
+        ) : (
+          <Icon name={KIND_ICON[item.kind] ?? 'info'} size={16} />
+        )}
+        {item.request ? <span className="aw-inbox__card-kind">{eventLabel(item.request.kind)}</span> : null}
+        <span>{item.projectName}</span>
+        {about ? <span>{about}</span> : null}
         <time dateTime={item.at} title={formatFullDate(item.at)}>
           {formatDateTime(item.at)}
         </time>
-        {item.count > 1 ? ` · ${countLabel(item.count, 'time')}` : ''}
+        {item.count > 1 ? <span>{countLabel(item.count, 'time')}</span> : null}
         {item.snoozedUntil ? (
-          <span title={formatFullDate(item.snoozedUntil)}> · Snoozed until {atPhrase(item.snoozedUntil)}</span>
+          <span title={formatFullDate(item.snoozedUntil)}>Snoozed until {atPhrase(item.snoozedUntil)}</span>
         ) : item.untilActivity ? (
-          <span> · Snoozed until something new happens</span>
+          <span>Snoozed until something new happens</span>
         ) : null}
+        <IconButton className="aw-inbox__close" icon="x" label="Close preview" onClick={onBack} />
       </p>
+      {/* A request asks its own question; nothing above it needs saying twice. */}
+      {item.request ? null : <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2>}
       {item.request ? (
         <RequestReview
-          heading={item.actor && item.kind === 'request_raised' ? (
-            <RequestAsker actor={{ ...item.actor, seed: item.actor.id }} kind={item.request.kind} />
-          ) : null}
           key={item.request.id}
           onAnswered={onAnswered}
           summary={item.request}
-          titleAs={requestTitle ? 'h2' : 'h3'}
+          titleAs="h2"
           variant="inline"
         />
       ) : preview && !saysNothingNew(preview, item) ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
+      {item.request?.status === 'open' ? <AlertsOffer approving key={`alerts:${item.request.id}`} /> : null}
       {item.replyConversationId && !item.request && view !== 'archived' ? (
         <ReplyInPlace conversationId={item.replyConversationId} key={item.id} onSent={onReplied} to={item.actor?.name ?? null} />
       ) : null}

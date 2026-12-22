@@ -289,12 +289,35 @@
 
 .aw-inbox__card-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
   color: var(--content-fg-muted);
   font: var(--t-small);
+}
+
+.aw-inbox__card-meta strong {
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+}
+
+/* One line: the longer facts give way before who asked and when. */
+.aw-inbox__card-meta > * {
+  flex: none;
+}
+
+.aw-inbox__card-meta > span:not(.aw-avatar, .aw-inbox__card-kind) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A dot between facts, drawn rather than read out. */
+.aw-inbox__card-meta > :is(span, time) + :is(span, time):not(:has(button))::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
 }
 
 .aw-inbox__card-title {
@@ -303,19 +326,13 @@
   overflow-wrap: anywhere;
 }
 
-.aw-inbox__card-when {
-  margin: 0;
-  color: var(--content-fg-muted);
-  font: var(--t-small);
-}
-
 .aw-inbox__quote {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--content-border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-lg);
   background: var(--surface-sunken);
   font: var(--t-body);
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
