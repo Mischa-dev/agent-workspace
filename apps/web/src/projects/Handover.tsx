@@ -6,7 +6,7 @@ import { callOp } from '../api/ops'
 import { here } from '../app/href'
 import { readLocal, writeLocal } from '../app/localDrafts'
 import { toastError } from '../app/mutations'
-import { directQueryKey, useDirectOverview } from '../direct/api'
+import { directQueryKey, openDm, useDirectOverview } from '../direct/api'
 import { Avatar, Button, Menu, actorKind } from '../ui'
 import { useTextareaHeight } from '../ui/useTextareaHeight'
 
@@ -26,6 +26,8 @@ export function Handover() {
   const [text, setText] = useState(() => readLocal<string>(DRAFT) ?? '')
   const [chosen, setChosen] = useState(() => readLocal<string>(LAST))
   const [busy, setBusy] = useState(false)
+  // One key for one message, so sending it again after a lost answer never says it twice.
+  const key = useRef(crypto.randomUUID())
   useTextareaHeight(input, text)
   const reach = overview.data?.agents ?? {}
   const agents = (overview.data?.people ?? [])
@@ -39,11 +41,12 @@ export function Handover() {
     const message = text.trim()
     if (!message || busy) return
     setBusy(true)
-    callOp('conversation_start', { people: [agent.id], text: message })
-      .then((started) => {
+    openDm(agent.id, overview.data?.organizationId)
+      .then((conversationId) => callOp('message_send', { conversationId, text: message }, { requestId: key.current }))
+      .then((sent) => {
         writeLocal(DRAFT, null)
         void queryClient.invalidateQueries({ queryKey: directQueryKey })
-        navigate(here(`/messages/${encodeURIComponent(started.conversation.id)}`))
+        navigate(here(`/messages/${encodeURIComponent(sent.conversationId)}`))
       })
       .catch((reason: unknown) => {
         toastError(`${agent.displayName} didn’t get it`, reason)
@@ -59,6 +62,7 @@ export function Handover() {
         maxLength={8000}
         onChange={(event) => {
           setText(event.target.value)
+          key.current = crypto.randomUUID()
           writeLocal(DRAFT, event.target.value || null)
         }}
         onKeyDown={(event) => {
@@ -79,6 +83,7 @@ export function Handover() {
             checked: candidate.id === agent.id,
             onSelect: () => {
               setChosen(candidate.id)
+              key.current = crypto.randomUUID()
               writeLocal(LAST, candidate.id)
               input.current?.focus()
             },

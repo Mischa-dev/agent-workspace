@@ -25,7 +25,7 @@ export default function PhoneTabs({ inProject }: { inProject: boolean }) {
         return (
           <Link aria-current={!inProject && at === place.id ? 'page' : undefined} className="aw-phonetabs__tab" key={place.id} to={here(place.path)}>
             <Icon name={place.icon} size={20} />
-            <span>{place.label}</span>
+            <span>{place.id === 'tasks' ? experience.label('task', 'many') : place.label}</span>
             <Badge className="aw-phonetabs__badge" count={count} label={place.id === 'home' ? needYou(count) : `${count} unread`} />
           </Link>
         )
