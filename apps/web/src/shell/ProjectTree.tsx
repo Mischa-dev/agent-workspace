@@ -14,7 +14,7 @@ import { Badge, Icon, IconButton, RowLabel } from '../ui'
 import { isMobileWidth } from './mobileNavigation'
 import { useOpenProjects } from './openProjects'
 import { ProjectPlaces } from './ProjectPlaces'
-import { railOrderAfterDrop, railOrderKeepingOthers, railProjects, topProjectId } from './railProjects'
+import { lastOpened, railOrderAfterDrop, railOrderKeepingOthers, railProjects, topProjectId } from './railProjects'
 import { SidebarLink, SidebarSection } from './SidebarParts'
 
 const ProjectMenu = lazy(() => import('./ProjectMenu'))
@@ -74,8 +74,9 @@ export function ProjectTree({
   const outside = current && !projects.some((project) => project.id === current.id) ? current : null
   const { isOpen, setOpen } = useOpenProjects(
     litId,
-    // A short list opens whole, so its channels are there without a click; a long one, its first.
-    rows.slice(0, rows.length <= OPEN_AT_FIRST ? OPEN_AT_FIRST : 1).map((project) => project.id),
+    // A short list opens whole, so its channels are there without a click;
+    // a long one, only the project you were in last.
+    (rows.length <= OPEN_AT_FIRST ? rows : litId ? [] : [lastOpened(rows) ?? rows[0]]).map((project) => project.id),
   )
   const on = experience.moduleOn('projects')
   if (!on && !rows.length && !outside) return null

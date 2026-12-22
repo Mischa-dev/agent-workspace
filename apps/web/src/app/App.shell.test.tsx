@@ -286,7 +286,7 @@ describe('App shell and Project navigation', () => {
     expect(navigationWrites[1]).not.toHaveProperty('actorId')
   })
 
-  it('announces a terminal remembered-location failure and offers retry', async () => {
+  it('says nothing when the remembered location can’t be saved', async () => {
     const projectCId = '019fb600-0000-7000-8000-000000000089'
     const base = project(projectCId, 'DELTA', 'Delta Project')
     // Last seen on its work items, so opening the overview saves a new place.
@@ -363,17 +363,9 @@ describe('App shell and Project navigation', () => {
     )
     render(<App />)
 
-    // The overview's other panels aren't stubbed and show their own alerts.
-    const alert = (await screen.findByText('Your place here wasn’t saved.')).closest<HTMLElement>('[role="alert"]')!
-    expect(navigationWrites).toBe(2)
-    fireEvent.click(
-      within(alert).getByRole('button', { name: 'Try again' }),
-    )
-    await waitFor(() => expect(navigationWrites).toBe(3))
-    await waitFor(() =>
-      expect(
-        screen.queryByText('Your place here wasn’t saved.'),
-      ).not.toBeInTheDocument(),
-    )
+    await waitFor(() => expect(navigationWrites).toBe(2))
+    // It is only a convenience: the page stays as it was, and nothing is said.
+    expect(await screen.findByRole('heading', { level: 1, name: projectC.name })).toBeInTheDocument()
+    expect(screen.queryByText(/wasn’t saved|could not be saved/)).not.toBeInTheDocument()
   })
 })

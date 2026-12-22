@@ -59,8 +59,7 @@ function groups(docs: readonly RecentDoc[], now = new Date()) {
   })
 }
 
-function DocCard({ doc, view }: { doc: RecentDoc; view: View }) {
-  const by = doc.updatedByName ? `${doc.updatedByName}, ` : ''
+function DocCard({ doc, place, view }: { doc: RecentDoc; /** The space it is in, by name. */ place: string; view: View }) {
   return (
     <li>
       <Link className="aw-doccard" data-part="doc-card" to={docHref(doc.spaceId, doc) ?? here('/docs')}>
@@ -73,11 +72,11 @@ function DocCard({ doc, view }: { doc: RecentDoc; view: View }) {
             {doc.title}
             {doc.restricted ? <Icon label="Only chosen people" name="lock" size={14} /> : null}
           </strong>
-          <span>{doc.spaceName}</span>
+          <span>{place}</span>
         </span>
         <span className="aw-doccard__when" title={formatFullDate(doc.updatedAt)}>
-          {by}
           {formatRelative(doc.updatedAt)}
+          {doc.updatedByName ? ` · ${doc.updatedByName}` : ''}
         </span>
       </Link>
     </li>
@@ -191,7 +190,7 @@ export default function AllDocsPage() {
           <h2>{group.label}</h2>
           <ul>
             {group.docs.map((doc) => (
-              <DocCard doc={doc} key={doc.id} view={view} />
+              <DocCard doc={doc} key={doc.id} place={doc.spaceId === mine.data?.id ? 'My space' : doc.spaceName} view={view} />
             ))}
           </ul>
         </section>

@@ -102,7 +102,7 @@ export function ProjectPlaces({
                 unread={channelThread.attention === 'unread'}
               />
             )),
-            ...(threads && channel.hasMoreThreads
+            ...(threads && channel.hasMoreThreads && channel.threads.length
               ? [
                   <SidebarLink
                     key={`${channel.id}-more`}

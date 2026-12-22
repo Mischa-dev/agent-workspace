@@ -11,6 +11,10 @@ const byName = (left: Project, right: Project) => left.name.localeCompare(right.
 const byPlace = (left: Project, right: Project) =>
   (left.navigation.railPosition ?? Number.MAX_SAFE_INTEGER) - (right.navigation.railPosition ?? Number.MAX_SAFE_INTEGER)
 
+/** The project you were in last. */
+export const lastOpened = (projects: Project[]) =>
+  projects.reduce<Project | undefined>((last, project) => (last && projectRecency(last) >= projectRecency(project) ? last : project), undefined)
+
 /** The project `id` is inside, among the ones listed for you. */
 function listedParent(projects: Project[], id: string) {
   const parentId = projects.find((project) => project.id === id)?.parentId

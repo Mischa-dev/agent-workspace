@@ -39,7 +39,6 @@ import { useWorkItems } from '../work-items/hooks'
 import { StatusIcon } from '../work-items/WorkItemIcons'
 import { useProject, useProjects, useRestoreProject } from './hooks'
 import { MoreLink } from './MoreLink'
-import { NavigationSyncAlert } from './NavigationSyncAlert'
 import { Mark } from './HomeQueueList'
 import { queueWords } from './homeQueue'
 import './overview.css'
@@ -65,7 +64,7 @@ export function ProjectOverviewPage() {
   const project = useProject(projectId)
   const experience = useProjectExperience(projectId)
   const projects = useProjects()
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'project_overview' },
     project.isSuccess && !project.data.archivedAt && project.data.capabilities.navigationWrite,
@@ -92,7 +91,6 @@ export function ProjectOverviewPage() {
   return (
     <>
       <div className="aw-page aw-page--overview">
-        <NavigationSyncAlert {...navigationSync} />
         <PageHeader
           actions={
             project.data.archivedAt ? null : (
