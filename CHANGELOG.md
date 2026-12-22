@@ -117,7 +117,8 @@ an open source licence.
   too. Settings › Account › Appearance starts from a look (Quiet, Desk,
   Studio, Arcade, Paper, Terminal), and layout, chat style, agent faces,
   corners, spacing, type and motion can each be changed after that
-  (`docs/theming.md`, "Choices"). Settings list the everyday pages first and
+  (`docs/theming.md`, "Choices"). The quick search window switches looks,
+  light and dark too, with an Undo. Settings list the everyday pages first and
   fold the rest. Nothing was removed and old links keep working. No migration
   and nothing by hand. A custom theme that styled `.aw-rail` as a column
   beside the sidebar now styles the sidebar narrowed to its icons.

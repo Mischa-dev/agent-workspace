@@ -22,7 +22,8 @@ export function WaitingMark({ card }: { card: Pick<WorkItemCard, 'id' | 'project
     select: (answer) => answer.tasks.find((entry) => entry.taskId === card.id) ?? null,
   }).data
   const words = task ? waitingWords(task, me) : null
-  if (!words || !task) return null
+  // Empty until there is something to say, so the labels beside it are measured again when it comes.
+  if (!words || !task) return <span className="aw-waiting" />
   return (
     <span className="aw-waiting" title={`${words.sentence} since ${formatFullDate(task.since)}`}>
       {words.tone === 'muted' ? <span className="aw-taskmeta__text">{words.label}</span> : <StatusChip tone={words.tone}>{words.label}</StatusChip>}

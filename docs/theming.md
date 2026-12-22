@@ -7,6 +7,7 @@ as characters and chats as bubbles; Paper and Terminal are quieter still. The
 rest (Frame, Indigo, Midnight, Daylight, Evergreen, Graphite and the classic
 palettes) change colors only. One click in Settings › Account › Appearance
 puts a look on, and every choice below can be changed by itself after that.
+The quick search window does it too: type a look's name, "dark" or "light".
 Anyone can make their own theme there, or through the theme tools.
 
 ## What a theme is
