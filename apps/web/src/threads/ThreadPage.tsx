@@ -12,6 +12,8 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
@@ -506,6 +508,7 @@ export function ThreadPage() {
           </div>
         ) : null}
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(replyRequests ?? [], entries, viewer.actorId)} />
 
       {mode === 'message' && canMessage ? (
         <StructuredComposer

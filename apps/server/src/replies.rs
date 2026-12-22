@@ -1859,7 +1859,7 @@ pub async fn round(state: &AppState) {
         tracing::warn!(category = error.log_category(), "reply lease sweep failed");
         // This sweep isn't a job, so nothing else tells the operator that
         // it keeps failing.
-        crate::metrics::alert(crate::metrics::Alert {
+        let problem = crate::metrics::Alert {
             key: "sweep_failing",
             subject: SWEEP.to_owned(),
             detail: format!(
@@ -1867,7 +1867,8 @@ pub async fn round(state: &AppState) {
                  agent stopped checking in aren't marked.",
                 error.log_category()
             ),
-        });
+        };
+        crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
