@@ -1179,6 +1179,7 @@ async fn reader_access(
 
 /// Database checks: the view, conversation and environment belong to the
 /// project and the maker can use them.
+#[allow(clippy::too_many_arguments)]
 async fn check_references(
     state: &AppState,
     project_id: Uuid,
