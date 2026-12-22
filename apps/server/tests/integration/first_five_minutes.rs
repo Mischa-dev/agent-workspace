@@ -177,6 +177,48 @@ async fn setup_is_three_steps_read_from_what_happened() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
     }
 
+    // More newer agents than setup reads, none of them ever in touch: they
+    // come before rook, until rook is the one that is connected.
+    for number in 0..25 {
+        let agent = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO actors (id, kind, owner_workspace_id) VALUES ($1, 'external_agent', $2)",
+        )
+        .bind(agent)
+        .bind(world.organization)
+        .execute(world.pool())
+        .await
+        .expect("an agent never set up");
+        sqlx::query(
+            "INSERT INTO organization_actor_profiles \
+                 (organization_id, actor_id, display_name, handle) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(world.organization)
+        .bind(agent)
+        .bind(format!("Spare {number}"))
+        .bind(format!("spare-{number}"))
+        .execute(world.pool())
+        .await
+        .expect("its name");
+        sqlx::query(
+            "INSERT INTO organization_memberships (organization_id, actor_id, role) \
+             VALUES ($1, $2, 'member')",
+        )
+        .bind(world.organization)
+        .bind(agent)
+        .execute(world.pool())
+        .await
+        .expect("its membership");
+    }
+    let crowded = setup(&world, owner, None).await;
+    assert_eq!(crowded["nextStep"], "agent", "{crowded}");
+    assert!(
+        crowded["agent"]["handle"]
+            .as_str()
+            .is_some_and(|handle| handle.starts_with("spare-")),
+        "{crowded}"
+    );
+
     // It gets in touch: the second step ticks, for everyone.
     call(&world, rook, "briefing_get", json!({})).await;
     let connected = setup(&world, owner, None).await;

@@ -127,6 +127,26 @@ async fn known_agents(
     actor_id: Uuid,
 ) -> Result<Vec<(Known, bool)>, AppError> {
     let mut connection = crate::db::scoped_tx(pool).await?;
+    let accounts = sqlx::query_scalar::<_, Uuid>(
+        r#"
+        SELECT actor.id
+        FROM organization_memberships membership
+        JOIN actors actor ON actor.id = membership.actor_id
+         AND actor.kind = 'external_agent' AND actor.status = 'active' -- // kind-check: mechanical (the step is bringing in an agent)
+        WHERE membership.organization_id = $1 AND membership.enabled
+        "#,
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    // Asked of every agent before the list is cut short, so one that is
+    // connected isn't lost behind newer ones that never were.
+    let connected = reach_of(&mut connection, organization_id, &accounts)
+        .await?
+        .into_iter()
+        .filter(|(_, reached)| !matches!(reached.reach, Reach::NeverConnected | Reach::Off))
+        .map(|(account, _)| account)
+        .collect::<Vec<_>>();
     let known = sqlx::query_as::<_, Known>(
         r#"
         SELECT actor.id AS account_id, profile.display_name AS name, profile.handle,
@@ -161,24 +181,19 @@ async fn known_agents(
         ) dm ON true
         WHERE membership.organization_id = $1 AND membership.enabled
           AND (dm.id IS NOT NULL OR direct_may_start($2, actor.id))
-        ORDER BY answered DESC, membership.created_at DESC, actor.id
+        ORDER BY answered DESC, actor.id = ANY($3) DESC, membership.created_at DESC, actor.id
         LIMIT 25
         "#,
     )
     .bind(organization_id)
     .bind(actor_id)
+    .bind(&connected)
     .fetch_all(&mut *connection)
     .await?;
-    let accounts = known.iter().map(|one| one.account_id).collect::<Vec<_>>();
-    let reached = reach_of(&mut connection, organization_id, &accounts).await?;
     Ok(known
         .into_iter()
         .map(|one| {
-            let connected = one.answered
-                || reached.iter().any(|(account, reached)| {
-                    *account == one.account_id
-                        && !matches!(reached.reach, Reach::NeverConnected | Reach::Off)
-                });
+            let connected = one.answered || connected.contains(&one.account_id);
             (one, connected)
         })
         .collect())

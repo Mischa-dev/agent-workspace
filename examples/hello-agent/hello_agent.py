@@ -133,7 +133,7 @@ def answer(workspace, command, me, request_id):
         text = think(command, me, prompt)
         workspace.call("reply_send", requestId=request_id, text=text or "(I had nothing to say.)")
         print(f"  answered {request['messageAuthor']} in {request['conversationName']}")
-    except (RuntimeError, subprocess.TimeoutExpired) as error:
+    except (Refused, RuntimeError, subprocess.TimeoutExpired) as error:
         # Hand it back with a reason the person sees, instead of leaving them waiting.
         workspace.call("reply_release", requestId=request_id, reason="I couldn't work that out just now.")
         print(f"  released: {error}")
@@ -185,9 +185,9 @@ def main():
             me = briefing["you"]
             if cursor is None:
                 print(f"Connected to {workspace.url} as {me['name']} (@{me['handle']}). Mention me somewhere. Ctrl-C stops me.")
+            # Waiting ones, and one this agent claimed and was cut off from: claiming again picks it back up.
             for request in briefing.get("requests", []):
-                if request["status"] == "waiting":
-                    answer(workspace, arguments.command, me, request["requestId"])
+                answer(workspace, arguments.command, me, request["requestId"])
             if arguments.tasks:
                 for ready in briefing.get("ready", []):
                     space_id = ready["spaceId"]
