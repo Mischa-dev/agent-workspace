@@ -88,6 +88,8 @@ type StructuredComposerProps = {
   searchActors: (query: string) => Promise<ConversationActor[]>
   searchWorkItems?: (query: string) => Promise<ConversationWorkItemReference[]>
   submitLabel?: string
+  /** With an agent at work: how what is written here reaches it. */
+  whileWorking?: ComposerSubmission['whileWorking']
   /** Controls above the text box, such as the thread's Message/Run switch. */
   toolbar?: ReactNode
   /** The message this one replies to, shown above the box and sent with it. */
@@ -224,6 +226,7 @@ function ComposerBox({
   searchWorkItems,
   submitLabel = 'Send message',
   toolbar,
+  whileWorking,
   replyTo = null,
   onReplyChange,
   initialDraft,
@@ -383,6 +386,7 @@ function ComposerBox({
             // Still a reply: the same key with the same request, so a send
             // that did reach the server replays instead of conflicting.
             replyTo: item.replyTo,
+            whileWorking: item.whileWorking,
           }, 'queue')
           queue((current) => current.filter((entry) => entry.idempotencyKey !== item.idempotencyKey))
         } catch (reason) {
@@ -678,13 +682,13 @@ function ComposerBox({
       setLinks([])
     }
     const sentText = draft.text.trim()
-    void onSubmit({ content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying })
+    void onSubmit({ content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying, whileWorking })
       .catch((reason: unknown) => {
         if (draftKey && !keepDraftWhileSaving && isConnectionError(reason)) {
           // Kept and sent again when the connection is back; never dropped.
           queue((current) => [
             ...current,
-            { content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying, target: outbox },
+            { content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying, whileWorking, target: outbox },
           ])
           return
         }

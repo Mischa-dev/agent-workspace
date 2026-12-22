@@ -105,6 +105,10 @@ function ReplyLine({
   request: ReplyRequest
 }) {
   const [why, setWhy] = useState(false)
+  // Sent while the agent works: the line says all there is to say, and the
+  // answer it is writing has the Stop. One waiting its turn can be taken back.
+  const queued = request.status === 'pending' && Boolean(request.queued)
+  const passedOn = request.status === 'pending' && !queued && Boolean(request.followsRequestId)
   return (
     <li className={`aw-reply aw-reply--${request.status}${nested ? ' aw-reply--nested' : ''}`}>
       {request.status === 'claimed' ? <Dots /> : <Icon className="aw-reply__icon" name={REPLY_ICONS[request.status] ?? 'check'} size={14} />}
@@ -114,17 +118,17 @@ function ReplyLine({
       {request.reason && SHOWS_REASON.has(request.status) ? (
         <span className="aw-reply__reason">{request.status === 'cancelled' ? request.reason : `“${request.reason}”`}</span>
       ) : null}
-      {onStop && CAN_STOP.has(request.status) ? (
+      {onStop && CAN_STOP.has(request.status) && !passedOn ? (
         <Button
-          aria-label={`Stop ${request.agent.displayName}`}
+          aria-label={queued ? `Don’t ask ${request.agent.displayName} this next` : `Stop ${request.agent.displayName}`}
           busy={busy?.requestId === request.id && busy.action === 'stop'}
           disabled={busy !== null}
-          icon="stop"
+          icon={queued ? 'x' : 'stop'}
           onClick={onStop}
           size="sm"
           variant="ghost"
         >
-          Stop
+          {queued ? 'Cancel' : 'Stop'}
         </Button>
       ) : null}
       {CAN_RETRY.has(request.status) || (request.status === 'pending' && request.unresponsiveAt) ? (
@@ -139,7 +143,7 @@ function ReplyLine({
           Ask again
         </Button>
       ) : null}
-      {conversationId ? (
+      {conversationId && !queued && !passedOn ? (
         <button aria-expanded={why} className="aw-reply__why" onClick={() => setWhy(!why)} type="button">
           Why?
         </button>
