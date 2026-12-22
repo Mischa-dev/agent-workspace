@@ -144,7 +144,7 @@
     "palette": ["p:runs", "g:runs"],
     "shortcuts": [],
     "slash": ["launch"],
-    "setup": ["account", "environment", "launch"]
+    "setup": []
   },
   "settings": ["run.*", "launch.*"],
   "nouns": []

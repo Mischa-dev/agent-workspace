@@ -256,7 +256,7 @@ describe('layout registry', () => {
     expect(tabs('/messages', [])).toEqual(['All chats', 'Threads'])
     expect(tabs('/my-work', [])).toEqual(['My tasks', 'Initiatives'])
     expect(tabs('/docs', [])).toEqual(['All docs', 'Pages', 'Whiteboards'])
-    expect(tabs('/messages/agents', [])).toEqual(['All agents', 'Assistant', 'Runs'])
+    expect(tabs('/messages/agents', [])).toEqual(['All agents', 'Assistant', 'Standing jobs', 'Runs'])
     // The inbox is where everything that needs you starts, so it always shows.
     expect(tabs('/home', PART_IDS)).toEqual(['Overview', 'Inbox'])
     for (const at of ['/messages', '/my-work', '/docs', '/messages/agents']) expect(tabs(at, PART_IDS)).toEqual([])

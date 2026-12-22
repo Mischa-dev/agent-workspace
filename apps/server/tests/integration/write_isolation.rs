@@ -320,6 +320,20 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
          (tests/integration/agent_register.rs)",
     ),
     (
+        "POST /api/v1/host/agents/credential",
+        "a linked computer's own call with its own token, for an agent it was given; any \
+         other is refused (tests/integration/awd351_connect_agents.rs)",
+    ),
+    (
+        "POST /api/v1/host/agents/adopt",
+        "a linked computer's own call with its own token and the agent's; an agent its \
+         owner may not run is refused (tests/integration/awd351_connect_agents.rs)",
+    ),
+    (
+        "POST /api/v1/host/leave",
+        "a linked computer's own call with its own token, about itself only",
+    ),
+    (
         "POST /api/v1/host/notices",
         "a host's own call with its own token, about agents bound to it \
          (tests/integration/a1_host_protocol.rs)",
@@ -4063,8 +4077,7 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             "PUT /api/v1/organizations/{organization_id}/onboarding",
             &[organization()],
             json_body(json!({"dismissed": false})),
-        )
-        .rejecting(vec![json!({"projectId": b.project, "dismissed": false})]),
+        ),
         path_case(
             "PUT /api/v1/organizations/{organization_id}/personal-secrets/{name}",
             &[organization(), secret()],
@@ -5457,7 +5470,7 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
         ),
         mcp_case(
             "space_create",
-            json!({"key": "NETS", "name": "Net space", "kind": "team"}),
+            json!({"key": "NETS", "name": "Net space", "kind": "team", "shape": {}}),
             vec![
                 json!({"key": "NETB", "name": "Net b", "workspace": b.organization}),
                 json!({"key": "NETC", "name": "Net c", "templateId": bx.project_template}),

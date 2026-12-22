@@ -121,6 +121,20 @@
     "title": "Run a host's action"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "agent_connection_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See an agent's connection"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -135,6 +149,36 @@
     "preview": false,
     "proposable": false,
     "title": "Make an agent in this workspace"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "agents",
+    "name": "agent_hello_ask",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Say hello to an agent"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "agent_history_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See what changed about an agent"
   },
   {
     "automation": false,
@@ -212,6 +256,22 @@
     "preview": false,
     "proposable": false,
     "title": "Pause agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "account.profile_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_place_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set up where an agent runs"
   },
   {
     "automation": false,
@@ -891,6 +951,20 @@
     "kind": "query",
     "long": false,
     "module": "automations",
+    "name": "automation_job_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List standing jobs"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "automations",
     "name": "automation_list",
     "permission": null,
     "preview": false,
@@ -1338,6 +1412,22 @@
     "preview": false,
     "proposable": false,
     "title": "Resolve comment thread"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "connected_app.agents_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "connected_app_account_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Change who an app works as"
   },
   {
     "automation": false,
@@ -2527,6 +2617,52 @@
   },
   {
     "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_settings_set",
+    "permission": "projects.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set how long reports are kept"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_upkeep_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Whether a document is still right"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_upkeep_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Say whether a document is still right"
+  },
+  {
+    "automation": true,
     "destructive": true,
     "emits": [
       "environment.archived"
@@ -3233,6 +3369,20 @@
     "preview": false,
     "proposable": false,
     "title": "Make a host enrolment code"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "host_enrolment_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Whether a host has linked"
   },
   {
     "automation": true,
@@ -5153,6 +5303,68 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "release.settings_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "release_address_set",
+    "permission": "code.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set where the live version is read"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "code",
+    "name": "release_list",
+    "permission": "code.view",
+    "preview": false,
+    "proposable": false,
+    "title": "What is live"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "release.recorded"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "code",
+    "name": "release_report",
+    "permission": "code.publish",
+    "preview": false,
+    "proposable": false,
+    "title": "Say what went live"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "release.settings_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "release_settings_set",
+    "permission": "code.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set when finished tasks close"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "reply.claimed"
     ],
     "idempotent": true,
@@ -6630,6 +6842,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "channels",
+    "name": "space_plan_ask",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Ask someone to plan a project"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "space.restored"
     ],
     "idempotent": true,
@@ -6676,6 +6904,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "space.status_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_update_cancel",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Turn down an offered update"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "space.status_changed",
       "message.created"
     ],
@@ -6688,6 +6932,22 @@
     "preview": false,
     "proposable": false,
     "title": "Post a project update"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.status_changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_update_propose",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Offer a project update"
   },
   {
     "automation": true,
@@ -7218,6 +7478,20 @@
     "kind": "query",
     "long": false,
     "module": "tasks",
+    "name": "task_waiting_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "What tasks in review wait on"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "tasks",
     "name": "task_wake_list",
     "permission": "tasks.view",
     "preview": false,
@@ -7239,6 +7513,20 @@
     "preview": false,
     "proposable": false,
     "title": "Watch task"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "teammate_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List ready-made teammates"
   },
   {
     "automation": true,

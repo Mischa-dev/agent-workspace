@@ -122,90 +122,6 @@
 }
 
 /* Agents */
-.aw-agents {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.aw-agents__error {
-  margin-bottom: var(--space-4);
-}
-
-.aw-agents__joinable {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.aw-agents__joinable-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.aw-agents__joinable-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-agents__joinable-handle {
-  color: var(--content-fg-muted);
-}
-
-.aw-agents__list {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.aw-agentcard {
-  max-width: none;
-}
-
-.aw-agentcard__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.aw-agentcard__titles {
-  flex: 1;
-  min-width: 0;
-}
-
-.aw-agentcard__name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font: var(--t-heading);
-}
-
-.aw-agentcard__sub {
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-}
-
-.aw-agentcard__scopes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.aw-agentcard__scopes li {
-  padding: var(--space-half) var(--space-2);
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--content-fg-muted);
-  font: var(--t-caption);
-}
-
 .aw-agentcard__edit {
   display: grid;
   gap: var(--space-4);
@@ -214,26 +130,8 @@
   background: var(--surface-sunken);
 }
 
-.aw-agentcard__spacer {
-  flex: 1;
-}
-
 .aw-agentcard__form {
   display: grid;
-  gap: var(--space-4);
-}
-
-.aw-agentform {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  min-width: 0;
-  max-width: none;
-  padding: var(--space-5);
-}
-
-.aw-agentform__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--space-4);
 }
 
@@ -336,11 +234,6 @@
   color: var(--content-fg);
   font: var(--t-code);
   overflow-wrap: anywhere;
-}
-
-.aw-token__meta code,
-.aw-token__help code {
-  font: var(--t-code-sm); line-height: 1;
 }
 
 .aw-webhook {
@@ -1341,6 +1234,8 @@
 }
 
 .aw-choices {
+  /* Holds its hidden legend, which would otherwise make the app itself scroll. */
+  position: relative;
   display: grid;
   gap: var(--space-2);
   min-width: 0;
@@ -1391,7 +1286,7 @@
 }
 
 /* Connected apps: copyable setup lines */
-.aw-connect {
+.aw-connectapp {
   display: grid;
   gap: var(--space-2);
 }
@@ -1417,7 +1312,7 @@
   white-space: pre;
 }
 
-.aw-connect__note,
+.aw-connectapp__note,
 .aw-copyline__note {
   margin: 0;
   color: var(--content-fg-muted);
@@ -1431,6 +1326,35 @@
 /* Connected apps: a row that holds settings keeps its action at the top */
 .aw-row--app {
   align-items: flex-start;
+}
+
+.aw-row--app .aw-row__meta > .aw-chip {
+  margin-right: var(--space-2);
+}
+
+/* Connected apps: who an app works as */
+.aw-works-as {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 32px;
+  margin-top: var(--space-2);
+}
+
+.aw-works-as__label {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-works-as__who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+  overflow-wrap: anywhere;
 }
 
 /* Connected apps: the agents an app may also act as */
@@ -1498,47 +1422,6 @@
   .aw-copyline__label {
     grid-column: 1 / -1;
   }
-}
-
-.aw-token__settings {
-  margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  color: var(--content-fg);
-  font: var(--t-code);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.aw-agentform .aw-seg {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-/* On a phone the four kinds of agent sit two by two instead of running off the edge. */
-@media (max-width: 640px) {
-  .aw-agentform .aw-seg {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-
-  .aw-agentform .aw-seg__opt {
-    justify-content: center;
-    min-width: 0;
-  }
-}
-
-.aw-agentplace {
-  max-width: 360px;
-  margin-bottom: var(--space-6);
-}
-
-.aw-agentform__hint {
-  margin: 0;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
 }
 
 /* C1.23: "Print…" on a page prints the page alone, as the PDF export lays

@@ -94,6 +94,9 @@
     "thing_from_template": "create",
     "doc_access_get": "describe",
     "doc_access_set": "change",
+    "doc_upkeep_get": "describe",
+    "doc_upkeep_set": "change",
+    "doc_settings_set": "change",
     "space_personal_get": "describe",
     "space_create": "create",
     "space_update": "change",
@@ -262,7 +265,7 @@
       "/design-system/pieces",
       "*"
     ],
-    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.my_space", "workspace.templates", "workspace.file_sources"],
+    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.my_space", "workspace.templates", "workspace.file_sources", "page.freshness"],
     "sidebar": ["rail.home", "rail.search", "rail.settings", "home.home"],
     "home": ["setup"],
     "settings": [
@@ -306,7 +309,7 @@
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],
     "slash": [],
-    "setup": ["template", "roles"]
+    "setup": ["name"]
   },
   "settings": ["notifications.*", "files.*", "layout.*", "access.*", "offline.*"],
   "nouns": []

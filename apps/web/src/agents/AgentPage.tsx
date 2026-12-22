@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
@@ -9,7 +9,7 @@ import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { opQuery, useOp, type OpOutput } from '../api/ops'
 import { AgentProjectSetup } from '../external-agents/AgentProjectSetup'
-import { AgentStartCall } from '../external-agents/AgentStartCall'
+import { AgentAccess } from '../external-agents/AgentAccess'
 import { useShellPage } from '../shell/shellStore'
 import {
   ActorTag,
@@ -32,12 +32,20 @@ import {
   showToast,
 } from '../ui'
 import { AgentReach } from './AgentReach'
+import { AgentBrain } from './controls/AgentBrain'
+import { AgentConnection } from './controls/AgentConnection'
+import { AgentHistory } from './controls/AgentHistory'
+import { AgentIdentity } from './controls/AgentIdentity'
+import { ControlPart } from './controls/ControlPart'
+import { WHO_CAN_ASK, type Asker, type WhoMayAsk } from './controls/model'
+import { Askers } from './controls/WhoCanAsk'
 import { BECAUSE_WORDS, STATUS_WORDS } from './replyWords'
 import './agents.css'
 
+const ConnectionCheck = lazy(() => import('./ConnectionCheck').then((module) => ({ default: module.ConnectionCheck })))
+
 type Settings = OpOutput<'agent_settings_get'>
 type SpeaksUp = 'when_asked' | 'joins_in' | 'only_when_tagged'
-type WhoCanAsk = 'anyone' | 'people' | 'owner'
 
 const SPEAKS_UP: { value: SpeaksUp; label: string; description: string }[] = [
   {
@@ -55,12 +63,6 @@ const SPEAKS_UP: { value: SpeaksUp; label: string; description: string }[] = [
     label: 'Only when tagged',
     description: 'Only answers DMs and messages that name it. Quietest; good for agents that cost a lot to run.',
   },
-]
-
-const WHO_CAN_ASK: { value: WhoCanAsk; label: string; description: string }[] = [
-  { value: 'anyone', label: 'People and agents', description: 'Anyone who can see the conversation, including other agents.' },
-  { value: 'people', label: 'Only people', description: 'Other agents can’t ask it for anything; people can.' },
-  { value: 'owner', label: 'Only who manages it', description: 'Only you and anyone else who manages it.' },
 ]
 
 const MAX_INSTRUCTIONS = 1500
@@ -94,7 +96,11 @@ export function AgentPage() {
 
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
-  const startCallShown = useHomeExperience().shows('workspace.start_calls')
+  const experience = useHomeExperience()
+  const startCallShown = experience.shows('workspace.start_calls')
+  // For whoever manages it, "Where it runs" says what is wrong with its computer and how to mend it.
+  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host'
+  const silent = !told && (settings.reach === 'offline' || settings.reach === 'never_connected')
   const chat = useDirectOverview().data?.conversations.find(
     (conversation) => conversation.kind === 'dm' && conversation.members.some((member) => member.id === settings.agent),
   )
@@ -123,7 +129,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
           ) : null}
         </span>
       </PageHeader>
-      {settings.reach === 'offline' || settings.reach === 'never_connected' ? (
+      {silent ? (
         <Banner title={settings.reach === 'offline' ? `${name} isn’t running.` : `${name} has never connected.`} tone="warning">
           {settings.reach === 'offline'
             ? 'Nothing here can wake it, so what you send waits until it’s started again.'
@@ -133,22 +139,53 @@ function AgentDetails({ settings }: { settings: Settings }) {
       {!settings.takesRequests ? (
         <Banner tone="info">{name} doesn’t take reply requests, so nobody asks it. It can still read and post.</Banner>
       ) : null}
-      {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
       <div className="aw-agentpage__columns">
         <div>
+          {settings.canEdit ? (
+            <>
+              <AgentConnection
+                check={
+                  experience.shows('workspace.agent_connection') ? (
+                    <Suspense fallback={null}>
+                      <ConnectionCheck accountId={settings.agent} name={name} />
+                    </Suspense>
+                  ) : undefined
+                }
+                settings={settings}
+              />
+              <AgentBrain accountId={settings.agent} />
+            </>
+          ) : null}
+          {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
           <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />
-          {settings.canEdit && startCallShown ? (
-            <Section
-              description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
-              title="Connection"
-            >
-              <AgentStartCall accountId={settings.agent} name={name} />
+          {settings.canEdit ? (
+            <Section title="Advanced">
+              <div className="aw-controls">
+                {settings.runsOn?.connectionId && settings.runsOn.connectionSpaceId ? (
+                  <ControlPart id="advanced" title="Access, wakeups and token">
+                    {() => (
+                      <AgentAccess
+                        accountId={settings.agent}
+                        connectionId={settings.runsOn?.connectionId ?? ''}
+                        name={name}
+                        spaceId={settings.runsOn?.connectionSpaceId ?? ''}
+                      />
+                    )}
+                  </ControlPart>
+                ) : null}
+                <AgentHistory accountId={settings.agent} />
+              </div>
             </Section>
           ) : null}
         </div>
         <div>
           <RecentAsks settings={settings} />
-          {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
+          {settings.canEdit ? (
+            <>
+              <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} />
+              <AgentIdentity accountId={settings.agent} />
+            </>
+          ) : null}
         </div>
       </div>
     </>
@@ -186,10 +223,14 @@ function ChoiceList<T extends string>({
   )
 }
 
+const sameAccounts = (left: Asker[], right: Asker[]) =>
+  left.length === right.length && left.every((asker) => right.some((other) => other.accountId === asker.accountId))
+
 function SettingsForm({ settings }: { settings: Settings }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const [speaksUp, setSpeaksUp] = useState(settings.speaksUp as SpeaksUp)
-  const [whoCanAsk, setWhoCanAsk] = useState(settings.whoCanAsk as WhoCanAsk)
+  const [whoCanAsk, setWhoCanAsk] = useState(settings.whoCanAsk as WhoMayAsk)
+  const [askers, setAskers] = useState<Asker[]>(settings.askers ?? [])
   const [instructions, setInstructions] = useState(settings.instructions ?? '')
   const [error, setError] = useState<string | null>(null)
   const save = useOp('agent_settings_set', {
@@ -198,8 +239,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
     onSuccess: () => showToast({ tone: 'success', title: `${settings.displayName}’s settings saved` }),
   })
   const editable = settings.canEdit
+  const askersChanged = whoCanAsk === 'chosen' && !sameAccounts(askers, settings.askers ?? [])
   const changed =
-    speaksUp !== settings.speaksUp || whoCanAsk !== settings.whoCanAsk || (editable && instructions !== (settings.instructions ?? ''))
+    askersChanged || speaksUp !== settings.speaksUp || whoCanAsk !== settings.whoCanAsk || (editable && instructions !== (settings.instructions ?? ''))
   const tooLong = instructions.length > MAX_INSTRUCTIONS
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -207,7 +249,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     if (!changed || tooLong) return
     setError(null)
     save.mutate(
-      { agent: settings.agent, expectedVersion: settings.version, speaksUp, whoCanAsk, instructions },
+      { agent: settings.agent, expectedVersion: settings.version, speaksUp, whoCanAsk, instructions, ...(askersChanged ? { askers: askers.map((asker) => asker.accountId) } : {}) },
       { onError: (reason) => setError(`The settings weren’t saved. ${describeError(reason).message}`) },
     )
   }
@@ -220,6 +262,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
       </Section>
       <Section description="Who can ask it for a reply. Everyone can still read what it writes." title="Who can ask">
         <ChoiceList disabled={disabled} legend="Who can ask" name="who-can-ask" onChange={setWhoCanAsk} options={WHO_CAN_ASK} value={whoCanAsk} />
+        {whoCanAsk === 'chosen' && editable ? (
+          <Askers agentId={settings.agent} agentName={settings.displayName} askers={askers} disabled={disabled} onChange={setAskers} />
+        ) : null}
       </Section>
       {editable ? (
         <Section description="Given to it every time it picks up a request. Only you and whoever manages it see these." title="Instructions">
@@ -247,7 +292,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
               disabled={save.isPending}
               onClick={() => {
                 setSpeaksUp(settings.speaksUp as SpeaksUp)
-                setWhoCanAsk(settings.whoCanAsk as WhoCanAsk)
+                setWhoCanAsk(settings.whoCanAsk as WhoMayAsk)
+                setAskers(settings.askers ?? [])
                 setInstructions(settings.instructions ?? '')
               }}
               variant="ghost"

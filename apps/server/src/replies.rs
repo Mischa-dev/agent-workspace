@@ -427,6 +427,7 @@ struct CandidateRow {
     speaks_up: String,
     who_can_ask: String,
     sender_manages_it: bool,
+    sender_chosen: bool,
 }
 
 /// What the decision reads about each account, in one query.
@@ -506,7 +507,11 @@ pub(crate) async fn candidates(
                    WHERE holder.organization_id = actor.owner_workspace_id
                      AND holder.actor_id = $6 AND holder.enabled
                      AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
-               )) AS sender_manages_it
+               )) AS sender_manages_it,
+               EXISTS (
+                   SELECT 1 FROM account_askers chosen
+                   WHERE chosen.account_id = actor.id AND chosen.asker_account_id = $6
+               ) AS sender_chosen
         FROM actors actor
         LEFT JOIN conversation_agent_settings setting
           ON setting.conversation_id = $2 AND setting.account_id = actor.id
@@ -546,6 +551,7 @@ pub(crate) async fn candidates(
                     speaks_up: wakes::SpeaksUp::parse(&row.speaks_up).unwrap_or_default(),
                     who_can_ask: wakes::WhoCanAsk::parse(&row.who_can_ask).unwrap_or_default(),
                     sender_manages_it: row.sender_manages_it,
+                    sender_chosen: row.sender_chosen,
                 },
             )
         })
@@ -877,6 +883,9 @@ pub(crate) async fn close_answered(
     .bind(message_id)
     .fetch_all(&mut **transaction)
     .await?;
+    if !closed.is_empty() {
+        crate::external_agents::hello::answered(transaction, author).await?;
+    }
     let mut places = BTreeSet::new();
     for (request_id, project_id, conversation_id, thread_id) in closed {
         // What waited behind it has its turn, unless a claim still holds it.
@@ -1237,6 +1246,7 @@ pub(crate) async fn complete_with_reply(
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some((project_id, request_conversation_id, thread_id)) = updated {
+        crate::external_agents::hello::answered(transaction, agent_actor_id).await?;
         // Work handed in on the way is in this message now.
         crate::requests::results::hold_in(transaction, request_id, reply_message_id).await?;
         // What was queued to be answered next has its turn.
@@ -1749,12 +1759,14 @@ pub(crate) async fn retry_request_in(
     // agent removed from a group would otherwise hold a pending request it
     // can never see. Requests about a removed message were withdrawn when it
     // was removed; the update below refuses them anyway.
-    let (answerable, who_can_ask) = sqlx::query_as::<_, (bool, String)>(
+    let (answerable, who_can_ask, asker_chosen) = sqlx::query_as::<_, (bool, String, bool)>(
         r#"
         SELECT actor.status = 'active'
                AND (request.project_id IS NULL OR COALESCE(membership.enabled, false))
                AND conversation_visible_to(request.conversation_id, request.agent_actor_id),
-               actor.who_can_ask
+               actor.who_can_ask,
+               EXISTS (SELECT 1 FROM account_askers chosen
+                       WHERE chosen.account_id = actor.id AND chosen.asker_account_id = $2)
         FROM reply_requests request
         JOIN actors actor ON actor.id = request.agent_actor_id
         LEFT JOIN project_memberships membership
@@ -1764,6 +1776,7 @@ pub(crate) async fn retry_request_in(
         "#,
     )
     .bind(request_id)
+    .bind(actor_id)
     .fetch_one(&mut **transaction)
     .await?;
     if !answerable {
@@ -1778,6 +1791,7 @@ pub(crate) async fn retry_request_in(
         wakes::WhoCanAsk::parse(&who_can_ask).unwrap_or_default(),
         author_answers(transaction, actor_id).await?,
         manages(transaction, actor_id, agent_actor_id).await?,
+        asker_chosen,
     ) {
         return Err(AppError::Conflict(
             "reply request",

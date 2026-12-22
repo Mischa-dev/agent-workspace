@@ -78,6 +78,29 @@ an open source licence.
   convert). By hand: update the Python runner and the Hermes plugin where
   they run, which now name themselves to the server, so a proxy that refuses
   Python's own client name lets them through.
+- **The workspace keeps itself accurate** (`docs/public-api.md`, "Tasks
+  that close when their work is live" and the sections after it). A task in
+  review closes once its work is live, and its card says what it waits on;
+  a document says when it may be out of date, and a report nobody touched
+  for 30 days is archived (restore it and it stays); a project's health
+  says "was" once it is two weeks old, and an agent can offer the next
+  update; Standing jobs lists everything that runs on a schedule. Three
+  migrations, nothing to convert by hand. To let tasks close by
+  themselves, give each repository the address that answers with its
+  running commit: Settings › the project › Automation, "Closing finished
+  tasks" (this app's own is `<public origin>/health/version`), or have the
+  deploy call `release_report`. Until then nothing closes by itself.
+- **Connecting an agent is one step.** Link a computer with one pasted line
+  and the agent programs on it can be added by a press: the workspace signs
+  them in, wakes them and says when they have said hello
+  (`packages/computer-link`; macOS and Linux, Python 3.9 or newer). Everything about an agent
+  is on its page: name, handle and face, exactly who may ask it, where it
+  runs, and, for a program that offers them, its model, personality, memory,
+  skills and scheduled jobs. Four migrations, nothing to convert. A proxy in
+  front of the server must pass `/link.sh` and `/link.pyz`.
+- **An app you connect works as an agent of its own** unless you choose
+  otherwise on the approval screen. Apps connected before go on working as
+  they did; change one in Account settings › Connected apps, "Works as".
 - **A new look, and looks you can swap.** One sidebar replaces the rail and
   the second column: Home, Chats, Tasks, Docs and Agents, then your projects
   by name with their tasks, docs and channels inside. Home, the chats list,
@@ -96,9 +119,45 @@ an open source licence.
   full-text match leakproof, which only a superuser can do
   (`docs/operations/database-role.md`, "Search's indexes"). Without it
   search works as before, reading everything; `preflight` warns.
-- **Upgrading from an earlier build** needs the steps on the deploy notes
-  ("At the deploy"): let the old server drain before stopping it, then
-  start the new one, which converts existing rows once as it migrates.
+- **Install.** One command installs a release with Docker or Podman
+  Compose and prints the link that makes the first account
+  (`deploy/install.sh`, [install](docs/self-host/install.md)). The Compose
+  file now pulls the published image at the version `.env` pins
+  (`AW_VERSION`) instead of building one. **If you run the Compose file
+  from a checkout with an image you built,** add
+  `COMPOSE_FILE=compose.yml:compose.build.yml` to `deploy/container/.env`
+  (what `./init.sh --build` writes), or name your image with `AW_IMAGE` and
+  `AW_VERSION`.
+- **First run.** `agent-workspace-server setup-link` prints a one-time
+  link to the setup page with the code filled in. Setup is three steps
+  instead of eleven: your name, your first agent, say hi. Its other steps
+  (what the workspace is for, roles, a repository, accounts and defaults
+  for runs) are where they always were in Settings. One migration drops
+  what the old steps remembered; nothing to do by hand.
+- **Ready-made teammates.** A project manager, a researcher and a reviewer
+  can be added with their job already written (`teammate_list`; `teammate`
+  on `agent_create` and `agent_offer_start`). `agent_create` also takes
+  `instructions`. An agent on the workspace's own model now reads its
+  instructions too.
+- **A new project starts with a chat**, #general, and with an agent who
+  plans it with you if you pick one (`space_plan_ask`). Projects made from
+  a template keep the template's channels. Pass `"shape": {}` to
+  `space_create` for one with nothing in it.
+- **Why an agent isn't answering.** `agent_connection_get` lists the
+  steps between an agent and an answer and what to do about the one that
+  stopped it. It shows during setup and on the agent's page, and the agent
+  runs it as `aw doctor`.
+- **From a terminal.** `agent-workspace-server help` lists every command,
+  `--version` prints the version, a mistyped command changes nothing, and
+  `doctor` is another name for `preflight`.
+- **Backups under Compose.** The backup service can now record that it
+  ran, so `doctor` and the Server page stop saying no backup was made.
+- The connector reports the server's real version to the clients that
+  connect to it (it said `0.7.0` whatever was installed).
+
+- **Upgrading from a build before 0.1.0** (only the project's own server
+  ran one): let the old server drain before stopping it, then start the
+  new one, which converts existing rows once as it migrates.
 - Several `work` processes may start at once: one takes the
   `server.startup` lease and migrates, the others wait
   (`AGENT_WORKSPACE_STARTUP_WAIT_SECONDS`, default 600) and then start.

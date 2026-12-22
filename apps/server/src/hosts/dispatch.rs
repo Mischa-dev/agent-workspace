@@ -132,8 +132,20 @@ impl Host for RemoteHost {
     ) -> Result<Uuid, AppError> {
         let prompt = input.prompt.unwrap_or_else(|| run.title.clone());
         let repository = start_repository(transaction, run).await?;
+        // The job its people gave it (`agent_settings_set`), the same words
+        // an agent that answers for itself reads when it claims a request.
+        let instructions =
+            sqlx::query_scalar::<_, String>("SELECT wake_guidance FROM actors WHERE id = $1")
+                .bind(run.account_id)
+                .fetch_optional(&mut **transaction)
+                .await?
+                .filter(|text| !text.trim().is_empty());
         let body = json!({
-            "agent": {"accountId": run.account_id, "hostAgentRef": host_agent_ref},
+            "agent": {
+                "accountId": run.account_id,
+                "hostAgentRef": host_agent_ref,
+                "instructions": instructions,
+            },
             "input": {"prompt": prompt},
             "cause": {
                 "kind": run.cause_kind,
@@ -278,7 +290,8 @@ impl From<RunOpError> for StartError {
 /// the built-in host's assistant, A1.25, which it runs as any host runs an
 /// agent), and its reference for the agent there: the active binding on
 /// the host seen most recently. `None`: the agent connects by itself or the
-/// built-in host runs it as a worker (A1.13 routes a launch by this).
+/// built-in host runs it as a worker (A1.13 routes a launch by this). An
+/// agent on a linked computer connects by itself: it `hears` requests.
 pub async fn binding_of(
     executor: impl sqlx::PgExecutor<'_>,
     account_id: Uuid,
@@ -289,6 +302,7 @@ pub async fn binding_of(
         FROM host_agents binding
         JOIN hosts host ON host.id = binding.host_id
         WHERE binding.account_id = $1 AND binding.status = 'active'
+          AND binding.hears = 'starts'
           AND host.status <> 'revoked'
           AND (NOT host.builtin OR starts_with(binding.host_agent_ref, $2))
         ORDER BY (host.status = 'active') DESC, host.last_seen_at DESC NULLS LAST

@@ -9,6 +9,7 @@ const entry = (id: string, kind: DocEntry['kind'], parentId?: string): DocEntry 
   title: id,
   restricted: false,
   restrictedHere: false,
+  report: false,
   updatedAt: '2026-11-27T00:00:00Z',
   ...(parentId ? { parentId } : {}),
 })

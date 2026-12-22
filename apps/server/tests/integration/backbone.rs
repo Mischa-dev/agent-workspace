@@ -1248,7 +1248,7 @@ async fn a_project_overrides_the_workspace_says_so_and_reset_falls_back() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", organization),
             Some("settings-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ),
     )
     .await;
@@ -1744,7 +1744,7 @@ async fn a_preparation_out_of_tries_fails_a_pending_repository_only() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", setup.organization_id),
             Some("prepare-project"),
-            json!({"key": "PREP", "name": "Prepare"}),
+            json!({"key": "PREP", "name": "Prepare", "shape": {}}),
         ),
     )
     .await;

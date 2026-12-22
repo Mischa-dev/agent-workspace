@@ -22,13 +22,18 @@ import {
   showToast,
 } from '../ui'
 import { ConnectedAppAgents } from './ConnectedAppAgents'
+import { WorksAs } from './WorksAs'
 import '../styles/pages.css'
 
 type ConnectedApp = {
   id: string
   clientName: string
   access: 'full' | 'read'
+  /** 'you', or the agent's name. */
   actingAs: string
+  agentId: string | null
+  /** Whether you connected it, so who it works as is yours to change. */
+  yours: boolean
   accountWide: boolean
   showVia: boolean
   createdAt: string
@@ -92,10 +97,7 @@ export function ConnectedAppsSection() {
   const guideUrl = apps.data?.guideUrl ?? new URL(apiUrl('/connect.md'), window.location.href).href
   return (
     <>
-      <Section
-        description="Coding agents and chat apps that act as you: they see what you see and, with full access, can send messages and change tasks and pages for you."
-        title="Connected apps"
-      >
+      <Section title="Connected apps">
         {toggle.isError ? (
           <Banner tone="danger">That label setting wasn’t saved. {describeError(toggle.error).message}</Banner>
         ) : null}
@@ -114,7 +116,7 @@ export function ConnectedAppsSection() {
             {apps.data.apps.map((app) => (
               <Row
                 actions={
-                  <Button onClick={() => setRevoking(app)} size="sm" variant="danger">
+                  <Button onClick={() => setRevoking(app)} size="sm">
                     Revoke
                   </Button>
                 }
@@ -128,14 +130,16 @@ export function ConnectedAppsSection() {
                         .filter(Boolean)
                         .join(', ')}
                     >
-                      {app.actingAs === 'you' ? 'Acts as you' : `Acts as ${app.actingAs}`}
-                      {app.actingAs === 'you' && !app.accountWide ? ' in one project' : ''} · connected {formatShortDate(app.createdAt)}
+                      {app.actingAs === 'you' && !app.accountWide ? 'In one project · ' : ''}
+                      {app.yours ? '' : `Works as ${app.actingAs} · `}
+                      Connected {formatShortDate(app.createdAt)}
                       {app.lastUsedAt ? ` · last used ${formatRelative(app.lastUsedAt)}` : ''}
                     </span>
                   </>
                 }
                 title={app.clientName}
               >
+                {app.yours && (app.accountWide || app.agentId) ? <WorksAs app={app} onChanged={refresh} /> : null}
                 {app.actingAs === 'you' ? (
                   <>
                     <Switch
@@ -169,19 +173,19 @@ export function ConnectedAppsSection() {
         </ConfirmDialog>
       </Section>
       <Section
-        description="Add this server address to your MCP client’s settings. The app opens a page here asking you to approve it, where you choose full or read-only access."
+        description="Add this server address to your MCP client’s settings. It opens a page here where you choose who it works as and what it may do."
         title="Connect an app"
       >
-        <div className="aw-connect">
+        <div className="aw-connectapp">
           <CopyLine label="MCP address" value={mcpUrl} />
-          <p className="aw-connect__note">
+          <p className="aw-connectapp__note">
             In a chat app, add a custom connector with this address. Then ask it to start with the briefing tool: it lists what
             needs you.
           </p>
           <CopyLine label="Connect an agent" value={guideUrl} />
-          <p className="aw-connect__note">
-            Send this setup guide to any agent. It has the steps for each kind of client, whether the agent works as you or has
-            its own agent account.
+          <p className="aw-connectapp__note">
+            Send this setup guide to any agent. It has the steps for each kind of client, whether it signs in here in your browser or
+            uses a token.
           </p>
         </div>
       </Section>

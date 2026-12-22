@@ -96,3 +96,11 @@
 .aw-docs__rows.aw-rows--flat .aw-docs__row {
   padding-inline-start: calc(var(--space-1) + min(var(--doc-depth, 0), 6) * var(--space-3));
 }
+
+/* What the project does about old documents, quiet under the list. */
+.aw-docs__upkeep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}

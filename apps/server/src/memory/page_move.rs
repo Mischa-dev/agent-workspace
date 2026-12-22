@@ -317,8 +317,8 @@ pub(crate) async fn move_page(
 }
 
 /// What hangs off a document by its kind and id follows it to `space_id`:
-/// its own files, its proposals, its change sets and the references its
-/// text makes. Called in the transaction that moves the document, after its
+/// its own files, its proposals, its change sets, whether it is out of date
+/// and the references its text makes. Called in the transaction that moves the document, after its
 /// own row and its discussion.
 pub(crate) async fn follow_space(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -346,6 +346,12 @@ pub(crate) async fn follow_space(
     .bind(space_id)
     .execute(&mut **tx)
     .await?;
+    sqlx::query("UPDATE doc_upkeep SET space_id = $3 WHERE thing_kind = $1 AND thing_id = $2")
+        .bind(kind)
+        .bind(id)
+        .bind(space_id)
+        .execute(&mut **tx)
+        .await?;
     // Links name things, not spaces: they need nothing.
     Ok(())
 }

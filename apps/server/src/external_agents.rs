@@ -1,5 +1,10 @@
+pub mod check;
+pub mod hello;
+pub mod history;
 pub mod ops;
 pub mod scope;
+pub mod setup;
+pub mod teammates;
 
 use axum::{
     Json, Router,
@@ -12,6 +17,7 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
+use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
 use crate::{
@@ -525,6 +531,106 @@ pub(crate) async fn connect(
             expires_at,
         },
     ))
+}
+
+/// Another sign-in for an agent, for the computer that will run it
+/// (`hosts::linked`): the ones it already has keep working. The caller has
+/// asked [`may_act_as`].
+pub(crate) async fn sign_in_on(
+    transaction: &mut Transaction<'_, Postgres>,
+    agent: ManagedAgent,
+    computer: &str,
+) -> Result<OneTimeCredential, AppError> {
+    let scopes = sqlx::query_scalar::<_, Vec<String>>(
+        "SELECT scopes FROM external_agent_connections WHERE id = $1 AND status = 'active'",
+    )
+    .bind(agent.connection_id)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or(AppError::NotFound("external agent connection"))?;
+    let (token, token_prefix, token_digest) = generate_token();
+    let id = Uuid::now_v7();
+    let expires_at = insert_credential(
+        transaction,
+        id,
+        agent.project_id,
+        agent.agent_actor_id,
+        agent.connection_id,
+        &computer_label(computer),
+        &scopes,
+        &token_prefix,
+        &token_digest,
+    )
+    .await?;
+    Ok(OneTimeCredential {
+        id,
+        token,
+        token_prefix,
+        expires_at,
+    })
+}
+
+/// A computer's name as a sign-in's label, which takes plain letters,
+/// digits, spaces, `.`, `_` and `-`.
+fn computer_label(name: &str) -> String {
+    let plain: String = name
+        .chars()
+        .filter(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-' | ' ')
+        })
+        .take(80)
+        .collect();
+    let plain = plain.trim_start_matches(['.', '_', '-', ' ']).trim_end();
+    if plain.is_empty() {
+        "Linked computer".to_owned()
+    } else {
+        plain.to_owned()
+    }
+}
+
+/// These sign-ins stop working. The agent's others don't.
+pub(crate) async fn revoke_sign_ins(
+    transaction: &mut Transaction<'_, Postgres>,
+    credentials: &[Uuid],
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE account_credentials SET status = 'revoked', revoked_at = now(), \
+                version = version + 1, updated_at = now() \
+         WHERE id = ANY($1) AND status = 'active'",
+    )
+    .bind(credentials)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+/// The agent a token signs in as, while the token and its connection work.
+pub(crate) async fn account_of_token(
+    connection: &mut sqlx::PgConnection,
+    token: &str,
+) -> Result<Option<Uuid>, AppError> {
+    let Some(prefix) = token.get(..TOKEN_PREFIX_LENGTH) else {
+        return Ok(None);
+    };
+    let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    Ok(sqlx::query_as::<_, (Uuid, Vec<u8>)>(
+        "SELECT credential.actor_id, credential.token_digest \
+         FROM account_credentials credential \
+         JOIN external_agent_connections connection \
+           ON connection.id = credential.external_agent_connection_id \
+          AND connection.status = 'active' \
+         JOIN actors account ON account.id = credential.actor_id AND account.status = 'active' \
+         WHERE credential.token_prefix = $1 AND credential.status = 'active' \
+           AND credential.expires_at > now()",
+    )
+    .bind(prefix)
+    .fetch_all(connection)
+    .await?
+    .into_iter()
+    .find(|(_, stored)| {
+        stored.len() == digest.len() && bool::from(stored.as_slice().ct_eq(&digest))
+    })
+    .map(|(account, _)| account))
 }
 
 /// Host command support: point a connection's pushes at `url` and return
@@ -1741,19 +1847,28 @@ async fn insert_audit(
     Ok(())
 }
 
+/// A name that is already taken is something the person can fix, so it is
+/// said in words. (As a plain conflict it read "That conflicts with a
+/// change made elsewhere. Refresh and try again.", which sent people
+/// reloading a form that would never work.)
 pub(crate) fn map_database_error(error: sqlx::Error) -> AppError {
-    if matches!(
-        &error,
-        sqlx::Error::Database(database)
-            if matches!(
-                database.constraint(),
-                Some("project_memberships_active_handle_unique") | Some("organization_actor_profiles_organization_id_handle_key")
-                    | Some("external_agent_connections_project_id_connection_name_key")
-            )
-    ) {
-        AppError::Conflict("external_agent", "name or handle already exists")
-    } else {
-        AppError::Database(error)
+    let constraint = match &error {
+        sqlx::Error::Database(database) => database.constraint(),
+        _ => None,
+    };
+    match constraint {
+        Some("external_agent_connections_project_id_connection_name_key") => AppError::Refused {
+            field: "connectionName",
+            message: "This project already has a connection with that name. Give this one another connection name.",
+        },
+        Some(
+            "project_memberships_active_handle_unique"
+            | "organization_actor_profiles_organization_id_handle_key",
+        ) => AppError::Refused {
+            field: "handle",
+            message: "That handle is taken here. Pick another.",
+        },
+        _ => AppError::Database(error),
     }
 }
 

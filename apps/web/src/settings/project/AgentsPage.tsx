@@ -3,16 +3,16 @@ import { ExternalAgentSettings } from '../../external-agents/ExternalAgentSettin
 import { PageHeader } from '../../ui'
 import type { SettingsPageProps } from '../types'
 
-/** Project › Agents: the project's own agents, then agents connected to it and what they may do. */
+/** Project › Agents: everyone here that is an agent, then the ones this project starts itself. */
 export default function AgentsPage({ project }: SettingsPageProps) {
   if (!project) return null
   return (
     <>
       <PageHeader icon="bot" title="Agents">
-        Agents that work in {project.name}: ones made here from a template, and ones that connect with their own credentials. People here can message connected agents directly too.
+        The agents that work in {project.name}. Open one to change its name, who can ask it and how it works.
       </PageHeader>
-      <AgentProfiles projectId={project.id} />
       <ExternalAgentSettings projectId={project.id} />
+      <AgentProfiles projectId={project.id} />
     </>
   )
 }

@@ -1,4 +1,3 @@
-import { callOp } from '../api/ops'
 import { requestJson } from '../api/client'
 
 export type ExternalAgentRole = 'member' | 'viewer'
@@ -40,58 +39,14 @@ export type OneTimeCredential = {
   expiresAt: string
 }
 
-/** An app a setup link writes its steps for: a recipe's id. */
-export type SetupApp = string
-
-/** A client an agent can run in, from the agent plugin's recipes. */
-export type SetupRecipe = { id: string; title: string }
-
-/** The apps the server has setup steps for, in its order. */
-export async function listSetupRecipes(workspaceId?: string): Promise<SetupRecipe[]> {
-  // The list belongs to one workspace: without it, someone in two is asked which.
-  const value = await callOp('agent_recipe_list', {}, { workspaceId })
-  return value.recipes
-}
-
-/** A one-time link that hands an agent its token, with the steps for its app. */
-export type SetupLink = {
-  url: string
-  app: SetupApp
-  expiresAt: string
-}
-
 export type ExternalAgentMutation = {
   connection: ExternalAgentConnection
   oneTimeCredential: OneTimeCredential | null
-  /** Set instead of the token when the agent fetches it through a setup link. */
-  setupLink?: SetupLink | null
-  /** Shown once, when the agent was created with a webhook. */
-  webhookSecret?: string | null
 }
 
 export function listExternalAgents(projectId: string) {
   return requestJson<{ connections: ExternalAgentConnection[] }>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/external-agents`,
-  )
-}
-
-export function createExternalAgent(
-  projectId: string,
-  input: {
-    connectionName: string
-    displayName: string
-    handle: string
-    role: ExternalAgentRole
-    scopes: ExternalAgentScope[]
-    /** Where to send wakeups; sets the runner up in one step. */
-    webhookUrl?: string
-    /** Hand the token over through a one-time setup link for this app. */
-    setupApp?: SetupApp
-  },
-) {
-  return requestJson<ExternalAgentMutation>(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/external-agents`,
-    { method: 'POST', json: input },
   )
 }
 
@@ -119,19 +74,6 @@ export function rotateExternalAgentCredential(
   return requestJson<ExternalAgentMutation>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/external-agents/${encodeURIComponent(connectionId)}/credentials/rotate`,
     { method: 'POST', json: { expectedVersion } },
-  )
-}
-
-/** A new token behind a one-time setup link for `app`; the old token stops working. */
-export function createExternalAgentSetupLink(
-  projectId: string,
-  connectionId: string,
-  expectedVersion: number,
-  app: SetupApp,
-) {
-  return requestJson<ExternalAgentMutation>(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/external-agents/${encodeURIComponent(connectionId)}/setup-link`,
-    { method: 'POST', json: { expectedVersion, app } },
   )
 }
 
