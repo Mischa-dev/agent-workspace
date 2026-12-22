@@ -620,7 +620,7 @@ async fn links_to_other_projects_respect_membership() {
     let (status, side) = owner
         .post(
             &format!("/api/v2/w/{}/ops/space_create", fixture.organization_id),
-            json!({ "key": "SIDE", "name": "Side" }),
+            json!({ "key": "SIDE", "name": "Side", "shape": {} }),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{side}");

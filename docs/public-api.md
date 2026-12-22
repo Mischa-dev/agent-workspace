@@ -909,3 +909,84 @@ Settings › Project › Automation rules, or the `automation_list`,
   is told why, or the project's admins if the maker left the workspace. Only
   the maker can edit or turn a rule back on; admins can turn it off or
   delete it. A rule that fires more than 30 times in an hour turns off.
+
+### Standing jobs
+
+A standing job is a rule on a `schedule` that asks an agent (or does
+something else): "every weekday at 08:00, tell me what changed".
+`automation_job_list` lists the ones in every space you see, with how each
+last went: `failed` (with `problem`), `working`, `fine`, `new` or `off`. A
+job that asked an agent isn't `fine` because the message was sent: it is
+`working` until the agent answers, and `failed` when the answer never came
+or was handed back.
+
+Make one with `automation_create`: a `schedule` trigger and an `ask_agent`
+action. Where it asks decides where it lives:
+
+- in a project's channel, made in that project;
+- in your DM with the agent, made in your own space (`space_personal_get`).
+  Only a rule in your own space may talk in a DM or group, only in one you
+  are in, and only you see it.
+
+When a job's run fails, its maker gets one inbox notification that opens
+Standing jobs.
+
+## Tasks that close when their work is live
+
+A task in review or verification closes by itself once its work is live, so
+Review holds only what waits on someone. `task_waiting_list` says what each
+one waits on (a person, a pull request, a block, subtasks, criteria, a
+release, or nobody), and since when its work is live.
+
+The app learns what is live in one of two ways:
+
+- **It looks.** `release_address_set` gives a repository an address that
+  answers with the commit running now, as plain text or as JSON with a
+  `commit`, `sha` or `revision` field. The app reads it every five minutes.
+- **It is told.** A deploy script or an agent calls `release_report` with
+  the repository and commit, the tasks by name, or notes that mention them.
+
+From the repository and commit it reads which commits are new since the
+last release there, and closes the tasks whose merged pull requests or keys
+are in them. It leaves alone a task that is assigned to someone other than
+whoever finished it, blocked, or has an open pull request, open subtasks or
+open criteria beside ticked ones; those close once that is settled. Work
+that merged after what the running version holds waits for the version that
+brings it, and when an older version is put back, what it replaced closes
+nothing more until it is live again. `release_settings_set` chooses when: `live` (the default), `merge`, or
+`off`. `release_list` shows the last versions, the tasks in each, and what
+became of them.
+
+## Documents that stay true
+
+`doc_list` and `doc_upkeep_get` say when a document may be out of date
+(`outOfDate`) and why:
+
+| Reason | What it means |
+|---|---|
+| `replaced` | Another document replaced it (`replacedBy`). |
+| `marked` | Someone said it is out of date. |
+| `work_finished` | It is a report, and the work it is about has finished since. |
+| `unchecked` | Nobody changed it or said it is still right in 120 days. |
+
+`doc_upkeep_set` with `mark` answers it: `still_right`, `out_of_date` (with
+`replacedBy` when you know), `report` or `not_report`. Editing the document
+answers `marked` too.
+
+A report is written once, about a moment: an audit, findings, a summary.
+Pass `report: true` to `page_create`, with a `topic`, and it files itself in
+the folder that topic names, making it if there is none. A report nobody
+touches for 30 days is archived, once, and never deleted: one you restore
+stays. A guide, a skill, a pinned page, a page with pages inside and a
+report about open work are left alone. It is archived as whoever wrote it,
+or whoever set the days once the writer can no longer edit there.
+`doc_settings_set` changes the days for a space, or turns it off.
+
+## A project's status
+
+`space_status_get` answers with `old: true` when nobody has set the health
+in two weeks, so "On track" from last month isn't read as today's. An agent
+that may not or should not post an update offers one with
+`space_status_update_propose`; whoever may post updates sees it on the
+project and posts it (`space_status_update_create`), changes it first, or
+turns it down (`space_status_update_cancel`).

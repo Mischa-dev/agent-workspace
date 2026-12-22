@@ -16,8 +16,9 @@ import {
 } from '../../automations/api'
 import '../../automations/automations.css'
 import { IncomingHooksSection } from '../../automations/IncomingHooksSection'
-import { WEEKDAYS } from '../../automations/ruleModel'
+import { describeSchedule } from '../../automations/schedule'
 import { GitHubAutomationSettings } from '../../github/GitHubIntegrationSettings'
+import { ReleaseSettings } from '../../releases/ReleaseSettings'
 import { priorityLabel } from '../../work-items/constants'
 import { useWorkItemWorkflow } from '../../work-items/hooks'
 import type { WorkItemPriority } from '../../work-items/types'
@@ -78,17 +79,8 @@ function describeTrigger(trigger: Trigger): string {
       return trigger.outcomes?.length ? `When a run ${joinWithOr(trigger.outcomes.map((outcome) => RUN_OUTCOME_VERBS[outcome] ?? outcome))}` : 'When a run finishes'
     case 'message_posted':
       return trigger.contains ? `When a message mentions “${trigger.contains}”` : 'When someone posts a message'
-    case 'schedule': {
-      const unit = { daily: 'day', weekly: 'week', monthly: 'month' }[trigger.frequency]
-      const every = trigger.every > 1 ? `Every ${trigger.every} ${unit}s` : `Every ${unit}`
-      const days =
-        trigger.frequency === 'weekly' && trigger.weekdays?.length
-          ? ` on ${trigger.weekdays.map((day) => WEEKDAYS[day - 1]).join(', ')}`
-          : trigger.frequency === 'monthly' && trigger.monthDay
-            ? ` on day ${trigger.monthDay}`
-            : ''
-      return `${every}${days} at ${trigger.time} (${trigger.timezone})`
-    }
+    case 'schedule':
+      return describeSchedule(trigger)
     case 'task_created':
       return 'When a task is created'
     case 'task_matches':
@@ -261,6 +253,7 @@ export default function AutomationRulesPage({ project }: SettingsPageProps) {
           <GitHubAutomationSettings projectId={projectId} statuses={workflow.data?.statuses} />
         </Section>
       )}
+      {manage && <ReleaseSettings projectId={projectId} />}
       {rules.isPending ? (
         <ListSkeleton label="Loading rules" rows={3} />
       ) : rules.isError ? (

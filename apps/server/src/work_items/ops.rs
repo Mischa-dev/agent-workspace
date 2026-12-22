@@ -53,6 +53,8 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ProjectStatusGet>()
         .add::<ProjectStatusSet>()
         .add::<ProjectUpdatePost>()
+        .add::<super::project_status::offers::StatusUpdatePropose>()
+        .add::<super::project_status::offers::StatusUpdateDecline>()
         .add::<claims::TaskClaim>()
         .add::<claims::TaskRelease>()
         .add::<claims::TaskWakeList>()
@@ -1906,8 +1908,9 @@ impl Operation for ProjectStatusGet {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Get a project's status";
     const DESCRIPTION: &'static str = "A space's status: its health (on_track, at_risk or \
-        off_track), target date and lead, and its latest update (a thread; read it with \
-        conversation_get). Post an update with space_status_update_create.";
+        off_track), whether that is old, target date and lead, its latest update (a thread; read \
+        it with conversation_get) and an update offered but not posted yet. Post one with \
+        space_status_update_create.";
 
     type Input = SpaceRefInput;
     type Output = super::project_status::SpaceStatus;
@@ -1929,7 +1932,11 @@ impl Operation for ProjectStatusGet {
         .await?
         .is_ok();
         let mut status = super::project_status::status_of(tx, reader, space).await?;
-        status.can_update = Some(can_update && caller.can_write);
+        let can_update = can_update && caller.can_write;
+        status.can_update = Some(can_update);
+        if can_update {
+            status.offer = super::project_status::offers::open(tx, space).await?;
+        }
         Ok(status)
     }
 }
@@ -2046,7 +2053,7 @@ impl Operation for ProjectStatusSet {
     }
 }
 
-async fn emit_status_changed(
+pub(super) async fn emit_status_changed(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     space: uuid::Uuid,
     actor: uuid::Uuid,

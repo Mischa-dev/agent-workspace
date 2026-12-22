@@ -990,6 +990,22 @@
       "label": "The jump to an earlier task"
     },
     {
+      "class": "aw-onboarding",
+      "label": "Setup"
+    },
+    {
+      "class": "aw-pick",
+      "label": "A list to pick an agent from"
+    },
+    {
+      "class": "aw-connection",
+      "label": "An agent's connection check"
+    },
+    {
+      "class": "aw-hello",
+      "label": "The first words with an agent"
+    },
+    {
       "class": "aw-cmdk",
       "label": "The command palette"
     },

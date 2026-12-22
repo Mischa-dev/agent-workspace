@@ -1,18 +1,16 @@
-//! P5: the first-run path. A new workspace goes from nothing to its
-//! first launched run: create a project, connect GitHub and pick a
-//! repository, connect a provider account, choose an environment and run
-//! defaults, add tasks, optionally add an agent, then launch.
+//! P5: the first-run path, in three steps: say who you are, bring in your
+//! first agent, say hi to it. Everything else a workspace can have
+//! (projects, a repository, runs, roles) waits in the app until someone
+//! wants it.
 //!
-//! AWD-76: it starts with picking a template (Everything first), which sets
-//! the modules, roles, layout and a starter project, and then says who gets
-//! what in plain words. Steps of modules the workspace has off don't show,
-//! so a workspace without Code never sees "Connect GitHub".
+//! `GET`/`PUT /api/v1/organizations/{organization_id}/onboarding`. It's the
+//! person's own checklist, so there is no MCP tool: agents have the same
+//! settings and tasks tools the path's steps use.
 //!
-//! Each step is read from what exists, as the person sees it, so doing a
-//! step anywhere in the app ticks it here. Only what can't be read is
-//! stored: the project the path sets up, the steps a person confirmed (who
-//! gets what) or skipped (adding an agent), and whether they put the path
-//! away. It also puts itself away once the workspace is plainly in use.
+//! Each step is read from what exists, as the person sees it, so doing one
+//! anywhere in the app ticks it here: an agent that has been in touch, a
+//! DM where it answered them. Only what can't be read is stored: the steps
+//! they left for later, and whether they put the path away.
 
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::get};
 use serde::{Deserialize, Serialize};
@@ -23,7 +21,7 @@ use crate::{
     AppState,
     auth::{AuthenticatedActor, require_authenticated_write},
     error::{ApiJson, ApiPath, AppError},
-    launch,
+    replies::reach::{Reach, reach_of},
 };
 
 pub fn router() -> Router<AppState> {
@@ -34,23 +32,11 @@ pub fn router() -> Router<AppState> {
 }
 
 /// The steps, in order.
-pub const STEPS: [&str; 10] = [
-    "template",
-    "roles",
-    "project",
-    "github",
-    "repository",
-    "account",
-    "environment",
-    "tasks",
-    "agent",
-    "launch",
-];
+pub const STEPS: [&str; 3] = ["name", "agent", "hello"];
 
-/// Steps a person may skip.
-const OPTIONAL: [&str; 1] = ["agent"];
-/// Steps only a person's word can tick.
-const CONFIRMED: [&str; 1] = ["roles"];
+/// Steps a person may leave for later. Saying hi needs an agent, so
+/// leaving that one leaves both.
+const OPTIONAL: [&str; 2] = ["agent", "hello"];
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,40 +47,54 @@ pub struct Step {
     pub optional: bool,
 }
 
+/// The agent the path is about: the one that answered them, else one that
+/// is connected, else the newest here they may talk to.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirstAgent {
+    pub account_id: Uuid,
+    pub name: String,
+    pub handle: String,
+    /// The ready-made teammate it was made as, for what to say to it first.
+    pub teammate: Option<String>,
+    /// It has been in touch, or starts by itself when asked something.
+    pub connected: bool,
+    /// Their DM with it, once there is one.
+    pub conversation_id: Option<Uuid>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Onboarding {
     pub organization_id: Uuid,
     pub organization_name: String,
-    /// The project the path is setting up, while the person can open it.
-    pub project_id: Option<Uuid>,
-    pub project_name: Option<String>,
     pub steps: Vec<Step>,
     /// The first step neither done nor skipped.
     pub next_step: Option<&'static str>,
     pub complete: bool,
     pub dismissed: bool,
-    /// Whether the person can rename the workspace (owners and admins).
+    pub agent: Option<FirstAgent>,
+    /// Whether the person can add an agent here.
+    pub can_add_agents: bool,
+    /// Whether the person can change the workspace's settings.
     pub can_manage_workspace: bool,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Default, sqlx::FromRow)]
 struct Progress {
-    project_id: Option<Uuid>,
-    confirmed_steps: Vec<String>,
     skipped_steps: Vec<String>,
     dismissed: bool,
 }
 
-/// The person's role in the workspace, while they are an enabled member.
+/// The workspace's name, while the person is an enabled member.
 async fn membership(
     pool: &PgPool,
     organization_id: Uuid,
     actor_id: Uuid,
-) -> Result<(String, String), AppError> {
-    sqlx::query_as::<_, (String, String)>(
+) -> Result<String, AppError> {
+    sqlx::query_scalar::<_, String>(
         r#"
-        SELECT organization.name, membership.role
+        SELECT organization.name
         FROM organization_memberships membership
         JOIN organizations organization ON organization.id = membership.organization_id
         WHERE membership.organization_id = $1 AND membership.actor_id = $2 AND membership.enabled
@@ -107,127 +107,96 @@ async fn membership(
     .ok_or(AppError::NotFound("organization"))
 }
 
-/// The project the path is about: the one it set up while it's still open
-/// to the person, else the one they opened last in this workspace.
-async fn chosen_project(
+#[derive(sqlx::FromRow)]
+struct Known {
+    account_id: Uuid,
+    name: String,
+    handle: String,
+    title: Option<String>,
+    conversation_id: Option<Uuid>,
+    answered: bool,
+}
+
+/// The agents here the person may talk to, with their DM and whether the
+/// agent has answered something they said in it. A working note, a message
+/// sent on the way to an answer and a removed one aren't answers, as in the
+/// chat setup shows.
+async fn known_agents(
     pool: &PgPool,
     organization_id: Uuid,
     actor_id: Uuid,
-    stored: Option<Uuid>,
-) -> Result<Option<(Uuid, String)>, AppError> {
-    Ok(sqlx::query_as::<_, (Uuid, String)>(
+) -> Result<Vec<(Known, bool)>, AppError> {
+    let mut connection = crate::db::scoped_tx(pool).await?;
+    let accounts = sqlx::query_scalar::<_, Uuid>(
         r#"
-        SELECT project.id, project.name
-        FROM projects project
-        LEFT JOIN project_navigation_states navigation
-          ON navigation.project_id = project.id AND navigation.actor_id = $2
-        WHERE project.organization_id = $1 AND project.kind = 'standard'
-          AND project.archived_at IS NULL
-          AND actor_can_access_project($2, NULL, project.id)
-        ORDER BY project.id = $3 DESC, navigation.last_opened_at DESC NULLS LAST,
-                 project.created_at, project.id
-        LIMIT 1
+        SELECT actor.id
+        FROM organization_memberships membership
+        JOIN actors actor ON actor.id = membership.actor_id
+         AND actor.kind = 'external_agent' AND actor.status = 'active' -- // kind-check: mechanical (the step is bringing in an agent)
+        WHERE membership.organization_id = $1 AND membership.enabled
+        "#,
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    // Asked of every agent before the list is cut short, so one that is
+    // connected isn't lost behind newer ones that never were.
+    let connected = reach_of(&mut connection, organization_id, &accounts)
+        .await?
+        .into_iter()
+        .filter(|(_, reached)| !matches!(reached.reach, Reach::NeverConnected | Reach::Off))
+        .map(|(account, _)| account)
+        .collect::<Vec<_>>();
+    let known = sqlx::query_as::<_, Known>(
+        r#"
+        SELECT actor.id AS account_id, profile.display_name AS name, profile.handle,
+               about.title, dm.id AS conversation_id, COALESCE(dm.answered, false) AS answered
+        FROM organization_memberships membership
+        JOIN actors actor ON actor.id = membership.actor_id
+         AND actor.kind = 'external_agent' AND actor.status = 'active' -- // kind-check: mechanical (the step is bringing in an agent)
+        CROSS JOIN LATERAL account_profile(actor.id, $1) profile
+        LEFT JOIN account_profiles about ON about.account_id = actor.id
+        LEFT JOIN LATERAL (
+            SELECT conversation.id, EXISTS (
+                SELECT 1 FROM messages answer
+                WHERE answer.conversation_id = conversation.id
+                  AND answer.author_actor_id = actor.id
+                  AND answer.removed_at IS NULL AND answer.register <> 'note' AND NOT answer.interim
+                  AND EXISTS (
+                      SELECT 1 FROM messages said
+                      WHERE said.conversation_id = conversation.id
+                        AND said.author_actor_id = $2 AND said.removed_at IS NULL
+                        AND said.created_at < answer.created_at)
+            ) AS answered
+            FROM conversation_members mine
+            JOIN conversation_members its
+              ON its.conversation_id = mine.conversation_id AND its.actor_id = actor.id
+            JOIN conversations conversation ON conversation.id = mine.conversation_id
+            WHERE mine.actor_id = $2 AND conversation.kind = 'dm'
+              AND conversation.archived_at IS NULL
+              AND (NOT conversation.kept OR conversation.workspace_id = $1)
+              AND conversation_visible_to(conversation.id, $2)
+            ORDER BY answered DESC, conversation.next_entry_sequence DESC, conversation.id
+            LIMIT 1
+        ) dm ON true
+        WHERE membership.organization_id = $1 AND membership.enabled
+          AND (dm.id IS NOT NULL OR direct_may_start($2, actor.id))
+        ORDER BY answered DESC, actor.id = ANY($3) DESC, membership.created_at DESC, actor.id
+        LIMIT 25
         "#,
     )
     .bind(organization_id)
     .bind(actor_id)
-    .bind(stored)
-    .fetch_optional(crate::db::scoped(pool))
-    .await?)
-}
-
-/// Whether the workspace has been around for a week.
-async fn lived_in(pool: &PgPool, organization_id: Uuid) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT created_at < now() - interval '7 days' FROM organizations WHERE id = $1",
-    )
-    .bind(organization_id)
-    .fetch_one(crate::db::scoped(pool))
-    .await?)
-}
-
-async fn exists(
-    pool: &PgPool,
-    query: &str,
-    project_id: Uuid,
-    actor_id: Uuid,
-) -> Result<bool, AppError> {
-    Ok(
-        sqlx::query_scalar::<_, bool>(&format!("SELECT EXISTS ({query})"))
-            .bind(project_id)
-            .bind(actor_id)
-            .fetch_one(crate::db::scoped(pool))
-            .await?,
-    )
-}
-
-/// Whether each project step is done, for the person, in `project_id`.
-async fn project_steps(
-    state: &AppState,
-    project_id: Uuid,
-    actor_id: Uuid,
-) -> Result<[(&'static str, bool); 7], AppError> {
-    let pool = &state.pool;
-    let github = exists(
-        pool,
-        "SELECT 1 FROM github_installations WHERE project_id = $1 AND state = 'available' AND $2::uuid IS NOT NULL",
-        project_id,
-        actor_id,
-    )
+    .bind(&connected)
+    .fetch_all(&mut *connection)
     .await?;
-    let repository = exists(
-        pool,
-        "SELECT 1 FROM repositories WHERE project_id = $1 AND enabled AND archived_at IS NULL AND $2::uuid IS NOT NULL",
-        project_id,
-        actor_id,
-    )
-    .await?;
-    let account = launch::launch_account(pool, project_id, actor_id, None, None)
-        .await?
-        .is_some();
-    let environment = {
-        let mut connection = crate::db::scoped_tx(pool).await?;
-        launch::run_defaults(&mut connection, project_id, actor_id)
-            .await?
-            .environment
-            .is_some()
-    };
-    let tasks = exists(
-        pool,
-        "SELECT 1 FROM task_rows WHERE project_id = $1 AND archived_at IS NULL AND $2::uuid IS NOT NULL",
-        project_id,
-        actor_id,
-    )
-    .await?;
-    let agent = exists(
-        pool,
-        r#"
-        SELECT 1 FROM project_memberships membership
-        JOIN actors actor ON actor.id = membership.actor_id
-        WHERE membership.project_id = $1 AND actor.kind = 'external_agent' -- // kind-check: mechanical (the step is connecting an agent)
-          AND membership.enabled AND $2::uuid IS NOT NULL
-        "#,
-        project_id,
-        actor_id,
-    )
-    .await?;
-    let launched = exists(
-        pool,
-        "SELECT 1 FROM launches WHERE project_id = $1 AND requested_by_actor_id = $2",
-        project_id,
-        actor_id,
-    )
-    .await?
-        || crate::runs::reads::requested_any_in_space(pool, project_id, actor_id).await?;
-    Ok([
-        ("github", github),
-        ("repository", repository),
-        ("account", account),
-        ("environment", environment),
-        ("tasks", tasks),
-        ("agent", agent),
-        ("launch", launched),
-    ])
+    Ok(known
+        .into_iter()
+        .map(|one| {
+            let connected = one.answered || connected.contains(&one.account_id);
+            (one, connected)
+        })
+        .collect())
 }
 
 pub async fn onboarding_for(
@@ -235,89 +204,92 @@ pub async fn onboarding_for(
     organization_id: Uuid,
     actor_id: Uuid,
 ) -> Result<Onboarding, AppError> {
-    let (organization_name, _role) = membership(&state.pool, organization_id, actor_id).await?;
+    let organization_name = membership(&state.pool, organization_id, actor_id).await?;
     let progress = sqlx::query_as::<_, Progress>(
         r#"
-        SELECT project_id, confirmed_steps, skipped_steps, dismissed_at IS NOT NULL AS dismissed
+        SELECT skipped_steps, dismissed_at IS NOT NULL AS dismissed
         FROM onboarding_progress WHERE organization_id = $1 AND actor_id = $2
         "#,
     )
     .bind(organization_id)
     .bind(actor_id)
     .fetch_optional(crate::db::scoped(&state.pool))
-    .await?;
-    let can_manage_workspace = {
+    .await?
+    .unwrap_or_default();
+    let (can_manage_workspace, can_add_agents, modules) = {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        crate::workspace::standing_of(&mut connection, actor_id, organization_id, false)
-            .await?
-            .may(crate::policy::Permission::SettingsManage)
-    };
-    let project = chosen_project(
-        &state.pool,
-        organization_id,
-        actor_id,
-        progress.as_ref().and_then(|progress| progress.project_id),
-    )
-    .await?;
-    let confirmed = progress
-        .as_ref()
-        .map(|progress| progress.confirmed_steps.clone())
-        .unwrap_or_default();
-    let skipped = progress
-        .as_ref()
-        .map(|progress| progress.skipped_steps.clone())
-        .unwrap_or_default();
-    let used_template = can_manage_workspace
-        && crate::workspace_templates::used_any(&state.pool, organization_id).await?;
-    let mut done = vec![
-        // Members don't pick the workspace's template or decide its roles,
-        // so those steps aren't theirs to do.
-        ("template", !can_manage_workspace || used_template),
+        let standing =
+            crate::workspace::standing_of(&mut connection, actor_id, organization_id, false)
+                .await?;
         (
-            "roles",
-            !can_manage_workspace || confirmed.iter().any(|step| step == "roles"),
-        ),
-        ("project", project.is_some()),
-    ];
-    match &project {
-        Some((project_id, _)) => done.extend(project_steps(state, *project_id, actor_id).await?),
-        None => done.extend(STEPS[3..].iter().map(|step| (*step, false))),
-    }
-    // AWD-75: steps of modules that are off don't show.
-    let modules = {
-        let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        crate::modules::state::for_member(&mut connection, organization_id, actor_id).await?
+            standing.may(crate::policy::Permission::SettingsManage),
+            // Making its one-time setup message takes managing agents too.
+            standing.may(crate::policy::Permission::AgentsCreate)
+                && standing.may(crate::policy::Permission::AgentsManage),
+            crate::modules::state::for_member(&mut connection, organization_id, actor_id).await?,
+        )
     };
-    let steps = done
-        .into_iter()
-        .filter(|(id, _)| modules.allows_setup_step(id))
-        .map(|(id, done)| Step {
-            id,
-            done,
-            skipped: !done && OPTIONAL.contains(&id) && skipped.iter().any(|step| step == id),
-            optional: OPTIONAL.contains(&id),
-        })
-        .collect::<Vec<_>>();
-    // Tasks in hand, an agent to give them to and a week behind it: nobody
-    // here needs to be told to get started, whichever steps they never took.
-    let ticked = |id: &str| steps.iter().any(|step| step.id == id && step.done);
-    let in_use = ticked("project")
-        && ticked("tasks")
-        && ticked("agent")
-        && lived_in(&state.pool, organization_id).await?;
+    let agents = known_agents(&state.pool, organization_id, actor_id).await?;
+    let connected = agents.iter().any(|(_, connected)| *connected);
+    let answered = agents.iter().any(|(agent, _)| agent.answered);
+    let later = |id: &str| progress.skipped_steps.iter().any(|step| step == id);
+    // Everyone gave a name to get here: with the first account, or with
+    // the invitation they accepted.
+    let steps = [
+        ("name", true, false),
+        ("agent", connected, later("agent")),
+        (
+            "hello",
+            answered,
+            later("hello") || (!connected && later("agent")),
+        ),
+    ]
+    .into_iter()
+    // AWD-75: steps of modules that are off don't show.
+    .filter(|(id, _, _)| modules.allows_setup_step(id))
+    .map(|(id, done, skipped)| Step {
+        id,
+        done,
+        skipped: skipped && !done,
+        optional: OPTIONAL.contains(&id),
+    })
+    .collect::<Vec<_>>();
     let next_step = steps
         .iter()
         .find(|step| !step.done && !step.skipped)
         .map(|step| step.id);
+    // The one that answered comes first already; then one that can.
+    let at = agents
+        .iter()
+        .position(|(agent, connected)| agent.answered || *connected)
+        .unwrap_or(0);
+    let agent = agents
+        .into_iter()
+        .nth(at)
+        .map(|(agent, connected)| FirstAgent {
+            account_id: agent.account_id,
+            name: agent.name,
+            handle: agent.handle,
+            // It keeps the line its teammate's file gave it until someone
+            // rewrites it, and then it is an agent of its own.
+            teammate: agent.title.and_then(|title| {
+                crate::external_agents::teammates::all()
+                    .iter()
+                    .find(|teammate| teammate.title == title)
+                    .map(|teammate| teammate.id.clone())
+            }),
+            connected,
+            conversation_id: agent.conversation_id,
+        });
     Ok(Onboarding {
         organization_id,
         organization_name,
-        project_id: project.as_ref().map(|(id, _)| *id),
-        project_name: project.map(|(_, name)| name),
         complete: next_step.is_none(),
         next_step,
         steps,
-        dismissed: in_use || progress.is_some_and(|progress| progress.dismissed),
+        dismissed: progress.dismissed,
+        agent,
+        can_add_agents,
         can_manage_workspace,
     })
 }
@@ -325,13 +297,7 @@ pub async fn onboarding_for(
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateRequest {
-    /// The project the path sets up (one the person can open).
-    #[serde(default)]
-    project_id: Option<Uuid>,
-    /// A step only the person's word ticks: who gets what.
-    #[serde(default)]
-    confirm: Option<String>,
-    /// An optional step to skip, or to take back up with `false`.
+    /// A step to leave for later, or to take back up with `unskip`.
     #[serde(default)]
     skip: Option<String>,
     #[serde(default)]
@@ -361,32 +327,6 @@ async fn update_http(
     require_authenticated_write(&state, &headers, &principal).await?;
     let actor_id = principal.actor_id;
     membership(&state.pool, organization_id, actor_id).await?;
-    if let Some(project_id) = request.project_id {
-        let reachable = sqlx::query_scalar::<_, bool>(
-            r#"
-            SELECT EXISTS (
-                SELECT 1 FROM projects
-                WHERE id = $1 AND organization_id = $2 AND kind = 'standard'
-                  AND archived_at IS NULL AND actor_can_access_project($3, NULL, id)
-            )
-            "#,
-        )
-        .bind(project_id)
-        .bind(organization_id)
-        .bind(actor_id)
-        .fetch_one(crate::db::scoped(&state.pool))
-        .await?;
-        if !reachable {
-            return Err(AppError::NotFound("project"));
-        }
-    }
-    if request
-        .confirm
-        .as_deref()
-        .is_some_and(|step| !CONFIRMED.contains(&step))
-    {
-        return Err(AppError::Validation("confirm"));
-    }
     for step in [request.skip.as_deref(), request.unskip.as_deref()]
         .into_iter()
         .flatten()
@@ -397,33 +337,24 @@ async fn update_http(
     }
     sqlx::query(
         r#"
-        INSERT INTO onboarding_progress (organization_id, actor_id, project_id, confirmed_steps,
-                                         skipped_steps, dismissed_at)
-        VALUES ($1, $2, $3,
-                CASE WHEN $4::text IS NULL THEN '{}'::text[] ELSE ARRAY[$4::text] END,
-                CASE WHEN $5::text IS NULL THEN '{}'::text[] ELSE ARRAY[$5::text] END,
-                CASE WHEN $7::boolean THEN now() END)
+        INSERT INTO onboarding_progress (organization_id, actor_id, skipped_steps, dismissed_at)
+        VALUES ($1, $2,
+                CASE WHEN $3::text IS NULL THEN '{}'::text[] ELSE ARRAY[$3::text] END,
+                CASE WHEN $5::boolean THEN now() END)
         ON CONFLICT (organization_id, actor_id) DO UPDATE SET
-            project_id = COALESCE($3, onboarding_progress.project_id),
-            confirmed_steps = CASE
-                WHEN $4::text IS NULL OR $4::text = ANY(onboarding_progress.confirmed_steps)
-                THEN onboarding_progress.confirmed_steps
-                ELSE array_append(onboarding_progress.confirmed_steps, $4::text) END,
             skipped_steps = array_remove(CASE
-                WHEN $5::text IS NULL OR $5::text = ANY(onboarding_progress.skipped_steps)
+                WHEN $3::text IS NULL OR $3::text = ANY(onboarding_progress.skipped_steps)
                 THEN onboarding_progress.skipped_steps
-                ELSE array_append(onboarding_progress.skipped_steps, $5::text) END, $6::text),
+                ELSE array_append(onboarding_progress.skipped_steps, $3::text) END, $4::text),
             dismissed_at = CASE
-                WHEN $7::boolean IS NULL THEN onboarding_progress.dismissed_at
-                WHEN $7::boolean THEN COALESCE(onboarding_progress.dismissed_at, now())
+                WHEN $5::boolean IS NULL THEN onboarding_progress.dismissed_at
+                WHEN $5::boolean THEN COALESCE(onboarding_progress.dismissed_at, now())
                 ELSE NULL END,
             updated_at = now()
         "#,
     )
     .bind(organization_id)
     .bind(actor_id)
-    .bind(request.project_id)
-    .bind(request.confirm.as_deref())
     .bind(request.skip.as_deref())
     .bind(request.unskip.as_deref())
     .bind(request.dismissed)

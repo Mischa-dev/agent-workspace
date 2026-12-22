@@ -140,7 +140,7 @@ async fn dependencies_cross_projects_but_never_workspaces_or_private_projects() 
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", elsewhere),
             Some("create-OTHER"),
-            json!({"key": "OTHER", "name": "Other"}),
+            json!({"key": "OTHER", "name": "Other", "shape": {}}),
         ),
     )
     .await;

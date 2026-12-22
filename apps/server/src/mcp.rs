@@ -423,7 +423,10 @@ impl ServerHandler for McpServer {
                 .enable_tasks()
                 .build(),
         )
-        .with_server_info(Implementation::new("agent-workspace", "0.7.0"))
+        .with_server_info(Implementation::new(
+            "agent-workspace",
+            env!("CARGO_PKG_VERSION"),
+        ))
         .with_instructions(SERVER_INSTRUCTIONS)
     }
 

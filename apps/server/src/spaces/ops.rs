@@ -850,7 +850,8 @@ pub struct SpaceCreateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_id: Option<IdRef>,
     /// What it starts with: channels and pages. Leave it out for its kind's
-    /// own (a team space starts with #general and a guide page).
+    /// own (a project starts with #general; a team space with #general and a
+    /// guide page).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<super::shape::SpaceShape>,
     /// Make it inside this project or team space (its id or link), as

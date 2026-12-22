@@ -27,13 +27,12 @@ import { launchKeys } from '../../launch/hooks'
 import { Banner, Button, Checkbox, Dialog, IconButton, SelectField, TextArea, TextField, showToast } from '../../ui'
 import '../../automations/automations.css'
 import { OperationAction } from '../../automations/OperationAction'
-import { WEEKDAYS } from '../../automations/ruleModel'
+import { ScheduleFields } from '../../automations/ScheduleFields'
 import { opQuery } from '../../api/ops'
 import { listProjectTaskViews, viewKeys } from '../../views/api'
 import { workItemPriorities } from '../../work-items/constants'
 import { useWorkItemWorkflow } from '../../work-items/hooks'
 import { useLabels } from '../../work-items/planningHooks'
-import { TimeZoneField } from '../TimeZoneField'
 import { deviceTimeZone } from '../timeZones'
 
 const MAX_ACTIONS = 5
@@ -680,84 +679,7 @@ function TriggerFields({
         </>
       )
     case 'schedule':
-      return (
-        <>
-          <div className="aw-rule-inline">
-            <SelectField
-              id="rule-schedule-frequency"
-              label="Repeats"
-              onChange={(event) =>
-                onChange({
-                  ...trigger,
-                  frequency: event.target.value as 'daily' | 'weekly' | 'monthly',
-                })
-              }
-              value={trigger.frequency}
-            >
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-            </SelectField>
-            <TextField
-              id="rule-schedule-every"
-              label="Every"
-              max={52}
-              min={1}
-              onChange={(event) =>
-                onChange({
-                  ...trigger,
-                  every: Math.max(1, Number(event.target.value) || 1),
-                })
-              }
-              type="number"
-              value={trigger.every}
-            />
-            <TextField
-              id="rule-schedule-time"
-              label="At"
-              onChange={(event) => onChange({ ...trigger, time: event.target.value })}
-              type="time"
-              value={trigger.time}
-            />
-          </div>
-          {trigger.frequency === 'weekly' && (
-            <div className="aw-rule-choices aw-rule-choices--row">
-              {WEEKDAYS.map((day, index) => (
-                <Checkbox
-                  checked={trigger.weekdays?.includes(index + 1) ?? false}
-                  key={day}
-                  label={day}
-                  onChange={(checked) =>
-                    onChange({
-                      ...trigger,
-                      weekdays: checked
-                        ? [...(trigger.weekdays ?? []), index + 1].sort()
-                        : (trigger.weekdays ?? []).filter((entry) => entry !== index + 1),
-                    })
-                  }
-                />
-              ))}
-            </div>
-          )}
-          {trigger.frequency === 'monthly' && (
-            <TextField
-              id="rule-schedule-day"
-              label="On day"
-              max={31}
-              min={1}
-              onChange={(event) =>
-                onChange({
-                  ...trigger,
-                  monthDay: Number(event.target.value) || null,
-                })
-              }
-              type="number"
-              value={trigger.monthDay ?? ''}
-            />
-          )}
-          <TimeZoneField id="rule-schedule-timezone" onChange={(timezone) => onChange({ ...trigger, timezone })} value={trigger.timezone} />
-        </>
-      )
+      return <ScheduleFields onChange={onChange} schedule={trigger} />
     case 'capacity_window':
       return (
         <TextField
