@@ -25,6 +25,8 @@ function named(method: string, address: string) {
 }
 
 async function askedAlone(page: Page, address: string, shown: (page: Page) => Locator) {
+  // Leave the page before first: one that is cut off while it still loads asks again for what it was waiting for.
+  await page.goto('about:blank')
   const asked: Request[] = []
   let seen = false
   const watch = (request: Request) => {
