@@ -502,6 +502,7 @@ export function DirectConversationPage() {
           onReplyChange={reply.set}
           onSubmit={agents.submit}
           toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message ${title}`}
           searchActors={searchMembers}

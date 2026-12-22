@@ -546,6 +546,7 @@ export function ThreadPage() {
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
           toolbar={modeSwitch && agents.toolbar ? <>{modeSwitch}{agents.toolbar}</> : (modeSwitch ?? agents.toolbar)}
+          whileWorking={agents.whileWorking}
           attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}

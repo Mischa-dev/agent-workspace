@@ -247,7 +247,8 @@ test.describe('phone preview', () => {
     const note = 'Keep both exports for the handoff.'
     const box = decision.getByRole('textbox', { name: 'Or answer in your own words' })
     const send = decision.getByRole('button', { name: 'Send', exact: true })
-    await box.tap()
+    await decision.getByRole('button', { name: 'Add a note…' }).tap()
+    await expect(box).toBeFocused()
     await page.setViewportSize({ width: 390, height: 482 })
     await box.fill(note)
     await expect(box).toBeInViewport({ ratio: 1 })
