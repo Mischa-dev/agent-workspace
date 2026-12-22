@@ -2506,9 +2506,9 @@ export type RequestCreateOutput = { addressedAccounts: string[]; addressedRoles:
 
 export type RequestGetInput = { requestId: string }
 
-export type RequestGetOutput = { mayAnswer: boolean; request: RequestView; work?: WorkToCheck | null }
+export type RequestGetOutput = { mayAnswer: boolean; raiser?: Worker | null; request: RequestView; work?: WorkToCheck | null }
 
-export type RequestListInput = { cursor?: string | null; limit?: number | null; role?: string | null; spaceId?: string | null; status?: string | null }
+export type RequestListInput = { cursor?: string | null; limit?: number | null; role?: string | null; spaceId?: string | null; status?: string | null; taskId?: string | null }
 
 export type RequestListOutput = { nextCursor?: string | null; requests: RequestView[] }
 

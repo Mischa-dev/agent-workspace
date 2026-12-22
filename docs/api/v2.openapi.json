@@ -164600,6 +164600,17 @@
                               "description": "Whether request_respond would take your answer now.",
                               "type": "boolean"
                             },
+                            "raiser": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/Worker"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Who raised it."
+                            },
                             "request": {
                               "$ref": "#/components/schemas/RequestView"
                             },
@@ -164758,6 +164769,17 @@
                             "mayAnswer": {
                               "description": "Whether request_respond would take your answer now.",
                               "type": "boolean"
+                            },
+                            "raiser": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/Worker"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Who raised it."
                             },
                             "request": {
                               "$ref": "#/components/schemas/RequestView"
@@ -164946,6 +164968,14 @@
                   },
                   "status": {
                     "description": "For raised: open, answered, or all (the default).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "description": "Only those about this task: its id or link.",
+                    "maxLength": 2048,
                     "type": [
                       "string",
                       "null"

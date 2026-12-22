@@ -129,7 +129,7 @@ async fn work_sent_back_in_a_dm_reaches_the_agent_as_the_persons_words() {
     run_due_jobs(&world.state).await;
     let (request, claimed) = claim(&world, rook).await;
     assert_eq!(
-        claimed["message"]["text"], "Sent back: Use the blue one",
+        claimed["request"]["messageExcerpt"], "Sent back: Use the blue one",
         "{claimed}"
     );
     let said = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
@@ -193,7 +193,7 @@ async fn a_tasks_result_is_approved_or_goes_back_to_work() {
         &world,
         &world.owner,
         "task_create",
-        json!({"spaceId": project, "title": "Fix the footer"}),
+        json!({"projectId": project, "title": "Fix the footer"}),
     )
     .await;
     let task = made["taskId"]
@@ -264,7 +264,9 @@ async fn a_tasks_result_is_approved_or_goes_back_to_work() {
     run_due_jobs(&world.state).await;
     assert_eq!(status_of(&world, &task).await, "started");
     let (_, claimed) = claim(&world, rook).await;
-    let heard = claimed["message"]["text"].as_str().unwrap_or_default();
+    let heard = claimed["request"]["messageExcerpt"]
+        .as_str()
+        .unwrap_or_default();
     assert!(heard.contains("Sent back: Phones still wrap"), "{claimed}");
 
     let again = done(
@@ -310,7 +312,7 @@ async fn a_result_nobody_needs_to_check_any_more_goes_away() {
         &world,
         &world.owner,
         "task_create",
-        json!({"spaceId": project, "title": "Fix the header"}),
+        json!({"projectId": project, "title": "Fix the header"}),
     )
     .await;
     let task = made["taskId"]
