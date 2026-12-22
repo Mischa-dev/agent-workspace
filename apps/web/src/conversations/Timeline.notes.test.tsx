@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TimelineEntries } from './Timeline'
 import type { ConversationActor, ConversationTimelineEntry } from './types'
@@ -122,6 +122,13 @@ function step(sequence: number, agentRunId: string, kind: string): ConversationT
 }
 
 describe('an agent’s work in a timeline', () => {
+  // Midday: in the first half hour of a day, "30 minutes ago" is yesterday,
+  // and a new day splits the work in two.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 28, 12), toFake: ['Date'] })
+    return () => void vi.useRealTimers()
+  })
+
   const working = [
     recent(entry(1, dana, 'Can you fix the build?')),
     recent(entry(2, rook, 'Reading the failing job.', { interim: true })),
