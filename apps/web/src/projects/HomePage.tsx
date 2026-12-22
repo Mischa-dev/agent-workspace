@@ -15,6 +15,7 @@ import { Banner, Icon, ListSkeleton, PageHeader } from '../ui'
 import { firstName, homeGreeting } from './greeting'
 import { Handover } from './Handover'
 import { HomeProjects } from './HomeProjects'
+import { WatchedAnswer } from '../conversations/WatchedAnswer'
 import { HomeQueueList } from './HomeQueueList'
 import { Capacity, SetupCard, YourTasks } from './HomeSections'
 import { useAtWork, useHomeQueue } from './homeQueue'
@@ -41,7 +42,7 @@ export function HomePage() {
   const { look } = useTheme()
   const phone = useMobileWidth()
   const queue = useHomeQueue()
-  const work = useAtWork(session.user.actorId)
+  const work = useAtWork()
   const state = useLocation().state as { notice?: unknown } | null
   const notice = typeof state?.notice === 'string' ? state.notice : null
   const firstVisit = projects.isSuccess && open.every((project) => !project.navigation.lastOpenedAt)
@@ -55,6 +56,7 @@ export function HomePage() {
   // With projects and tasks off, Home is the conversation list (C2.40).
   const chatOnly = experience.moduleOn('messages') && !experience.moduleOn('projects') && !experience.moduleOn('tasks')
   // On a wide screen the first thing that needs you is already open; a phone shows the list first.
+  const { watching } = queue
   const item = queue.open ?? (queue.untouched && !phone && !firstVisit ? (queue.needs[0] ?? null) : null)
 
   useShellPage({ mainClassName: deck ? 'aw-main--page' : 'aw-main--page aw-main--home' })
@@ -89,9 +91,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="aw-home" data-showing={item ? 'item' : 'today'}>
+    <div className="aw-home" data-showing={item || watching ? 'item' : 'today'}>
       {/* Beside an open question, and on a phone where the bar names the place, the greeting is only read out. */}
-      {item || phone ? <h1 className="visually-hidden">{greeting}</h1> : null}
+      {item || watching || phone ? <h1 className="visually-hidden">{greeting}</h1> : null}
       <div className="aw-home__queue">
         {handover}
         {homeOn('needsYou') ? (
@@ -113,7 +115,11 @@ export function HomePage() {
         ) : null}
       </div>
       <div className="aw-home__pane">
-        {item ? (
+        {watching ? (
+          <div className="aw-home__item" key={watching.requestId}>
+            <WatchedAnswer answer={watching} back="Home" onBack={queue.close} />
+          </div>
+        ) : item ? (
           <div className="aw-home__item" key={item.id}>
             <NotificationDetail
               back="Home"

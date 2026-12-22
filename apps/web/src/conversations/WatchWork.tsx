@@ -178,7 +178,7 @@ export function WorkingRow({ answer, open, onToggle, where = true }: { answer: W
   return (
     <div className={open ? 'aw-working is-open' : 'aw-working'} data-part="working-row">
       <div className="aw-working__line">
-        <button aria-controls={id} aria-expanded={open} className="aw-working__toggle" onClick={onToggle} type="button">
+        <button aria-controls={id} aria-expanded={open} aria-label={`${[answer.agent.name, where ? answersWhere(answer) : ''].filter(Boolean).join(' ')}: ${doing}`} className="aw-working__toggle" onClick={onToggle} type="button">
           <Avatar kind={actorKind(answer.agent.kind)} name={answer.agent.name} seed={answer.agent.id} size={28} working={!answer.waiting} />
           <span className="aw-working__words">
             <span className="aw-working__who">

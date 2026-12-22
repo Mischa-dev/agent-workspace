@@ -74,6 +74,7 @@ PROTOCOL_VERSION = "2025-06-18"
 
 # The longest answer there is.
 MAX_ANSWER_CHARS = 20_000
+MAX_CHANGES = 20
 # How often an answer being written goes out.
 STREAM_SECONDS = 0.4
 # How soon a question is looked at again with no word of an answer (longer each time).
@@ -316,9 +317,10 @@ class ReplyTools:
         final: bool | None = None,
         client_request_id: str | None = None,
         also_answers: list[str] | None = None,
+        review: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """``final=False`` posts an interim message and keeps the claim. ``also_answers`` are
-        the other requests you hold that a final reply answers."""
+        the other requests you hold that a final reply answers. ``review`` hands the work in."""
         args: dict[str, Any] = {"requestId": request_id, "generation": generation, "text": text}
         if final is not None:
             args["final"] = final
@@ -326,6 +328,8 @@ class ReplyTools:
             args["clientRequestId"] = client_request_id
         if also_answers:
             args["alsoAnswers"] = also_answers
+        if review is not None:
+            args["review"] = review
         return _unwrap(self.mcp.call_tool("reply_send", args)) or {}
 
     def pass_(self, request_id: str, generation: int | None = None, reason: str | None = None) -> dict[str, Any]:
@@ -677,12 +681,27 @@ class RequestContext:
         self._said()
         self._tools.send(self.request_id, self.generation, text, final=False)
 
-    def reply(self, text: str, also_answers: Iterable["RequestContext"] = ()) -> str | None:
+    def reply(
+        self,
+        text: str,
+        also_answers: Iterable["RequestContext"] = (),
+        changes: Iterable[str] | None = None,
+        title: str | None = None,
+    ) -> str | None:
         """The final answer. Closes the request, and the follow-ups it answers too. Gives the
-        message's id."""
+        message's id.
+
+        With ``changes``, a line for each thing that changed, it hands work in: whoever asked
+        gets a card with Approve and Send back, and what they say comes to you as their next
+        message. ``title`` names the work; left out, the answer's first words do."""
         self._done()
         others = [other.request_id for other in also_answers]
-        return self._tools.send(self.request_id, self.generation, text, also_answers=others).get("messageId")
+        review: dict[str, Any] | None = None
+        if changes is not None:
+            review = {"changes": [str(change) for change in changes][:MAX_CHANGES]}
+            if title:
+                review["title"] = title
+        return self._tools.send(self.request_id, self.generation, text, also_answers=others, review=review).get("messageId")
 
     def download(self, file_id: str) -> tuple[str, str, bytes]:
         """A file sent with a message: ``(name, content type, bytes)``."""

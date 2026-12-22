@@ -1237,6 +1237,8 @@ pub(crate) async fn complete_with_reply(
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some((project_id, request_conversation_id, thread_id)) = updated {
+        // Work handed in on the way is in this message now.
+        crate::requests::results::hold_in(transaction, request_id, reply_message_id).await?;
         // What was queued to be answered next has its turn.
         wake_queued(transaction, agent_actor_id, request_id).await?;
         notify_request(transaction, project_id, request_conversation_id, thread_id).await

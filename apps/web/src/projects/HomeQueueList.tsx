@@ -5,6 +5,7 @@ import { here } from '../app/href'
 import type { InboxNotification } from '../inbox/api'
 import { FAILURE_KINDS, KIND_ICON } from '../inbox/kinds'
 import { Avatar, ErrorState, Icon, ListSkeleton, countLabel, formatFullDate, formatRelativeShort } from '../ui'
+import { useDoing, type WorkingAnswer } from '../conversations/working'
 import { queueWords, type AtWork, type HomeQueue, type useAtWork } from './homeQueue'
 
 /** How many of what needs you show before "Show more". */
@@ -49,7 +50,34 @@ export function QueueItem({ current, item, onPick }: { current: boolean; item: I
   )
 }
 
-export function WorkingItem({ work }: { work: AtWork }) {
+/** What an answering agent is doing now, as it says so. */
+function Doing({ answer }: { answer: WorkingAnswer }) {
+  return useDoing(answer)
+}
+
+/** Somebody at work: an answer being written opens into its live view, anything else where it is. */
+export function WorkingItem({ current = false, onWatch, work }: { current?: boolean; onWatch: (answer: WorkingAnswer) => void; work: AtWork }) {
+  const { answer } = work
+  if (answer) {
+    return (
+      <li>
+        <button aria-current={current || undefined} className="aw-queue__row" onClick={() => onWatch(answer)} type="button">
+          <Avatar kind={work.who.kind} name={work.who.name} seed={work.who.id} size={24} working={!answer.waiting} />
+          <span className="aw-queue__words">
+            <strong>{work.on}</strong>
+            <span>
+              {work.who.name} · <Doing answer={answer} />
+            </span>
+          </span>
+          {work.since ? (
+            <time dateTime={work.since} title={formatFullDate(work.since)}>
+              {formatRelativeShort(work.since)}
+            </time>
+          ) : null}
+        </button>
+      </li>
+    )
+  }
   return (
     <li>
       <Link className="aw-queue__row" to={work.href}>
@@ -82,7 +110,7 @@ export function HomeQueueList({ openId, queue, today, work }: { openId: string |
   return (
     <div className="aw-queue">
       {today ? <div className="aw-queue__group">
-        <button aria-current={openId === null || undefined} className="aw-queue__row aw-queue__today" onClick={() => queue.pick(null)} type="button">
+        <button aria-current={(openId === null && !queue.watching) || undefined} className="aw-queue__row aw-queue__today" onClick={() => queue.pick(null)} type="button">
           {today}
         </button>
       </div> : null}
@@ -114,7 +142,7 @@ export function HomeQueueList({ openId, queue, today, work }: { openId: string |
       ) : work.items.length || work.queued ? (
         <Group count={work.items.length + work.more} label="Working now">
           {work.items.map((item) => (
-            <WorkingItem key={item.key} work={item} />
+            <WorkingItem current={queue.watching?.requestId === item.key} key={item.key} onWatch={queue.watch} work={item} />
           ))}
           {work.more || work.queued ? (
             <li className="aw-queue__none">

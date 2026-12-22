@@ -154,6 +154,33 @@ pub(super) async fn replace_on_task(
     Ok(())
 }
 
+/// A result an agent raised while it was still answering stands with that
+/// answer once it is sent: the message is the work.
+pub(crate) async fn hold_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    reply_request_id: Uuid,
+    message_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        r#"
+        UPDATE requests result
+        SET message_id = $2, updated_at = now()
+        FROM reply_requests answered
+        WHERE answered.id = $1
+          AND result.conversation_id = COALESCE(answered.thread_id, answered.conversation_id)
+          AND result.raised_by_account_id = answered.agent_actor_id
+          AND result.kind = 'result' AND result.status = 'open'
+          AND result.message_id IS NULL
+          AND result.created_at >= answered.claimed_at
+        "#,
+    )
+    .bind(reply_request_id)
+    .bind(message_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 /// A task moved to another status: once it is finished or dropped, nobody
 /// is waiting for its result to be checked.
 pub(crate) async fn task_moved(

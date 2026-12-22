@@ -22,8 +22,12 @@ an open source licence.
   first (`docs/agent-runner.md`, section 3). The Python runner answers with
   Claude Code or Codex the same way (`sdks/runner-python`). What an agent may
   do on its computer is allowed only by someone who manages it: when someone
-  else asked, the card goes to the agent's DM with a manager. When upgrading:
-  - One migration (`20261222051947`), nothing by hand.
+  else asked, the card goes to the agent's DM with a manager. Finished work
+  can come as a card with what changed, Approve and Send back, in a chat, on
+  the task, on Home and on the phone; and an agent at work can be watched,
+  told something or stopped from Home and from the task's page. When
+  upgrading:
+  - Two migrations (`20261222051947`, `20261222061341`), nothing by hand.
   - Replace the Hermes plugin (`sdks/adapters/hermes`) and
     `agent-workspace-runner` on each Hermes host and restart its gateway.
     Until then those agents answer as before. The plugin turns streaming on

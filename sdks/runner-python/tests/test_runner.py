@@ -429,6 +429,19 @@ class LiveAnswerTests(unittest.TestCase):
         self.assertLess(len(calls), 10)  # not one call a word
         self.assertEqual(calls[-1][0], "reply_send")
 
+    def test_an_answer_can_hand_work_in_with_what_changed(self):
+        calls = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args))
+            return {"outcome": "ok", "value": {}}
+
+        self.runner(tools, lambda context: context.reply("Here it is", changes=["A larger title"], title="The cover")).dispatch({"requestId": "r1"})
+        review = {"changes": ["A larger title"], "title": "The cover"}
+        self.assertEqual(calls, [("reply_send", {"requestId": "r1", "generation": 3, "text": "Here it is", "review": review})])
+
     def test_steps_are_shown_without_a_run_and_become_a_line_on_an_older_server(self):
         for older in (False, True):
             calls = []

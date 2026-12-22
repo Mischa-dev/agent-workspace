@@ -127,7 +127,7 @@ async fn work_sent_back_in_a_dm_reaches_the_agent_as_the_persons_words() {
     // Doing it again (a job tried twice) says it once.
     run_due_jobs(&world.state).await;
     run_due_jobs(&world.state).await;
-    let (_, claimed) = claim(&world, rook).await;
+    let (request, claimed) = claim(&world, rook).await;
     assert_eq!(
         claimed["message"]["text"], "Sent back: Use the blue one",
         "{claimed}"
@@ -146,6 +146,39 @@ async fn work_sent_back_in_a_dm_reaches_the_agent_as_the_persons_words() {
         said[0].1.map(|id| id.to_string()).as_deref(),
         sent["messageId"].as_str()
     );
+
+    // An agent whose answer is sent for it hands the work in first: the
+    // answer that follows holds it.
+    let raised = done(
+        &world,
+        rook,
+        "request_create",
+        json!({"kind": "result", "conversationId": dm, "title": "The blue cover",
+               "changes": ["Blue"], "audience": {"accounts": [world.owner.actor]}}),
+    )
+    .await;
+    let card = raised["request"]["id"]
+        .as_str()
+        .or(raised["id"].as_str())
+        .unwrap_or_else(|| panic!("card: {raised}"))
+        .to_owned();
+    let sent = done(
+        &world,
+        rook,
+        "reply_send",
+        json!({"requestId": request, "text": "Here is the blue one."}),
+    )
+    .await;
+    let shown = does(
+        &world,
+        &world.owner,
+        "request_get",
+        json!({"requestId": card}),
+    )
+    .await;
+    assert_eq!(shown["request"]["status"], "open", "{shown}");
+    assert_eq!(shown["request"]["messageId"], sent["messageId"], "{shown}");
+    assert_eq!(shown["raiser"]["handle"], "rook", "{shown}");
     world.finish().await;
 }
 
@@ -258,7 +291,7 @@ async fn a_tasks_result_is_approved_or_goes_back_to_work() {
            AND message.author_actor_id = $2",
     )
     .bind(&task)
-    .bind(world.owner.actor.parse::<Uuid>().expect("actor"))
+    .bind(world.owner.actor)
     .fetch_one(world.pool())
     .await
     .expect("comments");

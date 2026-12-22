@@ -406,7 +406,7 @@ export function ShellFrame({
         </main>
         {desk && !context && !canvas && space !== 'settings' && place !== 'home' ? (
           <Suspense fallback={null}>
-            <DeskTiles viewerId={user.actorId} />
+            <DeskTiles />
           </Suspense>
         ) : null}
         {phone && !nested ? (

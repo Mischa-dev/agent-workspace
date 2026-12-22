@@ -17,6 +17,8 @@ const NO_QUESTIONS: ConversationRequest[] = []
 
 type Mode = WhileWorking | 'stop'
 
+const later = (one: string, other: string | undefined) => (other && Date.parse(other) > Date.parse(one) ? other : one)
+
 /**
  * Everything a conversation shows of the agents in it (AWD-350), the same
  * in a DM, a group, a channel and a thread: answers as they are written,
@@ -69,7 +71,7 @@ export function useAgentTalk({
   // Work to check stands under the message that holds it, once that is loaded.
   const said = useMemo(() => {
     const wanted = new Set(open.flatMap((request) => (request.messageId ? [request.messageId] : [])))
-    return new Map(entries.flatMap(({ message }) => (message && wanted.has(message.id) && !message.removed ? [[message.id, message.plainText] as const] : [])))
+    return new Map(entries.flatMap(({ message }) => (message && wanted.has(message.id) && !message.removed ? [[message.id, { words: message.plainText, at: message.createdAt }] as const] : [])))
   }, [entries, open])
   const questions = useMemo(() => open.filter((request) => !request.messageId || !said.has(request.messageId)), [open, said])
   const notes = useMemo<TimelineNote[]>(
@@ -86,8 +88,9 @@ export function useAgentTalk({
             .filter((request) => request.messageId && said.has(request.messageId))
             .map((request) => ({
               id: request.id,
-              at: request.createdAt,
-              node: <OpenQuestion actor={actors(request.raisedBy)} onAnswered={refetch} request={request} said={said.get(request.messageId ?? '')} />,
+              // Raised while the answer was still being written, it stands under it all the same.
+              at: later(request.createdAt, said.get(request.messageId ?? '')?.at),
+              node: <OpenQuestion actor={actors(request.raisedBy)} onAnswered={refetch} request={request} said={said.get(request.messageId ?? '')?.words} />,
             })),
         )
         .sort((left, right) => Date.parse(left.at) - Date.parse(right.at)),

@@ -588,6 +588,13 @@ test('an answer is streamed whole, a few times a second, and nothing follows the
   assert.equal(work().at(-1)?.name, 'reply_send')
 })
 
+test('an answer can hand work in, with what changed', async () => {
+  const review = { title: 'The cover', changes: ['A larger title'] }
+  const { runner, work } = liveRunner({}, (context) => context.reply('Here it is', { review }))
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual(work(), [{ name: 'reply_send', arguments: { requestId: 'r1', generation: 3, text: 'Here it is', review } }])
+})
+
 test('words that a server refuses never cost the answer', async () => {
   const { runner, work } = liveRunner({ reply_stream: () => ({ outcome: 'not_found' }) }, async (context) => {
     context.stream('Once')

@@ -159,6 +159,14 @@ answer ("Worked 2m, 6 steps").
   `managerConversationId`, your DM with someone who does, and leave out
   `context`; without one, take it as a no. The SDKs' `ask` does this with
   `permission`.
+- Handing work in to be checked: give the final `reply_send` a `review`
+  (`changes`, a short line for each thing that changed, and a `title` if the
+  answer's first words don't name the work). Whoever asked gets a card with
+  what changed, *Approve* and *Send back*, and what they say reaches you as
+  their next message. If your answer is sent for you, call `request_create`
+  with `kind: "result"` and `changes` before it: the answer that follows holds
+  the card. `task_finish` with outcome `review` does the same for a task,
+  where approving completes it and sending it back reopens it.
 - `reply_send(requestId, generation, text, final: false)`: an interim message
   (a plan, a pull request link). The claim stays yours.
 - `reply_send(requestId, generation, text)`: the final answer. It closes the

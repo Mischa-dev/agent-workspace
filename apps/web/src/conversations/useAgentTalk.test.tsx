@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
-import type { ConversationActor, ConversationRequest, ReplyRequest } from './types'
+import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ReplyRequest } from './types'
 import { useAgentTalk } from './useAgentTalk'
 
 vi.mock('./api', () => ({ stopReplyRequest: vi.fn(() => Promise.resolve({})) }))
@@ -56,7 +56,10 @@ const question = (extra: Partial<ConversationRequest> = {}) =>
 
 const written = { text: 'Use the new API' } as unknown as ComposerSubmission
 
-function Chat({ replies = [], questions = [], send = vi.fn(), ...parts }: {
+const NONE: ConversationTimelineEntry[] = []
+
+function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ...parts }: {
+  entries?: ConversationTimelineEntry[]
   replies?: ReplyRequest[]
   questions?: ConversationRequest[]
   send?: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
@@ -66,7 +69,7 @@ function Chat({ replies = [], questions = [], send = vi.fn(), ...parts }: {
   const talk = useAgentTalk({
     canPost: true,
     conversationId: 'c-1',
-    entries: [],
+    entries,
     page: { replyRequests: replies, requests: questions },
     refetch: () => Promise.resolve(),
     send,
@@ -144,6 +147,18 @@ describe('useAgentTalk', () => {
     expect(screen.getByText(/asked “Delete 4 branches\?” · /)).toBeVisible()
     expect(screen.queryByText(/Run it\?/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument()
+  })
+
+  it('stands work to check under the message that holds it, without saying its first words twice', () => {
+    const handedIn = question({ id: 'w-1', kind: 'result', title: 'Here is the cover…', messageId: 'm-9', changes: ['A larger title'], createdAt: '2026-12-22T10:00:00Z' })
+    const message = { id: 'm-9', author: rook, plainText: 'Here is the cover. Two sizes.', createdAt: '2026-12-22T10:00:05Z', removed: null }
+    show(<Chat entries={[{ id: 'e-9', kind: 'message', message } as unknown as ConversationTimelineEntry]} questions={[handedIn]} />)
+    expect(screen.getByRole('heading', { name: 'Ready for you to check' })).toBeVisible()
+    expect(screen.getByText('A larger title')).toBeVisible()
+    cleanup()
+    show(<Chat questions={[handedIn, question({ ...handedIn, id: 'w-2', title: 'Icons', status: 'answered', answer: { optionId: 'deny', text: 'Bigger' } as ConversationRequest['answer'] })]} />)
+    expect(screen.getByRole('heading', { name: 'Here is the cover…' })).toBeVisible()
+    expect(screen.getByText(/sent back “Icons”/)).toBeVisible()
   })
 
   it('sends to a working agent the way that was chosen, once', async () => {

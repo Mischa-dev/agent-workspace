@@ -5,6 +5,8 @@ import { here } from '../app/href'
 import { NotificationDetail } from '../inbox/NotificationDetail'
 import type { InboxNotification } from '../inbox/api'
 import { Avatar, Button, ErrorState, ListSkeleton, PageHeader, countLabel, faceColor, swatchFor } from '../ui'
+import { WatchedAnswer } from '../conversations/WatchedAnswer'
+import { useDoing, type WorkingAnswer } from '../conversations/working'
 import { QueueItem } from './HomeQueueList'
 import type { AtWork, HomeQueue } from './homeQueue'
 import './homeDeck.css'
@@ -13,18 +15,36 @@ import './homeDeck.css'
 const whoIs = ({ actor }: InboxNotification) =>
   (actor ? { '--who': actor.kind === 'person' ? `var(--swatch-${swatchFor(actor.id)})` : faceColor(actor.id) } : undefined) as CSSProperties | undefined
 
-function Tile({ work }: { work: AtWork }) {
+function Tile({ onWatch, work }: { onWatch: (answer: WorkingAnswer) => void; work: AtWork }) {
+  const { answer } = work
+  const inside = (
+    <>
+      <Avatar kind={work.who.kind} name={work.who.name} seed={work.who.id} size={56} working={!answer?.waiting} />
+      <span>
+        <strong>{work.who.name}</strong>
+        <span>{answer ? <TileDoing answer={answer} /> : (work.state ?? work.on)}</span>
+      </span>
+    </>
+  )
+  const who = { '--who': faceColor(work.who.id) } as CSSProperties
   return (
     <li>
-      <Link className="aw-deck__tile" style={{ '--who': faceColor(work.who.id) } as CSSProperties} to={work.href}>
-        <Avatar kind={work.who.kind} name={work.who.name} seed={work.who.id} size={56} working />
-        <span>
-          <strong>{work.who.name}</strong>
-          <span>{work.state ?? work.on}</span>
-        </span>
-      </Link>
+      {answer ? (
+        <button className="aw-deck__tile" onClick={() => onWatch(answer)} style={who} type="button">
+          {inside}
+        </button>
+      ) : (
+        <Link className="aw-deck__tile" style={who} to={work.href}>
+          {inside}
+        </Link>
+      )}
     </li>
   )
+}
+
+/** What an answering agent is doing now, as it says so. */
+function TileDoing({ answer }: { answer: WorkingAnswer }) {
+  return useDoing(answer)
 }
 
 /** Home one question at a time: answer the card on top and the next one comes up. */
@@ -37,7 +57,8 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
   const top = queue.open ?? ordered[0]
   const others = needs.filter((item) => item.id !== top?.id).length
   const card = useRef<HTMLElement>(null)
-  const openId = queue.open?.id
+  const { watching } = queue
+  const openId = watching?.requestId ?? queue.open?.id
   useEffect(() => {
     if (openId) card.current?.scrollIntoView({ block: 'nearest' })
   }, [openId])
@@ -49,7 +70,18 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
       </PageHeader>
       {inbox.isPending ? <ListSkeleton label="Loading what needs you" rows={3} /> : null}
       {inbox.isError ? <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" /> : null}
-      {top ? (
+      {watching ? (
+        <section aria-label="Working now" className="aw-deck" data-part="home-deck" ref={card}>
+          <div className="aw-deck__card" key={watching.requestId} style={{ '--who': faceColor(watching.agent.id) } as CSSProperties}>
+            <span className="aw-deck__face">
+              <Avatar kind="agent" name={watching.agent.name} seed={watching.agent.id} size={112} working />
+            </span>
+            <div className="aw-deck__body">
+              <WatchedAnswer answer={watching} back="Home" onBack={queue.close} />
+            </div>
+          </div>
+        </section>
+      ) : top ? (
         <section aria-label="Needs you" className="aw-deck" data-left={Math.min(2, others) || undefined} data-part="home-deck" ref={card}>
           <div className="aw-deck__card" key={top.id} style={whoIs(top)}>
             {top.actor ? (
@@ -97,7 +129,7 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
           <h2>Working now</h2>
           <ul className="aw-deck__tiles">
             {work.items.map((item) => (
-              <Tile key={item.key} work={item} />
+              <Tile key={item.key} onWatch={queue.watch} work={item} />
             ))}
           </ul>
         </section>

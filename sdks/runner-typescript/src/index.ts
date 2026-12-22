@@ -212,6 +212,9 @@ export type Claim = {
   run?: { runId: string; state: string }
 }
 
+/** Work handed in with an answer: what it is, and a line for each thing that changed (up to 20). */
+export type Review = { title?: string; changes?: string[] }
+
 export type RunActivity = {
   /** Your own id for it: sending it again is a duplicate, never an error. */
   id: string
@@ -276,10 +279,11 @@ export class ReplyTools {
   }
 
   /** `final: false` posts an interim message and keeps the claim. */
-  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string } = {}) {
+  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string; review?: Review } = {}) {
     const args: Record<string, unknown> = { requestId, generation, text }
     if (options.final !== undefined) args.final = options.final
     if (options.clientRequestId) args.clientRequestId = options.clientRequestId
+    if (options.review) args.review = options.review
     return unwrap<{ requestId: string; status: string; messageId: string | null }>(await this.mcp.callTool('reply_send', args))
   }
 
@@ -369,7 +373,12 @@ export type RequestContext = {
    */
   ask(title: string, options?: AskOptions): Promise<string | null>
   interim(text: string): Promise<void>
-  reply(text: string): Promise<void>
+  /**
+   * The final answer. With `review` it hands work in: whoever asked gets a
+   * card with what changed, Approve and Send back, and what they say comes
+   * to you as their next message.
+   */
+  reply(text: string, options?: { review?: Review }): Promise<void>
   pass(reason?: string): Promise<void>
   release(reason: string): Promise<void>
   bindSession(externalRef: string, options?: { url?: string; state?: 'active' | 'idle' }): Promise<void>
@@ -602,9 +611,9 @@ export class Runner {
           await live.settle()
           await tools.send(request.requestId, request.generation, text, { final: false })
         },
-        async reply(text) {
+        async reply(text, options = {}) {
           await live.end()
-          await tools.send(request.requestId, request.generation, text)
+          await tools.send(request.requestId, request.generation, text, options)
         },
         async pass(reason) {
           await live.end()
