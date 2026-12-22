@@ -25,6 +25,7 @@ export function TaskWork({ taskId, title }: { taskId: string; title: string }) {
           said={title}
           summary={request}
           titleAs="h3"
+          variant="inline"
         />
       ))}
       <WorkingRows answers={working.data?.answers ?? []} where={false} />

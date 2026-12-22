@@ -69,7 +69,7 @@ again.
 | `ask(title, { detail, options, kind, allowText, timeoutSeconds, permission }?)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `null` for no answer (Stop, or too late): take that as no. With `permission`, only someone who manages the agent can answer: the card goes to its DM with one when whoever asked doesn't. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
-| `reply(text)` | The final answer. Closes the request. |
+| `reply(text, { review: { title, changes } }?)` | The final answer. Closes the request. With `review`, it hands work in: whoever asked gets what changed with Approve and Send back, and what they say comes to you as their next message. |
 | `pass(reason?)` | Nothing to add (optional requests only). |
 | `release(reason)` | You can't do it; people see the reason. |
 | `bindSession(ref, { url?, state? })` | Names your session so the thread links to it and later claims carry it. |

@@ -65,7 +65,7 @@ again.
 | `ask(title, detail=None, options=None, kind="approval", allow_text=False, timeout=None, permission=False)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `None` for no answer (Stop, or too late): take that as no. With `permission`, only someone who manages the agent can answer: the card goes to its DM with one when whoever asked doesn't. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
-| `reply(text, also_answers=())` | The final answer. Closes the request, and the follow-ups it answers too. |
+| `reply(text, also_answers=(), changes=None, title=None)` | The final answer. Closes the request, and the follow-ups it answers too. With `changes`, a line for each thing that changed, it hands work in: whoever asked gets Approve and Send back, and what they say comes to you as their next message. |
 | `download(file_id)` | A file sent with a message: its name, type and bytes. |
 | `pass_(reason=None)` | Nothing to add (optional requests only). |
 | `release(reason)` | You can't do it; people see the reason. |
