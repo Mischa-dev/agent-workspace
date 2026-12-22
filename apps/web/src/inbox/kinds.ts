@@ -49,3 +49,8 @@ export function notificationTitle(item: InboxNotification) {
     ? item.actor.name
     : item.title
 }
+
+/** Whether a notification's preview only says its title or its subject again. */
+export function saysNothingNew(preview: string, item: Pick<InboxNotification, 'title' | 'subject'>) {
+  return !preview || item.title.includes(preview) || Boolean(item.subject.title?.includes(preview))
+}

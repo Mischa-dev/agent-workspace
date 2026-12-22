@@ -160,7 +160,7 @@ describe('App sign-in and session boundary', () => {
 
     fireEvent.click(
       await screen.findByRole('link', {
-        name: 'Agent Workspace, 3 unread',
+        name: 'Agent Workspace, 3 need you',
       }),
     )
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
@@ -181,7 +181,7 @@ describe('App sign-in and session boundary', () => {
     ).toBeVisible()
     expect(
       screen.queryByRole('link', {
-        name: 'Agent Workspace, 3 unread',
+        name: 'Agent Workspace, 3 need you',
       }),
     ).not.toBeInTheDocument()
     expect(projectListReads).toBeGreaterThanOrEqual(2)

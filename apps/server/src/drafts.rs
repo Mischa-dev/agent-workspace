@@ -223,7 +223,7 @@ pub async fn listed(
         r#"
         SELECT draft.conversation_id, draft.space_id,
                conversation.kind AS conversation_kind,
-               conversation.name AS conversation_name,
+               conversation_title(conversation) AS conversation_name,
                draft.content AS draft, draft.updated_at,
                CASE WHEN draft.previous_updated_at > now() - interval '1 day'
                     THEN draft.previous_content END AS previous

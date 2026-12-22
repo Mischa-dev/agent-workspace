@@ -40,6 +40,16 @@ an open source licence.
   first. If your backup is made by a tool of your own, have it call
   `agent-workspace-backup-report` (`docs/operations/backups.md`), or the app
   says no backup has run.
+- **The app says only what is so.** An agent's page says whether it can
+  answer (online, asleep, offline since, never connected) and where it
+  works; an alert about an agent that didn't answer says why; every badge
+  counts the same thing, the places that need you; a discussion goes by the
+  name of its task or page; a page load reads everything once; the setup
+  card puts itself away in a workspace that is in use, and no longer asks
+  for the workspace's name twice. One migration (a function, nothing to
+  convert). By hand: update the Python runner and the Hermes plugin where
+  they run, which now name themselves to the server, so a proxy that refuses
+  Python's own client name lets them through.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

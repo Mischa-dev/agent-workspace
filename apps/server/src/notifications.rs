@@ -129,6 +129,7 @@ pub mod kind {
         CONNECTION_PROBLEM,
         BUDGET_WARNING,
         SERVER_PROBLEM,
+        AGENT_UNRESPONSIVE,
     ];
 }
 
@@ -2365,7 +2366,8 @@ pub async fn attentions(pool: &PgPool, viewer: Uuid) -> Result<Attentions, AppEr
     })
 }
 
-/// Unread notifications per project: the project's attention count.
+/// What needs you in each project, counted as [`attentions`] counts it, so a
+/// project's number and the inbox's never disagree.
 pub async fn attention_counts(
     executor: impl sqlx::PgExecutor<'_>,
     viewer: Uuid,
@@ -2374,16 +2376,22 @@ pub async fn attention_counts(
     let switches = crate::modules::state::notification_switches_sql();
     let rows = sqlx::query_as::<_, (Uuid, i64)>(&format!(
         r#"
-        SELECT COALESCE(n.project_id, direct_scope_id()), count(*) FROM notifications n
+        SELECT COALESCE(n.project_id, direct_scope_id()),
+               count(DISTINCT COALESCE(n.conversation_id, n.work_item_id,
+                                       n.pull_request_id, n.subject_id))
+        FROM notifications n
         WHERE n.recipient_actor_id = $1
           AND {view}
+          AND {needs}
           AND {VISIBLE}
           AND {switches}
         GROUP BY 1
         "#,
         view = View::Unread.condition(),
+        needs = needs_you_sql("$2"),
     ))
     .bind(viewer)
+    .bind(kind::NEEDS_YOU)
     .fetch_all(executor)
     .await?;
     Ok(rows
@@ -2649,6 +2657,22 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 }),
             )
         }
+        // How it could be reached when it stayed silent decides what helps.
+        kind::AGENT_UNRESPONSIVE => (
+            match row.conversation_kind.as_deref() {
+                Some("dm") => format!("{who} hasn't answered you"),
+                _ => format!("{who} hasn't answered in {place}"),
+            },
+            Some(
+                crate::replies::reach::Reach::silence(
+                    row.detail
+                        .get("reach")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                )
+                .to_owned(),
+            ),
+        ),
         // The account's name is read live; nothing else is stored.
         kind::ACCOUNT_RETIRED => (
             format!("{who} left this workspace"),

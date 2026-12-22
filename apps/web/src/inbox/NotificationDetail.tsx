@@ -23,7 +23,7 @@ import { RequestAsker } from '../pieces/RequestCard'
 import { RequestReview } from '../pieces/RequestReview'
 import { BatchLaunch } from './BatchLaunch'
 import { isExternalHref, snoozeMenu, type InboxNotification, type InboxView, type SnoozeTarget } from './api'
-import { KIND_ICON } from './kinds'
+import { KIND_ICON, saysNothingNew } from './kinds'
 
 /** Answers a mention, DM or thread reply where it was said, without leaving the inbox (C2.10). */
 function ReplyInPlace({ conversationId, onSent, to }: { conversationId: string; onSent: () => void; to: string | null }) {
@@ -143,7 +143,7 @@ export function NotificationDetail({
           titleAs={requestTitle ? 'h2' : 'h3'}
           variant="inline"
         />
-      ) : preview && preview !== item.title ? (
+      ) : preview && !saysNothingNew(preview, item) ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
       {item.request?.status === 'open' ? <AlertsOffer approving key={`alerts:${item.request.id}`} /> : null}
