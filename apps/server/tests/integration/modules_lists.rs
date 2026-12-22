@@ -84,7 +84,7 @@ async fn account_lists_leave_out_a_workspace_where_their_module_is_off() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", second),
             Some("create-BBB"),
-            json!({"key": "BBB", "name": "B work"}),
+            json!({"key": "BBB", "name": "B work", "shape": {}}),
         ),
     )
     .await;

@@ -2984,7 +2984,7 @@ impl Owner {
                 "POST",
                 &format!("/api/v2/w/{}/ops/space_create", organization_id),
                 Some(&format!("project-{key}")),
-                json!({"key": key, "name": key }),
+                json!({"key": key, "name": key, "shape": {}}),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{project}");

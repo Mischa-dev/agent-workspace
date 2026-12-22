@@ -67,7 +67,9 @@ async fn authenticated_conversation_http_flow_is_scoped_idempotent_and_paginated
             &write_headers(&cookie, &csrf, Some("m2-project")),
             json!({
                 "key": "m2",
-                "name": "M2 Conversations"
+                "name": "M2 Conversations",
+                // Bare: this flow makes "General" itself.
+                "shape": {}
             }),
         ))
         .await

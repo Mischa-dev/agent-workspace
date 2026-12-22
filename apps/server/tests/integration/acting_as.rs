@@ -803,7 +803,7 @@ async fn side_project(world: &Workspace) -> Uuid {
     let (status, side) = as_owner(
         world,
         "space_create",
-        json!({ "key": "SIDE", "name": "Side" }),
+        json!({ "key": "SIDE", "name": "Side", "shape": {} }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{side}");

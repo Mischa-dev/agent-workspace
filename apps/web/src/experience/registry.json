@@ -329,6 +329,14 @@
       "default": true
     },
     {
+      "id": "talk.plan_with",
+      "group": "talk",
+      "label": "Plan it with an agent",
+      "description": "Asking an agent to plan a new project, when you make it and in its chat before anyone has written.",
+      "within": ["area.chat"],
+      "default": true
+    },
+    {
       "id": "talk.task_preview",
       "group": "talk",
       "label": "Linked task details",
@@ -776,6 +784,13 @@
       "default": true
     },
     {
+      "id": "workspace.agent_connection",
+      "group": "workspace",
+      "label": "Agent connection",
+      "description": "Whether an agent is connected, step by step and with what to do about it, on its page.",
+      "default": true
+    },
+    {
       "id": "workspace.spend_limits",
       "group": "workspace",
       "label": "Spending limits",
@@ -831,6 +846,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.agent_work",
         "home.handover",
@@ -872,7 +888,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -904,6 +921,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -942,7 +960,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -988,6 +1007,7 @@
         "task.custom_fields",
         "task.dates",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1003,7 +1023,8 @@
         "talk.channel_memory",
         "thing.comments",
         "thing.proposals",
-        "workspace.my_work"
+        "workspace.my_work",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "card", "many": "cards" }
@@ -1033,6 +1054,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1071,7 +1093,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -1108,6 +1131,7 @@
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1148,7 +1172,8 @@
         "workspace.later",
         "workspace.inbox_triage",
         "workspace.inbox_views",
-        "workspace.runs"
+        "workspace.runs",
+        "workspace.agent_connection"
       ],
       "words": {
         "page": { "one": "note", "many": "notes" }
@@ -1253,6 +1278,7 @@
         "task.dependencies",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1291,7 +1317,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" }
@@ -1320,6 +1347,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1358,7 +1386,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "post", "many": "posts" },
@@ -1397,6 +1426,7 @@
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1436,7 +1466,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "ticket", "many": "tickets" }

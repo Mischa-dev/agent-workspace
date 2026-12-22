@@ -132,8 +132,20 @@ impl Host for RemoteHost {
     ) -> Result<Uuid, AppError> {
         let prompt = input.prompt.unwrap_or_else(|| run.title.clone());
         let repository = start_repository(transaction, run).await?;
+        // The job its people gave it (`agent_settings_set`), the same words
+        // an agent that answers for itself reads when it claims a request.
+        let instructions =
+            sqlx::query_scalar::<_, String>("SELECT wake_guidance FROM actors WHERE id = $1")
+                .bind(run.account_id)
+                .fetch_optional(&mut **transaction)
+                .await?
+                .filter(|text| !text.trim().is_empty());
         let body = json!({
-            "agent": {"accountId": run.account_id, "hostAgentRef": host_agent_ref},
+            "agent": {
+                "accountId": run.account_id,
+                "hostAgentRef": host_agent_ref,
+                "instructions": instructions,
+            },
             "input": {"prompt": prompt},
             "cause": {
                 "kind": run.cause_kind,

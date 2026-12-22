@@ -76,7 +76,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", owner.organization_id),
             Some("interface-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ),
     )
     .await;
@@ -530,7 +530,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", owner.organization_id),
             Some("interface-side-project"),
-            json!({"key": "SIDE", "name": "Side"}),
+            json!({"key": "SIDE", "name": "Side", "shape": {}}),
         ),
     )
     .await;

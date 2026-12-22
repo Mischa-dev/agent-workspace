@@ -14,6 +14,8 @@
     "agent_scope_get": "describe",
     "agent_template_list": "query",
     "agent_create": "create",
+    "teammate_list": "query",
+    "agent_connection_get": "describe",
     "agent_place_set": "change",
     "agent_hello_ask": "create",
     "agent_history_list": "query",
@@ -92,14 +94,14 @@
   "web": { "folder": "agents" },
   "slots": {
     "pages": ["/messages/agents", "/messages/agents/new", "/messages/agents/:accountId", "/assistant"],
-    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "workspace.hosts", "workspace.computers", "workspace.agent_controls", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant", "task.live_work", "home.handover"],
+    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "talk.plan_with", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "workspace.agent_connection", "task.wakes", "workspace.assistant", "home.handover", "task.live_work", "workspace.computers", "workspace.agent_controls"],
     "sidebar": [],
     "home": [],
     "settings": ["project/agents", "workspace/hosts", "account/hosts", "account/webhooks"],
     "palette": ["g:agents", "g:assistant", "ask:assistant"],
     "shortcuts": [],
     "slash": ["tag"],
-    "setup": ["agent"]
+    "setup": ["agent", "hello"]
   },
   "settings": ["replies.*"],
   "nouns": []
