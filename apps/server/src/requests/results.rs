@@ -560,7 +560,11 @@ async fn move_task(
     verdict: Verdict,
 ) -> Result<(), JobError> {
     let (group, from): (_, &[&str]) = match verdict {
-        Verdict::Approved => ("completed", &["started", "review", "verification"]),
+        // Work can be handed in on a task nobody had moved yet.
+        Verdict::Approved => (
+            "completed",
+            &["backlog", "unstarted", "started", "review", "verification"],
+        ),
         Verdict::SentBack => ("started", &["review", "verification"]),
         Verdict::Said => return Ok(()),
     };
