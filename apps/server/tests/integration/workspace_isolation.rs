@@ -216,6 +216,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/search",
     "/api/v1/settings/effective",
     "/api/v1/settings/registry",
+    "/api/v1/start",
     "/api/v1/things/{id}",
     "/api/v1/things/{kind}/{id}",
     "/api/v1/usage",
@@ -260,13 +261,24 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
     ),
     (
         "/api/v1/shared/{token}",
-        "a page opened by a link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "a thing opened by a link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
     ),
     (
-        "/api/v1/public/pages/{token}",
-        "a page opened by a public link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "/api/v1/public/things/{token}",
+        "a thing opened by a public link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
+    ),
+    (
+        "/api/v1/shared/{token}/files/{file_id}",
+        "a picture of a page opened by a link's secret token: only a file that page shows, \
+         for whoever the link opens the page for; covered in awd340_sharing \
+         (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
+    ),
+    (
+        "/api/v1/public/things/{token}/files/{file_id}",
+        "the same picture by a public link's secret token, with no session at all; covered \
+         in awd340_sharing (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
     ),
     (
         "/api/v1/forms/{token}",
@@ -794,6 +806,21 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec!["/api/v1/home".to_owned()],
             vec![],
             vec![],
+        ),
+        // AWD-348: a page's reads, each through its own route or operation;
+        // naming another workspace opens none of it (awd348_start).
+        case(
+            "/api/v1/start",
+            vec![
+                "/api/v1/start?path=/".to_owned(),
+                format!("/api/v1/start?path=/projects/{}/work-items", a.project),
+            ],
+            vec![],
+            vec![
+                format!("/api/v1/start?path=/w/{}/home", b.organization),
+                format!("/api/v1/start?path=/projects/{}/work-items", b.project),
+                format!("/api/v1/start?path=/dm/{}", b.dm),
+            ],
         ),
         // A2: what the caller hears, across its own workspaces only.
         case(
@@ -2083,6 +2110,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "connected_module_list",
     "file_source_get",
     "file_source_list",
+    "file_store_list",
     "module_panel_list",
     "module_panel_get",
     "my_work_get",
@@ -2498,6 +2526,12 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
                 json!({"workspace": b.organization, "moduleId": b.module.to_string(), "panel": "main"}),
                 json!({"moduleId": b.module.to_string(), "panel": "main", "spaceId": b.project}),
             ],
+            vec![],
+        ),
+        case(
+            "file_store_list",
+            vec![json!({})],
+            vec![json!({"workspace": b.organization})],
             vec![],
         ),
         case(

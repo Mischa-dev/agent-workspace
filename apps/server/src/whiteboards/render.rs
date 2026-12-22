@@ -532,6 +532,18 @@ fn element_svg(
                 };
                 sketch(svg, outline);
             }
+            // A card (AWD-340) is drawn as its box and what kind of thing
+            // it stands for. A picture has no reader to ask about, so it
+            // never says which thing, or anything the thing says.
+            if let Some(card) = super::scene::card_of(element) {
+                let _ = write!(
+                    svg,
+                    r##"<text font-family="{FONT_FAMILY}" font-size="14" fill="#888888" x="{}" y="{}">{}</text>"##,
+                    fmt(b.x + 14.0),
+                    fmt(b.y + 26.0),
+                    escape(&format!("Linked {}", card.kind.replace('_', " ")))
+                );
+            }
             if kind(element) == "embeddable"
                 && let Some(link) = text_field(element, "link")
             {

@@ -59,7 +59,8 @@ export function NewDocDialog({
   noun,
   onClose,
   onMade,
-  projectId,
+  places,
+  projectId: here,
 }: {
   entries: readonly DocEntry[]
   folderId: string | null
@@ -67,11 +68,14 @@ export function NewDocDialog({
   /** What the layout calls this kind, in lower case. */
   noun: string
   onClose: () => void
-  onMade: (made: { id: string; kind: MadeKind | 'folder'; folderId: string | null }) => void
+  onMade: (made: { id: string; kind: MadeKind | 'folder'; folderId: string | null; projectId: string }) => void
+  /** Outside a project, the spaces it can be made in. */
+  places?: readonly { id: string; name: string }[]
   projectId: string
 }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
+  const [projectId, setProjectId] = useState(here)
   const [folder, setFolder] = useState(folderId ?? TOP)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -91,8 +95,8 @@ export function NewDocDialog({
         made.current ??= await make(kind, projectId, title, requestId.current)
         if (folder) await callOp('doc_move', { id: made.current, folderId: folder })
       }
-      await invalidateOps(queryClient, ['doc_list'])
-      onMade({ id: made.current, kind, folderId: folder || null })
+      await invalidateOps(queryClient, ['doc_list', 'doc_recent_list'])
+      onMade({ id: made.current, kind, folderId: folder || null, projectId })
       onClose()
     } catch (error) {
       setProblem(
@@ -128,7 +132,17 @@ export function NewDocDialog({
     >
       {problem ? <Banner tone="danger">{problem}</Banner> : null}
       <TextField autoFocus label="Name" maxLength={120} onChange={(event) => setName(event.target.value)} required value={name} />
-      <FolderField entries={entries} label="Folder" onChange={setFolder} value={folder} />
+      {places ? (
+        <SelectField disabled={busy} label="Where" onChange={(event) => setProjectId(event.target.value)} value={projectId}>
+          {places.map((place) => (
+            <option key={place.id} value={place.id}>
+              {place.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : (
+        <FolderField entries={entries} label="Folder" onChange={setFolder} value={folder} />
+      )}
     </Dialog>
   )
 }

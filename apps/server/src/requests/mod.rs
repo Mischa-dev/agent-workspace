@@ -873,14 +873,15 @@ pub async fn open_raised_by(
     workspace: Uuid,
     agent: Uuid,
     caller: &crate::access::Caller,
+    reach: &crate::agent_home::Reach,
 ) -> Result<Vec<(RequestRow, bool)>, AppError> {
-    let reach = crate::agent_home::Reach::of(caller);
     let rows = sqlx::query_as::<_, RequestRow>(&format!(
         r#"
         SELECT {REQUEST_COLUMNS} FROM requests request
         WHERE request.workspace_id = $1 AND request.raised_by_account_id = $2
           AND request.status = 'open'
           AND request_visible_to(request.id, $3)
+          AND ($7::uuid IS NULL OR request_visible_to(request.id, $7))
           AND {reach}
         ORDER BY request.created_at DESC, request.id DESC
         LIMIT 50
@@ -894,6 +895,7 @@ pub async fn open_raised_by(
     .bind(&reach.spaces)
     .bind(&reach.direct)
     .bind(reach.connection)
+    .bind(reach.requester)
     .fetch_all(&mut **transaction)
     .await?;
     let mut shown = Vec::with_capacity(rows.len());

@@ -28,7 +28,7 @@ export function useReferencedThing(kind: string, id: string) {
 
 const ICONS = {
   task: 'checklist',
-  page: 'list',
+  page: 'page',
   decision: 'check',
   whiteboard: 'whiteboard',
   thread: 'messages',
@@ -36,6 +36,8 @@ const ICONS = {
   conversation: 'message',
   project: 'board',
   record: 'table',
+  pull_request: 'branch',
+  repository: 'branch',
 } as const
 
 export function thingIcon(kind: string) {

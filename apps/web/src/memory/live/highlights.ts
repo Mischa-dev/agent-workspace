@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
 // Comments and suggestions in the page editor (AWD-53): the words each open
@@ -143,12 +143,15 @@ export const DiscussionMarks = Extension.create<{ onOpenThread: (id: string) => 
         },
         props: {
           decorations: (state) => discussionKey.getState(state)?.decorations ?? null,
-          handleClick: (_view, _position, event) => {
+          handleClick: (view, position, event) => {
             const target = event.target instanceof Element ? event.target.closest('[data-thread]') : null
             const id = target?.getAttribute('data-thread')
-            if (id) open(id)
-            // The cursor still goes where the click was.
-            return false
+            if (!id) return false
+            // The cursor still goes where the click was. Showing the thread as chosen redraws its words, and the
+            // caret the browser had just put among them went with the old ones: it is placed in the document here.
+            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(position))).setMeta('addToHistory', false))
+            open(id)
+            return true
           },
         },
       }),

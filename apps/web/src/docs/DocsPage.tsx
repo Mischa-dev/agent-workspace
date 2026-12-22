@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useMemo, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
@@ -6,18 +6,24 @@ import type { DocEntry } from '../api/generated/operations'
 import { opQuery, useOp } from '../api/ops'
 import { spaceHref } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
+import { readyStores, resourceItem, resourceMenu, useFileStores } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { Button, ButtonLink, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { CopyDocDialog } from './CopyDocDialog'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
-import { MADE_KINDS, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
+import { MoveToSpaceDialog } from './MoveToSpaceDialog'
+import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
+
+const BringInDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.BringInDialog })))
 
 type Open =
   | { dialog: 'new'; kind: MadeKind | 'folder'; folderId: string | null }
-  | { dialog: 'rename' | 'move' | 'access' | 'remove'; entry: DocEntry }
+  | { dialog: 'bring' }
+  | { dialog: 'rename' | 'move' | 'space' | 'copy' | 'access' | 'remove'; entry: DocEntry }
 
 /** The lists each kind keeps of its own: templates, archived ones and the rest live there. */
 const BY_KIND: { module: string; label: string; path: (projectId: string) => string }[] = [
@@ -25,12 +31,16 @@ const BY_KIND: { module: string; label: string; path: (projectId: string) => str
   { module: 'sheets', label: 'Sheets', path: (projectId) => projectAreaHref(projectId, 'sheets') },
   { module: 'collections', label: 'Collections', path: (projectId) => projectAreaHref(projectId, 'collections') },
   { module: 'dashboards', label: 'Dashboards', path: (projectId) => projectAreaHref(projectId, 'dashboards') },
+  // Not in the tree yet: an artifact is listed in its own area.
+  { module: 'artifacts', label: 'Artifacts', path: (projectId) => spaceHref(projectId, '/artifacts') },
 ]
 
 /**
  * A project's Docs: its pages, sheets, whiteboards, collections and
  * dashboards in one tree, with folders. Anything in it can be moved into a
  * folder, and a folder or a single document can be kept to chosen people.
+ * In someone's own space it is the first page, titled My space: nobody else
+ * is there, so nothing about who can see a document is offered.
  */
 export default function DocsPage() {
   const { projectId = '' } = useParams()
@@ -41,6 +51,7 @@ export default function DocsPage() {
 function Docs({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
   const experience = useProjectExperience(projectId)
+  const fileStores = useFileStores(experience.shows('workspace.file_sources'))
   const list = useQuery({ ...opQuery('doc_list', { spaceId: projectId, deep: true }), enabled: Boolean(projectId) })
   const navigate = useNavigate()
   const [opened, setOpened] = useState(() => readOpened(projectId))
@@ -75,6 +86,7 @@ function Docs({ projectId }: { projectId: string }) {
   // A layout may call pages something else (notes, drafts); every other kind keeps its name.
   const label = (kind: DocEntry['kind']) => (kind === 'page' ? experience.label('page') : kindLabel(kind))
   const live = !project.data.archivedAt
+  const personal = project.data.kind === 'personal'
   const canEdit = new Set(live ? (list.data?.canEdit ?? []) : [])
   const makes = MADE_KINDS.filter((kind) => canEdit.has(kind))
   const canFolder = canEdit.size > 0
@@ -91,7 +103,16 @@ function Docs({ projectId }: { projectId: string }) {
     ...(makes.length && canFolder ? [{ separator: true as const }] : []),
     ...(canFolder ? [{ label: 'Folder', icon: 'folder' as const, onSelect: () => setOpen({ dialog: 'new', kind: 'folder' as const, folderId }) }] : []),
   ]
-  const topNew = newItems(null)
+  const showsTemplates = experience.shows('workspace.templates')
+  // A file from an outside store, where one is connected and this space makes what a file becomes.
+  const bringsIn = new Set(makes.filter((kind): kind is 'page' | 'sheet' => kind === 'page' || kind === 'sheet'))
+  const showsBringIn = bringsIn.size > 0 && readyStores(fileStores.data?.sources).length > 0
+  const topNew: MenuEntry[] = [
+    ...newItems(null),
+    ...((makes.length && showsTemplates) || showsBringIn ? [{ separator: true as const }] : []),
+    ...(makes.length && showsTemplates ? [{ label: 'From a template…', icon: 'layers' as const, onSelect: () => void navigate(spaceHref(projectId, '/templates')) }] : []),
+    ...(showsBringIn ? [{ label: 'From a file source…', icon: 'folder' as const, onSelect: () => setOpen({ dialog: 'bring' }) }] : []),
+  ]
   const newButton = topNew.length ? (
     <Menu
       items={topNew}
@@ -119,29 +140,40 @@ function Docs({ projectId }: { projectId: string }) {
           }
         />
       ) : null}
+      {showsTemplates ? (
+        <ButtonLink icon="layers" to={spaceHref(projectId, '/templates')} variant="ghost">
+          Templates
+        </ButtonLink>
+      ) : null}
       {newButton}
     </>
   )
 
+  // The shared set (AWD-340), as far as each row has it.
   const rowMenu = ({ entry, holds }: DocRow): MenuEntry[] => {
+    const between = MOVES_BETWEEN_SPACES.includes(entry.kind)
+    // A folder has no address, and a dashboard has no permanent one yet.
+    const link = entry.kind === 'folder' || entry.kind === 'dashboard' ? [] : [resourceItem.copyLink(entry.kind, entry.id)]
+    const copy = between && resourceItem.copy(() => setOpen({ dialog: 'copy', entry }))
     if (!canEdit.has(entry.kind) && !(entry.kind === 'folder' && canFolder)) {
-      return entry.restricted ? [{ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) }] : []
+      // Someone who can only read it can still take a copy to their own space.
+      return resourceMenu({ link, place: [copy, entry.restricted && !personal && resourceItem.access(() => setOpen({ dialog: 'access', entry }))] })
     }
     const insidePage = entry.kind === 'page' && byId.get(entry.parentId ?? '')?.kind === 'page'
-    const items: MenuEntry[] = []
-    if (entry.kind === 'folder') {
-      const inside = newItems(entry.id)
-      if (inside.length) items.push({ heading: 'New in this folder' }, ...inside, { separator: true })
-      items.push({ label: 'Rename', icon: 'pencil', onSelect: () => setOpen({ dialog: 'rename', entry }) })
-    }
-    if (!insidePage) items.push({ label: 'Move', icon: 'folder', onSelect: () => setOpen({ dialog: 'move', entry }) })
-    items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
-    if (entry.kind === 'folder') {
-      items.push(
-        { separator: true },
-        {
+    const inside = entry.kind === 'folder' ? newItems(entry.id) : []
+    return resourceMenu({
+      link,
+      about: [...(inside.length ? [{ heading: 'New in this folder' }, ...inside, { separator: true as const }] : []), entry.kind === 'folder' && resourceItem.rename(() => setOpen({ dialog: 'rename', entry }))],
+      place: [
+        copy,
+        !insidePage && resourceItem.move(() => setOpen({ dialog: 'move', entry })),
+        between && resourceItem.moveSpace(() => setOpen({ dialog: 'space', entry })),
+        !personal && resourceItem.access(() => setOpen({ dialog: 'access', entry })),
+      ],
+      end: [
+        entry.kind === 'folder' && {
           label: 'Remove folder',
-          icon: 'trash',
+          icon: 'trash' as const,
           danger: true,
           disabled: holds > 0,
           onSelect: () => {
@@ -149,9 +181,8 @@ function Docs({ projectId }: { projectId: string }) {
             setOpen({ dialog: 'remove', entry })
           },
         },
-      )
-    }
-    return items
+      ],
+    })
   }
 
   const reveal = ({ entry, parents }: DocRow) => {
@@ -176,7 +207,13 @@ function Docs({ projectId }: { projectId: string }) {
 
   return (
     <div className="aw-page aw-docs">
-      <PageHeader actions={actions} icon="folder" title="Docs" />
+      {personal ? (
+        <PageHeader actions={actions} icon="user" title="My space">
+          Only you can open what’s here. When something is ready for others, move it into a project.
+        </PageHeader>
+      ) : (
+        <PageHeader actions={actions} icon="folder" title="Docs" />
+      )}
       {entries.length || indexed ? (
         <div className="aw-docs__tools">
           <TextField aria-label="Find in Docs" type="search" placeholder="Find by title, folder or kind" prefix={<Icon name="search" />}
@@ -191,8 +228,9 @@ function Docs({ projectId }: { projectId: string }) {
         <EmptyState icon="search" title={find ? 'No matching documents' : 'No recent documents'}
           action={<Button onClick={() => browse()}>Show all docs</Button>} />
       ) : list.isSuccess && rows.length === 0 ? (
-        <EmptyState action={newButton} icon="folder" title="Nothing here yet">
-          Docs holds this project’s {experience.word('page', 'many')}, sheets, whiteboards, collections and dashboards together. Sort them into folders, and keep a folder or a single document to the people you choose.
+        <EmptyState action={newButton} icon={personal ? 'user' : 'folder'} title="Nothing here yet">
+          {personal ? `Start a ${experience.word('page')}, a sheet or a whiteboard here to work on it by yourself. Nobody else can open it until you move or copy it into a project.` : null}
+          {personal ? null : <>Docs holds this project’s {experience.word('page', 'many')}, sheets, whiteboards, collections and dashboards together. Sort them into folders, and keep a folder or a single document to the people you choose.</>}
         </EmptyState>
       ) : null}
       {rows.length ? (
@@ -264,8 +302,15 @@ function Docs({ projectId }: { projectId: string }) {
           projectId={projectId}
         />
       ) : null}
+      {open?.dialog === 'bring' ? (
+        <Suspense fallback={null}>
+          <BringInDialog makes={bringsIn} onClose={() => setOpen(null)} spaceId={projectId} />
+        </Suspense>
+      ) : null}
       {open?.dialog === 'rename' ? <RenameFolderDialog folder={open.entry} onClose={() => setOpen(null)} /> : null}
       {open?.dialog === 'move' ? <MoveDocDialog entries={entries} entry={open.entry} onClose={() => setOpen(null)} /> : null}
+      {open?.dialog === 'space' ? <MoveToSpaceDialog doc={open.entry} onClose={() => setOpen(null)} spaceId={projectId} /> : null}
+      {open?.dialog === 'copy' ? <CopyDocDialog canCopyHere={canEdit.has(open.entry.kind)} doc={open.entry} onClose={() => setOpen(null)} spaceId={projectId} /> : null}
       {open?.dialog === 'access' ? <DocAccessDialog entry={open.entry} noun={label(open.entry.kind).toLowerCase()} onClose={() => setOpen(null)} projectId={projectId} /> : null}
       {open?.dialog === 'remove' ? (
         <ConfirmDialog

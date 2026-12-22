@@ -14,6 +14,7 @@ pub mod agent_sessions;
 pub mod agent_setup_links;
 pub mod ai;
 pub mod api;
+pub mod artifacts;
 pub mod audit_log;
 pub mod auth;
 pub mod automations;
@@ -136,13 +137,16 @@ pub mod search;
 pub mod secrets;
 pub mod seed;
 pub mod server;
+pub mod server_problems;
 pub mod server_status;
 pub mod settings;
 pub mod setup;
+pub mod shared;
 pub mod sheets;
 pub mod sign_ins;
 pub mod signing;
 pub mod spaces;
+pub mod start;
 pub mod startup;
 pub mod statuses;
 pub mod storage_admission;
@@ -150,6 +154,7 @@ pub mod storage_admission;
 mod structure_guards;
 pub mod task_records;
 pub mod telemetry;
+pub mod template_library;
 pub mod tenancy;
 pub mod test_support;
 pub mod themes;
@@ -174,7 +179,7 @@ pub mod workspace_templates;
 use std::sync::Arc;
 
 use axum::{Router, extract::DefaultBodyLimit, routing::any};
-use http::{HeaderName, HeaderValue, Request};
+use http::{HeaderName, HeaderValue, Request, StatusCode, header::CACHE_CONTROL};
 use sqlx::PgPool;
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
@@ -200,6 +205,30 @@ pub struct AppState {
     pub supervisors: hosts::builtin::SupervisorRegistry,
 }
 
+/// The web app's built files. Each name holds a hash of what is in it, so a
+/// browser keeps one for good and never asks about it again. A name that
+/// isn't there is one a newer build replaced: that says so, instead of
+/// answering with the app's page as an unknown address does.
+fn built_files<S: Clone + Send + Sync + 'static>(web_root: &std::path::Path) -> Router<S> {
+    Router::new()
+        .nest_service("/assets", ServeDir::new(web_root.join("assets")))
+        .layer(axum::middleware::map_response(
+            async |mut response: axum::response::Response| {
+                let there =
+                    response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+                response.headers_mut().insert(
+                    CACHE_CONTROL,
+                    HeaderValue::from_static(if there {
+                        "public, max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    }),
+                );
+                response
+            },
+        ))
+}
+
 pub fn router(state: AppState) -> Router {
     // Request budgets are counted in the database every instance shares
     // (K5.6).
@@ -223,7 +252,13 @@ pub fn router(state: AppState) -> Router {
         "same-origin"
     };
 
-    Router::new()
+    // The content site (AWD-340), when this server has one: a request that
+    // named its host reaches artifacts' files and nothing else, and no
+    // other request reaches them.
+    let content = artifacts::content::Site::of(&state.config)
+        .map(|site| (artifacts::content::router(state.clone(), &site), site));
+
+    let api = Router::new()
         .merge(health::router(HealthState {
             pool: state.pool.clone(),
         }))
@@ -270,7 +305,12 @@ pub fn router(state: AppState) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             workspace::lifecycle::refuse_writes_when_closed,
-        ))
+        ));
+    // A page's first reads in one answer, each through the routes above.
+    let start = start::router(api.clone().with_state(state.clone()));
+    let app = api
+        .merge(start)
+        .merge(built_files(&web_root))
         .fallback_service(
             ServeDir::new(web_root)
                 .append_index_html_on_directories(true)
@@ -344,7 +384,25 @@ pub fn router(state: AppState) -> Router {
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cross-origin-resource-policy"),
             HeaderValue::from_static(resource_policy),
-        ))
+        ));
+
+    let Some((content, site)) = content else {
+        return app;
+    };
+    Router::new().fallback(move |request: Request<axum::body::Body>| {
+        let serving = if site.serves(request.headers(), request.uri()) {
+            content.clone()
+        } else {
+            app.clone()
+        };
+        async move {
+            use tower::ServiceExt as _;
+            match serving.oneshot(request).await {
+                Ok(response) => response,
+                Err(never) => match never {},
+            }
+        }
+    })
 }
 
 /// The path a request's log lines carry: the route's pattern, such as

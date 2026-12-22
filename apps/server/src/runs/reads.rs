@@ -181,6 +181,8 @@ pub struct WorkingRun {
     pub task_title: Option<String>,
     pub harness: Option<String>,
     pub model: Option<String>,
+    pub account_id: Option<Uuid>,
+    pub account_name: Option<String>,
     pub started_by: Option<String>,
     pub requesting_actor_id: Uuid,
     pub approvals_waiting: i64,
@@ -221,6 +223,7 @@ pub async fn working_for(
                item.title AS task_title,
                COALESCE(run.config->>'harness', account.adapter_kind) AS harness,
                run.config->>'model' AS model,
+               record.account_id, worker.display_name AS account_name,
                starter.display_name AS started_by, run.requesting_actor_id,
                (SELECT count(*) FROM requests request
                  WHERE request.run_id = run.id AND request.status = 'open')
@@ -245,6 +248,8 @@ pub async fn working_for(
         LEFT JOIN provider_accounts account ON account.id = profile.provider_account_id
         LEFT JOIN project_memberships starter
           ON starter.project_id = project.id AND starter.actor_id = run.requesting_actor_id
+        LEFT JOIN runs record ON record.id = run.id
+        LEFT JOIN LATERAL account_profile(record.account_id, project.organization_id) worker ON true
         {WORKING_VISIBLE}
         ORDER BY run.created_at DESC, run.id
         LIMIT {limit}
@@ -296,7 +301,7 @@ pub async fn for_agent_home(
                 run.created_at, run.finished_at
          FROM runs run
          WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NULL
-           AND run_visible_to(run.id, $3) AND {reach}
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
          ORDER BY run.created_at DESC
          LIMIT 50)
         UNION ALL
@@ -305,11 +310,12 @@ pub async fn for_agent_home(
                 run.created_at, run.finished_at
          FROM runs run
          WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NOT NULL
-           AND run_visible_to(run.id, $3) AND {reach}
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
          ORDER BY run.finished_at DESC
          LIMIT $4)
         "#,
         reach = crate::agent_home::Reach::condition("run.space_id", "run.conversation_id", 5),
+        requester = crate::runs::store::visible_to_requester("run.id", 8),
     ))
     .bind(workspace)
     .bind(agent)
@@ -318,6 +324,7 @@ pub async fn for_agent_home(
     .bind(&reach.spaces)
     .bind(&reach.direct)
     .bind(reach.connection)
+    .bind(reach.requester)
     .fetch_all(&mut **transaction)
     .await?)
 }

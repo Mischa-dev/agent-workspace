@@ -317,7 +317,7 @@ async fn queue_each(
         };
         match one.await {
             Ok(now) => queued += usize::from(now),
-            Err(error) => jobs::row_failed(sweep, project_id, error)?,
+            Err(error) => jobs::row_failed(&state.pool, sweep, project_id, error).await?,
         }
     }
     Ok(queued)

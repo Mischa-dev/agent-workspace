@@ -181,13 +181,16 @@ impl OpCall<'_> {
         self.tx.as_mut().ok_or(OpError::Unavailable)
     }
 
-    /// Ends the call's transaction now, for a read that must then make a
-    /// network call (fetching a file from a store), so no connection is held
-    /// across it. A later [`Self::tx`] begins a fresh one. Not for writes:
-    /// their audit row and kept answer belong in the one transaction.
-    pub async fn release_tx(&mut self) -> Result<(), OpError> {
+    /// Lets the call's transaction go, before an operation that keeps its
+    /// own transactions (`OWN_TRANSACTION`) reaches out over the network:
+    /// none is held across a network call. Only reads may have been made in
+    /// it: they are undone with it, and the next `tx()` begins another, in
+    /// which what was read is read again.
+    pub async fn let_go(&mut self) -> Result<(), OpError> {
         if let Some(tx) = self.tx.take() {
-            tx.commit().await.map_err(crate::error::AppError::from)?;
+            tx.rollback()
+                .await
+                .map_err(|error| OpError::logged(self.ctx.op, &error.into()))?;
         }
         Ok(())
     }

@@ -16,7 +16,7 @@ export type MadeKind = (typeof MADE_KINDS)[number]
 
 const KINDS: Record<DocKind, { label: string; icon: IconName }> = {
   folder: { label: 'Folder', icon: 'folder' },
-  page: { label: 'Page', icon: 'list' },
+  page: { label: 'Page', icon: 'page' },
   sheet: { label: 'Sheet', icon: 'table' },
   whiteboard: { label: 'Whiteboard', icon: 'whiteboard' },
   collection: { label: 'Collection', icon: 'layers' },
@@ -110,9 +110,14 @@ export function folderChoices(entries: readonly DocEntry[], moving?: string): Fo
     .sort((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true, sensitivity: 'base' }))
 }
 
+/** The kinds that can change space or be copied. A folder, collection or dashboard stays where it was made. */
+export const MOVES_BETWEEN_SPACES: readonly DocKind[] = ['page', 'sheet', 'whiteboard']
+
 /** Query keys of Docs' own reads (the operations key themselves). */
 export const docKeys = {
   people: (projectId: string) => ['doc-access-people', projectId] as const,
+  movePreview: (id: string, to: string) => ['doc-move-preview', id, to] as const,
+  copyPreview: (id: string, to: string) => ['doc-copy-preview', id, to] as const,
 }
 
 const OPENED = 'aw.docs.open.'

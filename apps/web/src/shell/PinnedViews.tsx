@@ -2,6 +2,7 @@ import { useState, type DragEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NavLink, useLocation } from 'react-router-dom'
 
+import { legacyPathOf } from '../app/href'
 import { toastError } from '../app/toastError'
 import { useProjectExperience } from '../experience/layout'
 import { Icon, RowLabel } from '../ui'
@@ -9,7 +10,6 @@ import { listProjectTaskViews, pinTaskView, taskViewHref, viewKeys, type TaskVie
 import { viewName, viewShown } from '../views/layoutViews'
 import { orderAfterDrop } from './dragOrder'
 import { isMobileWidth } from './mobileNavigation'
-import { SidebarSection } from './SidebarParts'
 
 /** What a dragged view carries, so other drags don't reorder the list. */
 const VIEW_DRAG_TYPE = 'application/x-agent-workspace-view'
@@ -17,16 +17,17 @@ const VIEW_DRAG_TYPE = 'application/x-agent-workspace-view'
 /**
  * The Project's pinned views in its sidebar, so Ready for agents and the
  * views you use most are one click away, in the order you drag them into.
- * Loaded on its own after the shell.
+ * The ones that come pinned show only while you are `inside` the project, so
+ * several unfolded projects don't repeat them. Loaded on its own after the shell.
  */
-export default function PinnedViews({ onNavigate, projectId }: { onNavigate: () => void; projectId: string }) {
+export default function PinnedViews({ inside, onNavigate, projectId }: { inside: boolean; onNavigate: () => void; projectId: string }) {
   const location = useLocation()
   const queryClient = useQueryClient()
   const experience = useProjectExperience(projectId)
   const views = useQuery({ queryKey: viewKeys.views(projectId), queryFn: () => listProjectTaskViews(projectId), staleTime: 60_000 })
   const [drag, setDrag] = useState<{ id: string; over: { id: string; after: boolean } | null } | null>(null)
   const pinned = (views.data?.views ?? [])
-    .filter((view) => view.pinned && viewShown(view, experience))
+    .filter((view) => view.pinned && (inside || !view.starter) && viewShown(view, experience))
     .sort((left, right) => left.position - right.position)
   if (!pinned.length) return null
   const current = new URLSearchParams(location.search).get('savedView')
@@ -63,7 +64,7 @@ export default function PinnedViews({ onNavigate, projectId }: { onNavigate: () 
   }
 
   return (
-    <SidebarSection label="Views">
+    <>
       {pinned.map((view) => (
         <li
           className={drag?.over?.id === view.id && drag.id !== view.id ? (drag.over.after ? 'aw-dropline is-after' : 'aw-dropline is-before') : undefined}
@@ -73,7 +74,7 @@ export default function PinnedViews({ onNavigate, projectId }: { onNavigate: () 
         >
           <NavLink
             className={() =>
-              ['aw-item', view.id === current && location.pathname.endsWith('/work-items') ? 'is-active' : '', drag?.id === view.id ? 'is-dragging' : '']
+              ['aw-item', view.id === current && legacyPathOf(location.pathname).endsWith('/work-items') ? 'is-active' : '', drag?.id === view.id ? 'is-dragging' : '']
                 .filter(Boolean)
                 .join(' ')
             }
@@ -94,6 +95,6 @@ export default function PinnedViews({ onNavigate, projectId }: { onNavigate: () 
           </NavLink>
         </li>
       ))}
-    </SidebarSection>
+    </>
   )
 }

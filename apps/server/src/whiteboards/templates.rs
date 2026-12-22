@@ -69,14 +69,9 @@ pub struct TemplateSummary {
     pub project_name: Option<String>,
 }
 
-/// The templates the caller can start a board from in a workspace: the
-/// built-in ones, then template boards there they can see.
-pub async fn list(
-    connection: &mut sqlx::PgConnection,
-    caller: &Caller,
-    organization_id: Uuid,
-) -> Result<Vec<TemplateSummary>, AppError> {
-    let mut templates = BUILT_IN
+/// The built-in templates, as a gallery lists them.
+pub(crate) fn built_ins() -> Vec<TemplateSummary> {
+    BUILT_IN
         .iter()
         .filter_map(|built_in| {
             scene(built_in).map(|scene| TemplateSummary {
@@ -86,7 +81,24 @@ pub async fn list(
                 project_name: None,
             })
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// Whether `reference` names a built-in template.
+pub(crate) fn is_built_in(reference: &str) -> bool {
+    BUILT_IN
+        .iter()
+        .any(|built_in| built_in.id.eq_ignore_ascii_case(reference.trim()))
+}
+
+/// The templates the caller can start a board from in a workspace: the
+/// built-in ones, then template boards there they can see.
+pub async fn list(
+    connection: &mut sqlx::PgConnection,
+    caller: &Caller,
+    organization_id: Uuid,
+) -> Result<Vec<TemplateSummary>, AppError> {
+    let mut templates = built_ins();
     let rows = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
         r#"
         SELECT board.id, board.title, project.name
@@ -162,7 +174,15 @@ pub async fn create_from(
         return Err(AppError::NotFound("template").into());
     }
     let title = normalize_title(title.unwrap_or(&original))?;
-    Ok(copy_into(transaction, caller, template_id, placement, &title).await?)
+    Ok(copy_into(
+        transaction,
+        caller,
+        template_id,
+        placement,
+        &title,
+        super::Take::Whole,
+    )
+    .await?)
 }
 
 /// A board's ID, or the ID at the end of a link to it.

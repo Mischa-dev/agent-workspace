@@ -125,6 +125,61 @@
     "title": "Set app limit"
   },
   {
+    "kind": "change",
+    "name": "artifact_archive",
+    "title": "Archive an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_create",
+    "title": "Create an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_duplicate",
+    "title": "Copy an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_move",
+    "title": "Move an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_response_review",
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_response_send",
+    "title": "Send a response to an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_restore",
+    "title": "Restore an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_state_set",
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_update",
+    "title": "Change an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_view_start",
+    "title": "Open an artifact's frame"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_vote_set",
+    "title": "Vote in an artifact's poll"
+  },
+  {
     "kind": "create",
     "name": "automation_create",
     "title": "Create automation"
@@ -451,6 +506,11 @@
   },
   {
     "kind": "create",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
+  },
+  {
+    "kind": "create",
     "name": "doc_folder_create",
     "title": "Make a folder"
   },
@@ -498,6 +558,16 @@
     "kind": "change",
     "name": "file_delete",
     "title": "Remove file"
+  },
+  {
+    "kind": "create",
+    "name": "file_source_import",
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "kind": "create",
+    "name": "file_source_send",
+    "title": "Send a copy to a file source"
   },
   {
     "kind": "create",
@@ -1161,6 +1231,16 @@
   },
   {
     "kind": "change",
+    "name": "server_first_look_set",
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "kind": "change",
+    "name": "server_problem_hide",
+    "title": "Hide a server problem"
+  },
+  {
+    "kind": "change",
     "name": "session_bind",
     "title": "Bind agent session"
   },
@@ -1168,6 +1248,11 @@
     "kind": "change",
     "name": "setting_update",
     "title": "Update setting"
+  },
+  {
+    "kind": "create",
+    "name": "shared_thing_duplicate",
+    "title": "Save what a link opens"
   },
   {
     "kind": "change",
@@ -1445,6 +1530,11 @@
     "title": "Change theme"
   },
   {
+    "kind": "create",
+    "name": "thing_from_template",
+    "title": "Start from a template"
+  },
+  {
     "kind": "change",
     "name": "thing_link",
     "title": "Link two things"
@@ -1463,6 +1553,11 @@
     "kind": "change",
     "name": "thing_share_remove",
     "title": "Stop sharing one thing"
+  },
+  {
+    "kind": "create",
+    "name": "thing_template_save",
+    "title": "Save as a template"
   },
   {
     "kind": "change",
@@ -1560,6 +1655,11 @@
     "title": "Propose a whiteboard change"
   },
   {
+    "kind": "change",
+    "name": "whiteboard_timer_set",
+    "title": "Set a whiteboard's timer"
+  },
+  {
     "kind": "create",
     "name": "whiteboard_to_tasks",
     "title": "Make tasks from a board's notes"
@@ -1578,6 +1678,21 @@
     "kind": "change",
     "name": "whiteboard_update_elements",
     "title": "Draw on whiteboard"
+  },
+  {
+    "kind": "change",
+    "name": "whiteboard_vote_set",
+    "title": "Vote for a whiteboard element"
+  },
+  {
+    "kind": "create",
+    "name": "whiteboard_voting_start",
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "kind": "change",
+    "name": "whiteboard_voting_stop",
+    "title": "End voting on a whiteboard"
   },
   {
     "kind": "change",

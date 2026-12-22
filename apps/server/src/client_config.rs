@@ -290,10 +290,17 @@ pub fn content_security_policy(config: &AppConfig) -> HeaderValue {
     // makes it installable and caches the built app shell, never API data.
     // img-src allows blob: for images the page makes itself: a whiteboard
     // shrinks a dropped photo through one before saving it.
+    // frame-src adds the content site (AWD-340): an artifact's frame may
+    // show that origin and nothing else, so a bundle can't send its frame
+    // anywhere to carry data out.
+    let frames = match &config.content_origin {
+        Some(content) => format!("'self' {content}"),
+        None => "'self'".to_owned(),
+    };
     let policy = format!(
         "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; \
          form-action 'self'; script-src 'self'; style-src 'self'; img-src {images}; \
-         connect-src {connect}; font-src 'self'; worker-src 'self'; frame-src 'self'"
+         connect-src {connect}; font-src 'self'; worker-src 'self'; frame-src {frames}"
     );
     // The live origin is a validated, serialized origin (config.rs), so the
     // policy is plain ASCII.

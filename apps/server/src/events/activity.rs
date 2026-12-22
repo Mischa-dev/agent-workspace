@@ -235,6 +235,9 @@ pub struct ActedBy<'a> {
     pub spaces: &'a Option<Vec<Uuid>>,
     pub direct: &'a Option<Vec<Uuid>>,
     pub connection: Option<Uuid>,
+    /// Who else must see a fact for it to show: the requester a shared
+    /// agent acts for (K1.25), when it is held to them.
+    pub requester: Option<Uuid>,
 }
 
 /// What an account did, newest first, read from the log where its access
@@ -258,7 +261,8 @@ pub async fn acted_by(
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
                fact.changes,
-               (delivery_visible($3, ROW(fact.*)::events) AND {condition}) AS visible
+               (delivery_visible($3, ROW(fact.*)::events) AND {condition}
+                AND ($10::uuid IS NULL OR delivery_visible($10, ROW(fact.*)::events))) AS visible
         FROM {source} fact
         LEFT JOIN conversations held ON held.id = fact.conversation_id
         WHERE fact.actor_account_id = $2
@@ -282,6 +286,7 @@ pub async fn acted_by(
     .bind(read.direct)
     .bind(read.connection)
     .bind(read.floor)
+    .bind(read.requester)
     .fetch_all(connection)
     .await?)
 }

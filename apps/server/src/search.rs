@@ -50,13 +50,15 @@ pub enum SearchKind {
     Whiteboards,
     /// Sheets by name, tab names and text cells (K3.6).
     Sheets,
+    /// Artifacts by title and summary (AWD-340).
+    Artifacts,
     Files,
     /// Attached links (AWD-339), by title, host and address.
     Links,
 }
 
 impl SearchKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Decisions,
         Self::Pages,
         Self::Threads,
@@ -64,6 +66,7 @@ impl SearchKind {
         Self::Records,
         Self::Whiteboards,
         Self::Sheets,
+        Self::Artifacts,
         Self::Messages,
         Self::Files,
         Self::Links,
@@ -85,6 +88,7 @@ impl SearchKind {
             Self::Records => "records",
             Self::Whiteboards => "whiteboards",
             Self::Sheets => "sheets",
+            Self::Artifacts => "artifacts",
             Self::Files => "files",
             Self::Links => "links",
         }
@@ -102,6 +106,7 @@ impl SearchKind {
             Self::Records => RECORDS_SQL,
             Self::Whiteboards => WHITEBOARDS_SQL,
             Self::Sheets => SHEETS_SQL,
+            Self::Artifacts => ARTIFACTS_SQL,
             Self::Files => FILES_SQL,
             Self::Links => LINKS_SQL,
         }
@@ -117,6 +122,7 @@ impl SearchKind {
             "record" | "records" => Some(Self::Records),
             "whiteboard" | "whiteboards" | "board" | "boards" => Some(Self::Whiteboards),
             "sheet" | "sheets" => Some(Self::Sheets),
+            "artifact" | "artifacts" => Some(Self::Artifacts),
             "file" | "files" => Some(Self::Files),
             "link" | "links" => Some(Self::Links),
             _ => None,
@@ -376,6 +382,7 @@ impl SearchHit {
             "channel" => (Target::space(space, Place::Channel(self.link_id)), message),
             "page" => (Target::page(space, self.link_id), None),
             "sheet" => (Target::space(space, Place::Sheet(self.link_id)), None),
+            "artifact" => (Target::space(space, Place::Artifact(self.link_id)), None),
             "decision" => (
                 Target::space(space, Place::Decisions),
                 Some(format!("#{}", self.link_id)),
@@ -599,7 +606,7 @@ async fn find(
             SearchKind::Pages | SearchKind::Decisions => modules.with(projects, "pages"),
             SearchKind::Records => modules.with(projects, "collections"),
             // Kinds since K3.6 follow the module whose manifest lists them.
-            SearchKind::Whiteboards | SearchKind::Sheets => kind
+            SearchKind::Whiteboards | SearchKind::Sheets | SearchKind::Artifacts => kind
                 .module()
                 .map(|module| modules.with(projects, module))
                 .unwrap_or_default(),
@@ -783,7 +790,7 @@ const MESSAGES_SQL: &str = r#"
     WITH query AS (SELECT search_tsquery('english', $2) AS q)
     SELECT 'message' AS kind, message.id,
            COALESCE(author.display_name, 'Someone') || ' in ' ||
-               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END AS title,
+               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END AS title,
            NULL::text AS status,
            CASE WHEN $2 = '' THEN left(message.plain_text, 300)
                 ELSE ts_headline('english', message.plain_text, query.q,
@@ -792,7 +799,7 @@ const MESSAGES_SQL: &str = r#"
            -- A DM or group is kept where its conversation says (ruling R20).
            COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            author.display_name AS author, message.created_at::text AS at,
            CASE WHEN space.direct THEN 'direct'
                 WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
@@ -1101,6 +1108,36 @@ const SHEETS_SQL: &str = r#"
     LIMIT $7
 "#;
 
+/// Artifacts by title and summary, in projects where Artifacts is on.
+/// Archived artifacts aren't found. Anyone who reads the space reads its
+/// artifacts, so the list of projects is the whole access rule.
+const ARTIFACTS_SQL: &str = r#"
+    WITH query AS (SELECT search_tsquery('simple', $2) AS q)
+    SELECT 'artifact' AS kind, artifact.id, artifact.title, NULL::text AS status,
+           COALESCE(artifact.summary, '') AS snippet,
+           artifact.space_id AS project_id, artifact.workspace_id, project.name AS project_name,
+           NULL::uuid AS conversation_id, NULL::text AS conversation_name,
+           editor.display_name AS author, artifact.updated_at::text AS at,
+           'artifact' AS link_kind, artifact.id AS link_id, NULL::uuid AS link_child,
+           (ts_rank(artifact.search_vector, query.q) * 1.2)::real AS rank
+    FROM query, artifacts artifact
+    JOIN projects project ON project.id = artifact.space_id
+    LEFT JOIN project_memberships editor
+      ON editor.project_id = artifact.space_id
+     AND editor.actor_id = COALESCE(artifact.updated_by_actor_id, artifact.created_by_actor_id)
+    WHERE artifact.search_vector @@ query.q
+      AND artifact.space_id = ANY({projects})
+      AND artifact.archived_at IS NULL
+      AND $3::uuid[] IS NULL
+      AND ($4::uuid[] IS NULL
+           OR COALESCE(artifact.updated_by_actor_id, artifact.created_by_actor_id) = ANY($4))
+      AND ($5::timestamptz IS NULL OR artifact.updated_at >= $5)
+      AND ($6::timestamptz IS NULL OR artifact.created_at <= $6)
+      AND $1::uuid IS NOT NULL
+    ORDER BY rank DESC
+    LIMIT $7
+"#;
+
 /// Files by name, on messages the viewer can see and on tasks.
 const FILES_SQL: &str = r#"
     WITH query AS (
@@ -1110,13 +1147,13 @@ const FILES_SQL: &str = r#"
     )
     SELECT 'file' AS kind, file.id, file.name AS title, NULL::text AS status,
            CASE WHEN file.message_id IS NOT NULL THEN
-                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
                 ELSE 'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
            END AS snippet,
            COALESCE(file.project_id, direct_scope_id()) AS project_id,
            COALESCE(project.organization_id, file.organization_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            uploader.display_name AS author, file.created_at::text AS at,
            CASE WHEN file.message_id IS NULL THEN 'task'
                 WHEN space.direct THEN 'direct'
@@ -1182,7 +1219,7 @@ const LINKS_SQL: &str = r#"
            link.host || ' · ' || CASE
                WHEN subject.kind IS NOT NULL THEN 'In the comments on a ' || subject.kind
                WHEN link.message_id IS NOT NULL THEN
-                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
                WHEN link.work_item_id IS NOT NULL THEN
                    'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
                ELSE 'On ' || page.title
@@ -1190,7 +1227,7 @@ const LINKS_SQL: &str = r#"
            COALESCE(link.space_id, direct_scope_id()) AS project_id,
            COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            adder.display_name AS author, link.created_at::text AS at,
            -- A comment's link opens the thing it discusses.
            CASE WHEN link.work_item_id IS NOT NULL THEN 'task'

@@ -38,6 +38,7 @@ describe('ThemeProvider preview', () => {
       mode: 'system' as const,
       overrides: { accent: '#ff0066' },
       density: 'comfortable' as const,
+      choices: {},
       textSize: 'default' as const,
       sidebarWidth: null,
       panelWidth: 560,

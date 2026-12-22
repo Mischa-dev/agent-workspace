@@ -63,6 +63,9 @@ pub const KINDS: &[&str] = &[
     "record",
     "sheet",
     "collection",
+    "artifact",
+    "pull_request",
+    "repository",
 ];
 
 #[derive(Debug, FromRow)]
@@ -82,6 +85,10 @@ struct ThingRow {
     /// collection.
     #[sqlx(default)]
     parent_id: Option<Uuid>,
+    /// For a thing kept somewhere else (a pull request, a repository): its
+    /// address there, which is where it opens.
+    #[sqlx(default)]
+    url: Option<String>,
 }
 
 /// A thing's path from its manifest's template: `{id}`, `{projectId}`, and
@@ -121,6 +128,9 @@ impl ThingRow {
         connection: &mut PgConnection,
         linker: &mut Linker,
     ) -> Result<String, AppError> {
+        if let Some(url) = &self.url {
+            return Ok(url.clone());
+        }
         let legacy = self.legacy_href();
         match (self.project_id, self.organization_id) {
             (Some(space), _) => linker.legacy_in_space(connection, space, &legacy).await,
@@ -220,7 +230,7 @@ const CONVERSATIONS_SQL: &str = r#"
              ELSE 'conversation'
            END AS kind,
            CASE WHEN conversation.kind = 'channel' THEN '#' || conversation.name
-                ELSE conversation.name END AS title,
+                ELSE conversation_title(conversation) END AS title,
            CASE WHEN conversation.kind = 'thread' THEN conversation.thread_status END AS status,
            NULL::uuid AS owner_id, NULL::text AS owner_name,
            conversation.project_id, NULL::uuid AS organization_id,
@@ -286,6 +296,60 @@ const COLLECTIONS_SQL: &str = r#"
       AND collection.archived_at IS NULL
 "#;
 
+/// A space's artifacts (AWD-340) that aren't archived: whoever reads the
+/// space opens them.
+const ARTIFACTS_SQL: &str = r#"
+    SELECT artifact.id, 'artifact' AS kind, artifact.title, NULL::text AS status,
+           artifact.owner_actor_id AS owner_id, owner.display_name AS owner_name,
+           artifact.space_id AS project_id, NULL::uuid AS organization_id, false AS direct
+    FROM artifacts artifact
+    LEFT JOIN project_memberships owner
+      ON owner.project_id = artifact.space_id AND owner.actor_id = artifact.owner_actor_id
+    WHERE artifact.id = ANY($1) AND artifact.space_id = ANY($2) AND artifact.archived_at IS NULL
+"#;
+
+/// A space's pull requests, for those who may see its code: one opened from
+/// a private thread stays with that thread's readers
+/// (`pull_request_visible_to`). It opens where the code host keeps it.
+const PULL_REQUESTS_SQL: &str = r#"
+    SELECT pull.id, 'pull_request' AS kind,
+           repository.owner || '/' || repository.name || '#' || pull.pull_request_number::text
+               || ' ' || pull.title AS title,
+           CASE WHEN pull.state = 'open' AND pull.draft THEN 'draft' ELSE pull.state END AS status,
+           NULL::uuid AS owner_id, NULL::text AS owner_name, pull.project_id,
+           NULL::uuid AS organization_id, false AS direct, NULL::uuid AS parent_id,
+           pull.html_url AS url
+    FROM github_pull_requests pull
+    JOIN repositories repository
+      ON repository.project_id = pull.project_id AND repository.id = pull.repository_id
+    WHERE pull.id = ANY($1) AND pull.project_id = ANY($2)
+      AND pull_request_visible_to(pull.id, $3)
+      AND EXISTS (
+          SELECT 1 FROM project_memberships sees_code
+          WHERE sees_code.project_id = pull.project_id AND sees_code.actor_id = $3
+            AND sees_code.enabled
+            AND role_allows(sees_code.role, sees_code.role_id, 'code.view'))
+"#;
+
+/// A space's repositories, for those who may see its code. One the code
+/// host serves over https opens there; any other in the space's settings.
+const REPOSITORIES_SQL: &str = r#"
+    SELECT repository.id, 'repository' AS kind,
+           repository.owner || '/' || repository.name AS title,
+           CASE WHEN repository.archived_at IS NOT NULL THEN 'archived' END AS status,
+           NULL::uuid AS owner_id, NULL::text AS owner_name, repository.project_id,
+           NULL::uuid AS organization_id, false AS direct, NULL::uuid AS parent_id,
+           CASE WHEN repository.clone_url ~ '^https://[^/@?#]+/[^@?#]+$'
+                THEN regexp_replace(repository.clone_url, '\.git$', '') END AS url
+    FROM repositories repository
+    WHERE repository.id = ANY($1) AND repository.project_id = ANY($2)
+      AND EXISTS (
+          SELECT 1 FROM project_memberships sees_code
+          WHERE sees_code.project_id = repository.project_id AND sees_code.actor_id = $3
+            AND sees_code.enabled
+            AND role_allows(sees_code.role, sees_code.role_id, 'code.view'))
+"#;
+
 fn resolver(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "task" => TASKS_SQL,
@@ -297,6 +361,9 @@ fn resolver(kind: &str) -> Option<&'static str> {
         "record" => RECORDS_SQL,
         "sheet" => SHEETS_SQL,
         "collection" => COLLECTIONS_SQL,
+        "artifact" => ARTIFACTS_SQL,
+        "pull_request" => PULL_REQUESTS_SQL,
+        "repository" => REPOSITORIES_SQL,
         _ => return None,
     })
 }
@@ -313,6 +380,15 @@ fn shown(viewer: &Viewer<'_>, row: &ThingRow) -> bool {
         _ => viewer.modules,
     };
     shown_in(modules, &row.kind, row.direct)
+}
+
+/// Code an app acting for the viewer may not see: its limit leaves "see
+/// code" out there (the role itself is asked in the query).
+fn code_hidden(viewer: &Viewer<'_>, row: &ThingRow) -> bool {
+    matches!(row.kind.as_str(), "pull_request" | "repository")
+        && row.project_id.is_some_and(|space| {
+            crate::access::limit_hides(viewer.actor_id, space, crate::policy::Permission::CodeView)
+        })
 }
 
 /// Whether a thing of `kind` shows with `modules` on: a conversation by
@@ -420,6 +496,7 @@ async fn resolve(
         // the kind asked for, except that "conversation" asks for any.
         .filter(|row| kind == "conversation" || row.kind == kind)
         .filter(|row| shown(viewer, row))
+        .filter(|row| !code_hidden(viewer, row))
     {
         let href = row.href(connection, &mut linker).await?;
         things.push(row.into_thing(href));
@@ -540,6 +617,29 @@ pub async fn links(
             .is_empty(),
         None => true,
     });
+    // The parts each link names, described once per linked-to thing: this
+    // thing for the links that point at it, the other end otherwise (kept
+    // only if the viewer can see it).
+    let mut named: BTreeMap<(String, Uuid), BTreeSet<String>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| !row.parts.is_empty()) {
+        let target = if row.direction == "incoming" {
+            (thing.kind.clone(), thing.id)
+        } else if others.iter().any(|other| other.id == row.other_id) {
+            (row.other_kind.clone(), row.other_id)
+        } else {
+            continue;
+        };
+        named
+            .entry(target)
+            .or_default()
+            .extend(row.parts.iter().cloned());
+    }
+    let mut described = BTreeMap::new();
+    for ((kind, id), entries) in &named {
+        let parts =
+            crate::links::parts::describe(connection, viewer.actor_id, kind, *id, entries).await?;
+        described.insert(*id, parts);
+    }
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -553,8 +653,22 @@ pub async fn links(
                 .iter()
                 .find(|other| other.id == row.other_id)?
                 .clone();
+            let target = match direction {
+                LinkDirection::Incoming => thing.id,
+                LinkDirection::Outgoing => other.id,
+            };
+            let parts = described
+                .get(&target)
+                .map(|known| {
+                    row.parts
+                        .iter()
+                        .filter_map(|entry| known.get(entry).cloned())
+                        .collect()
+                })
+                .unwrap_or_default();
             let (outgoing, incoming) = kind.words();
             Some(ThingLink {
+                parts,
                 kind,
                 direction,
                 label: match direction {

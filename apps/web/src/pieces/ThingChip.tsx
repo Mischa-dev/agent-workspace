@@ -11,7 +11,7 @@ import './detail.css'
 
 const KIND: Record<string, { word: string; icon: IconName }> = {
   task: { word: 'Task', icon: 'checklist' },
-  page: { word: 'Page', icon: 'list' },
+  page: { word: 'Page', icon: 'page' },
   record: { word: 'Record', icon: 'table' },
   person: { word: 'Person', icon: 'users' },
   whiteboard: { word: 'Whiteboard', icon: 'whiteboard' },

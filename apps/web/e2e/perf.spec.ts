@@ -80,16 +80,19 @@ async function seed(page: Page) {
       { rows: String(ROWS - 1), collection: collectionId },
     )
     for (let index = 0; index < MESSAGES; index += 1) {
-      for (let attempt = 0; attempt < 5; attempt += 1) {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
         const sent = await page.request.post(`${webOrigin}/api/v2/ops/message_send`, {
           headers: headers(`perf-message-${index}`),
           data: { conversationId: channelId, text: `Status update ${index}: the build is green and the notes are in the doc.` },
         })
-        if (sent.status() !== 429) {
+        // One account sends so many messages a minute: wait for the count to
+        // come down, whichever way the server says so.
+        const full = sent.ok() ? null : ((await sent.json().catch(() => null)) as { outcome?: string } | null)
+        if (sent.status() !== 429 && full?.outcome !== 'limit_reached') {
           expect(sent.ok(), await sent.text()).toBe(true)
           break
         }
-        await page.waitForTimeout(Number(sent.headers()['retry-after'] ?? '1') * 1000)
+        await page.waitForTimeout(Number(sent.headers()['retry-after'] ?? '5') * 1000)
       }
     }
   }

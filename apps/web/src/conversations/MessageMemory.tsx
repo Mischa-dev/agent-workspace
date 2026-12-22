@@ -73,12 +73,9 @@ export function useMessageMemory({
         icon: isPinned ? PinOff : Pin,
         onSelect: () => void setPinned(message, !isPinned),
       },
-      ...(direct && decisionProjects.length === 0
-        ? []
-        : [
-            { label: 'Save as decision…', icon: 'checklist' as const, onSelect: () => setDeciding(message) },
-            { label: 'Make a page…', icon: FilePlus, onSelect: () => setMaking(message) },
-          ]),
+      // A DM's decision needs a project to be kept in; a page can always go in the person's own space.
+      ...(direct && decisionProjects.length === 0 ? [] : [{ label: 'Save as decision…', icon: 'checklist' as const, onSelect: () => setDeciding(message) }]),
+      { label: 'Make a page…', icon: FilePlus, onSelect: () => setMaking(message) },
       // C2.21: a record in one of this space's collections, linked back here.
       ...(direct || !records ? [] : [{ label: 'Make a record…', icon: 'table' as const, onSelect: () => setRecording(message) }]),
       // C2.22: a sticky on one of this space's whiteboards, linked back here.

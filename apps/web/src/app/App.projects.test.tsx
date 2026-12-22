@@ -167,7 +167,7 @@ describe('App Project creation and settings', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('leads out of Project settings through the Project tile', async () => {
+  it('leads out of Project settings through the project in the sidebar', async () => {
     // An older client saved settings as Beta's last place.
     const rememberedSettings = {
       ...projectB.navigation,
@@ -209,7 +209,7 @@ describe('App Project creation and settings', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'General' })).toBeVisible()
     fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('link', {
+      within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('link', {
         name: /^Beta Project/,
       }),
     )
@@ -443,6 +443,8 @@ describe('App Project creation and settings', () => {
     expect(screen.getByText('Viewer')).toBeVisible()
     expect(screen.getByRole('note')).toHaveTextContent('Your role here is read-only')
     const sections = screen.getByRole('list', { name: 'Project settings' })
+    // The rest of the pages, folded until asked for.
+    fireEvent.click(within(sections).getByRole('button', { name: /more$/ }))
     expect(within(sections).queryByRole('link', { name: 'Run requests' })).not.toBeInTheDocument()
     expect(within(sections).queryByRole('link', { name: 'Automation' })).not.toBeInTheDocument()
     expect(within(sections).queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument()

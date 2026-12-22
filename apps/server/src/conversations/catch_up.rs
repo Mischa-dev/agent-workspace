@@ -294,7 +294,7 @@ impl Operation for MessageList {
                        message.reply_to_message_id, message.forwarded_message_id,
                        message.edited_at IS NOT NULL AS edited,
                        conversation.kind AS conversation_kind,
-                       COALESCE(conversation.name, '') AS conversation_name,
+                       COALESCE(conversation_title(conversation), '') AS conversation_name,
                        conversation.parent_channel_id AS parent_id,
                        COALESCE(parent.subject_kind, conversation.subject_kind) AS about_kind,
                        COALESCE(parent.subject_id, conversation.subject_id) AS about_id,

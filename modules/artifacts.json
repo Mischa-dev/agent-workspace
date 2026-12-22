@@ -1,0 +1,64 @@
+{
+  "id": "artifacts",
+  "name": "Artifacts",
+  "description": "Small interactive pages that people and agents make in a space: design alternatives, calculators over a sheet's numbers, polls, forms and reports, each with its saved designs.",
+  "version": 1,
+  "order": 95,
+  "kind": "core",
+  "switchable": true,
+  "needs": ["projects"],
+  "worksWith": ["sheets", "pages", "code"],
+  "permissions": ["artifacts.edit", "artifacts.use", "artifacts.responses", "artifacts.publish"],
+  "tools": {
+    "artifact_list": "query",
+    "artifact_template_list": "query",
+    "artifact_history": "query",
+    "artifact_response_list": "query",
+    "artifact_get": "describe",
+    "artifact_data_get": "describe",
+    "artifact_create": "create",
+    "artifact_duplicate": "create",
+    "artifact_view_start": "create",
+    "artifact_response_send": "create",
+    "artifact_update": "change",
+    "artifact_archive": "change",
+    "artifact_restore": "change",
+    "artifact_move": "change",
+    "artifact_state_set": "change",
+    "artifact_response_review": "change",
+    "artifact_vote_set": "change"
+  },
+  "routes": ["/a/{ticket}/{*path}"],
+  "events": {
+    "emits": ["artifact.created", "artifact.revised", "artifact.updated", "artifact.response_received", "artifact.response_reviewed", "artifact.votes_changed", "artifact.viewed", "artifact.state_changed"],
+    "listens": []
+  },
+  "notifications": [],
+  "search": ["artifacts"],
+  "automations": { "triggers": ["response_received", "response_reviewed"], "actions": [] },
+  "things": [
+    {
+      "kind": "artifact",
+      "one": "Artifact",
+      "many": "Artifacts",
+      "href": "/projects/{projectId}/artifacts/{id}",
+      "fields": [{ "id": "updatedAt", "label": "Changed", "type": "date" }]
+    }
+  ],
+  "links": [{ "kind": "about", "from": "artifact", "to": "sheet" }],
+  "embeds": [],
+  "web": { "folder": "artifacts" },
+  "slots": {
+    "pages": ["/projects/:projectId/artifacts/*"],
+    "parts": ["area.artifacts"],
+    "sidebar": [],
+    "home": [],
+    "settings": [],
+    "palette": ["p:artifacts"],
+    "shortcuts": [],
+    "slash": [],
+    "setup": []
+  },
+  "settings": ["artifacts.*"],
+  "nouns": []
+}

@@ -1,6 +1,7 @@
 //! Links as operations (K3.15): link one thing to another, or take a link
 //! away. Linking needs edit on the thing the link starts at and sight of
-//! the other end. Dependencies, relations and duplicates between two tasks
+//! the other end, which can also be a pull request or a repository for
+//! someone who may see the space's code. Dependencies, relations and duplicates between two tasks
 //! keep their own tools (`task_depend`, `task_relate`), which check cycles
 //! and limits and write the same link store.
 
@@ -72,6 +73,7 @@ fn edit_permission(kind: &str) -> Option<Perm> {
         "record" => Perm::CollectionsEdit,
         "collection" => Perm::CollectionsBuild,
         "sheet" => Perm::SheetsEdit,
+        "artifact" => Perm::ArtifactsEdit,
         _ => return None,
     })
 }
@@ -91,9 +93,15 @@ async fn check(
     let Some(permission) = edit_permission(&from_kind) else {
         return Err(OpError::invalid(
             "from",
-            "Links made by hand start at a task, page, decision, whiteboard, record, collection or sheet.",
+            "Links made by hand start at a task, page, decision, whiteboard, record, collection, \
+             sheet or artifact.",
         ));
     };
+    // Only a kind whose readers are known can be the other end: anything
+    // else was found by its id alone, which says nothing about sight.
+    if !crate::modules::things::KINDS.contains(&to_kind.as_str()) {
+        return Err(OpError::not_found("That thing"));
+    }
     let mut connection = crate::db::scoped_tx(&call.state.pool)
         .await
         .map_err(crate::error::AppError::from)?;
@@ -122,7 +130,9 @@ impl Operation for ThingLink {
     const TITLE: &'static str = "Link two things";
     const DESCRIPTION: &'static str = "Link one thing to another in the same workspace: about \
         (it discusses or concerns the other), relates_to, or made_from. Both show the link from \
-        their side (thing_get). For dependencies, relations and duplicates between two tasks use \
+        their side (thing_get). The other end can be a pull request or a repository of a space \
+        whose code you may see (their ids come from pull_request_list and repository_list). For \
+        dependencies, relations and duplicates between two tasks use \
         task_link.";
 
     type Input = ThingLinkInput;

@@ -1,5 +1,20 @@
 import { ApiError, type ApiErrorBody } from './errors'
 
+declare global {
+  interface Window {
+    /** `public/start.js`: the reads of a page, asked for together. Missing in tests. */
+    awStart?: {
+      /** Ask for a page's reads; `from` is the page it's opened from, whose reads the app has. Settles once they are listed. */
+      open: (path: string, from: string) => Promise<void> | undefined
+      /** One request's answer, if it is held or on its way. `onScreen` is the workspace it was asked from, for an operation that names none. */
+      take: (method: string, path: string, input: unknown, onScreen?: string | null) => Promise<Response | null> | null
+      /** Forget what is held. */
+      drop: () => void
+      config: Promise<Response>
+    }
+  }
+}
+
 const unsafeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const csrfCookieNames = ['__Host-agent_workspace_csrf', 'agent_workspace_csrf']
 
@@ -96,13 +111,17 @@ export async function requestJson<T>(
   }
   if (idempotencyKey) headers.set('idempotency-key', idempotencyKey)
 
-  const response = await fetch(apiUrl(path), {
-    ...requestOptions,
-    method,
-    body,
-    credentials: origins.api ? 'include' : 'same-origin',
-    headers,
-  })
+  // The page's first reads were asked for together, before this code loaded.
+  const early = window.awStart?.take(method, path, json, path.startsWith('/api/v2/ops/') ? headers.get('x-current-workspace') : null)
+  const response =
+    (early && (await early)) ??
+    (await fetch(apiUrl(path), {
+      ...requestOptions,
+      method,
+      body,
+      credentials: origins.api ? 'include' : 'same-origin',
+      headers,
+    }))
   const requestId = response.headers.get('x-request-id')
   const contentType = response.headers.get('content-type') ?? ''
   const isJson = contentType.includes('application/json')

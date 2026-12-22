@@ -64,6 +64,58 @@ export type AppAgent = { accountId: string; actAs: string; agentConnectionId: st
 
 export type ArchiveParts = "archive" | "keep"
 
+export type ArtifactBinding = { name: string; source: ArtifactBindingSource }
+
+export type ArtifactBindingSource = ({ kind: "sheet_range"; range: string; sheetId: string; tab?: string | null }) | { kind: "sheet_named_range"; name: string; sheetId: string }
+
+export type ArtifactBindingState = "ok" | "unavailable" | "module_off" | "range_missing" | "needs_review"
+
+export type ArtifactBindingValue = { name: string; rows?: unknown[][] | null; sourceRange?: string | null; sourceRevision?: number | null; sourceTitle?: string | null; state: ArtifactBindingState; truncated: boolean }
+
+export type ArtifactBrand = { accent?: string | null; accentText?: string | null; background?: string | null; border?: string | null; font?: string | null; logo?: string | null; muted?: string | null; name?: string | null; pack?: string | null; radius?: number | null; scheme?: string | null; surface?: string | null; text?: string | null }
+
+export type ArtifactBrandPack = { description: string; key: string; title: string; values: ArtifactBrand }
+
+export type ArtifactCan = { edit: boolean; publish: boolean; responses: boolean; use: boolean }
+
+export type ArtifactChannelView = { channel: string; count?: number | null; title?: string | null }
+
+export type ArtifactCollected = "bring" | "discard"
+
+export type ArtifactDependency = { kind: string; name: string; range?: string | null; state: ArtifactBindingState; thingId: string; title?: string | null }
+
+export type ArtifactFileInput = { base64?: string | null; path: string; text?: string | null }
+
+export type ArtifactFileView = { byteSize: number; contentType: string; path: string; sha256: string; text?: string | null }
+
+export type ArtifactHostInterface = { script: string; usage: string; version: number }
+
+export type ArtifactManifest = { bindings?: ArtifactBinding[]; entry?: string; interface?: number; polls?: ArtifactPoll[]; responses?: ArtifactResponseChannel[]; state?: boolean }
+
+export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; labels?: Record<string, string>; results?: ArtifactPollResults; title?: string | null }
+
+export type ArtifactPollResults = "everyone" | "voters" | "managers"
+
+export type ArtifactPollView = { canVote: boolean; id: string; myChoice?: string | null; tally?: Record<string, number> | null; total?: number | null }
+
+export type ArtifactResponseChannel = { channel: string; labels?: Record<string, string>; title?: string | null }
+
+export type ArtifactResponseView = { channel: string; id: string; payload: unknown; review?: string | null; reviewedAt?: string | null; reviewedBy?: string | null; reviewedByName?: string | null; revision: number; sentAt: string; sentBy: string; sentByName: string }
+
+export type ArtifactRetention = "scratch" | "kept" | "pinned"
+
+export type ArtifactRevisionView = { byteSize: number; createdAt: string; createdBy: string; createdByName: string; current: boolean; fileCount: number; note?: string | null; restoredFrom?: number | null; revision: number; sourceCommit?: string | null; sourceLabel?: string | null; templateKey?: string | null }
+
+export type ArtifactSourceRevision = { commit?: string | null; label?: string | null; repositoryId?: string | null }
+
+export type ArtifactTemplateInfo = { description: string; example: unknown; guidance: string; inputs: unknown; key: string; title: string; version: number }
+
+export type ArtifactTemplateInput = { inputs?: unknown; key: string }
+
+export type ArtifactTemplateUse = { inputs: unknown; key: string; version: number }
+
+export type ArtifactView = { archivedAt?: string | null; archivedReason?: string | null; byteSize: number; createdAt: string; createdBy: string; createdByName: string; expiresAt?: string | null; fileCount: number; id: string; isTemplate?: boolean; manifest: ArtifactManifest; owner: string; ownerName: string; restorableUntil?: string | null; retention: ArtifactRetention; revision: number; revisionCount: number; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateUse | null; title: string; updatedAt: string; url: string; version: number }
+
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
 
 export type AssistantAccount = { accountId: string; handle: string; name: string; spaces: AssistantSpace[] }
@@ -79,6 +131,8 @@ export type AvatarLine = { accountId: string; url: string }
 export type BatchTaskLine = { environment: string; key: string; priority: string; project: string; projectId: string; reasons: string[]; taskId: string; title: string; unblocks: number }
 
 export type BlockLine = { hash: string; id: string; level?: number | null; markdown?: string | null; position: number; preview?: string | null; type: string }
+
+export type BlockWrite = { cell: string; ifRevision?: number | null; rows: string[][]; tab?: string | null }
 
 export type BlockedAccount = { accountId: string; blockedAt: string; name?: string | null }
 
@@ -124,11 +178,13 @@ export type ChangedFile = { added?: number | null; path: string; removed?: numbe
 
 export type ChangedTask = { finished?: boolean | null; id: string; key: string; status?: string | null; statusGroup?: string | null; title?: string | null }
 
-export type Chart = { id: string; source: string; style: string; title: string }
+export type Chart = { id: string; source: string; style: string; summary?: ChartSummary | null; title: string }
 
 export type ChartPoint = { label: string; value: number }
 
 export type ChartStyle = ("bar" | "line" | "donut") | "number"
+
+export type ChartSummary = { across?: string | null; by: string; measure?: SummaryMeasure; value?: string | null }
 
 export type ChartWrite = { field?: string | null; measure?: MeasureOp | null; style?: ChartStyle | null }
 
@@ -246,7 +302,7 @@ export type EditOutcome = { changed: string[]; proposalId?: string | null; resul
 
 export type Editor = { actorId: string; at: string; kind: string; name: string }
 
-export type ElementSummary = { angle?: number | null; backgroundColor?: string | null; containerId?: string | null; fileId?: string | null; frameId?: string | null; from?: string | null; groupIds?: string[]; height: number; id: string; link?: string | null; locked?: boolean; name?: string | null; pointCount?: number | null; strokeColor?: string | null; text?: string | null; to?: string | null; type: string; version: number; width: number; x: number; y: number }
+export type ElementSummary = { angle?: number | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; containerId?: string | null; fileId?: string | null; frameId?: string | null; from?: string | null; groupIds?: string[]; height: number; id: string; link?: string | null; locked?: boolean; name?: string | null; pointCount?: number | null; strokeColor?: string | null; text?: string | null; to?: string | null; type: string; version: number; width: number; x: number; y: number }
 
 export type EmbedDecl = { description: string; id: string; label: string; piece: Piece; thing: string }
 
@@ -280,11 +336,19 @@ export type FileItem = { kind: FileKind; mime?: string | null; modifiedAt: strin
 
 export type FileKind = "file" | "folder"
 
+export type FileSourceSendFormat = "docx" | "markdown" | "xlsx" | "csv"
+
+export type FileSourceThing = "page" | "sheet"
+
+export type FileStore = { description: string; moduleId: string; name: string; problem?: string | null; takesFiles: boolean }
+
 export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
 
 export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "greaterThan" | "lessThan" | "atLeast" | "atMost" | "empty" | "notEmpty") | "oneOf"
 
 export type FilterWrite = { field: string; op: FieldOp; values?: string[] }
+
+export type FirstLookView = { accountId: string; name: string }
 
 export type FollowKind = "space" | "task" | "page" | "sheet" | "record" | "whiteboard" | "conversation"
 
@@ -418,6 +482,10 @@ export type LinkDirection = "outgoing" | "incoming"
 
 export type LinkKind = ("relates_to" | "duplicates") | "part_of" | "blocks" | "about" | "made_from" | "embeds"
 
+export type LinkPart = { gone: boolean; key: string; kind: LinkPartKind; label: string }
+
+export type LinkPartKind = "chart" | "range" | "cells" | "tab" | "view" | "design" | "frame" | "block"
+
 export type LinkTarget = ("task" | "page") | "record"
 
 export type LinkValue = { changed: boolean; key: string; kind: string; linked: boolean; notes?: string[]; role?: string | null; targetId: string; taskId: string; taskUrl: string; version: number }
@@ -510,7 +578,7 @@ export type Offer = { hostId: string; hostName: string; offer: Record<string, un
 
 export type OpenReply = { askedAt: string; conversationId: string; conversationKind: string; id: string; messageId: string; parentId?: string | null; place?: string | null; spaceId?: string | null; status: string }
 
-export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
+export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 
 export type OperationResult = { ids: string[]; op: string }
 
@@ -618,6 +686,8 @@ export type QueryEntry = { answer?: AnswerEntry | null; canRun: boolean; connect
 
 export type RaisedRequestOutput = { activityId: string; clientRequestId?: string | null; requestId: string }
 
+export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
+
 export type ReactionSummary = { byYou: boolean; count: number; customEmojiId?: string | null; emoji: string; name: string; people: string[] }
 
 export type ReadyLine = { count: number; space: string; spaceId: string; top: string }
@@ -625,6 +695,8 @@ export type ReadyLine = { count: number; space: string; spaceId: string; top: st
 export type ReasonDelivery = { attempts?: number | null; connectionName: string; connectionState: string; deliveredAt?: string | null; lastError?: string | null; shape: string; state?: string | null }
 
 export type RecentAsk = { askedBecause?: string | null; conversationId: string; conversationKind: string; conversationName?: string | null; createdAt: string; messageId: string; reason?: string | null; requestId: string; required: boolean; spaceId?: string | null; status: string; threadId?: string | null; updatedAt: string }
+
+export type RecentDoc = { excerpt?: string | null; id: string; kind: DocKind; restricted: boolean; spaceId: string; spaceName: string; title: string; updatedAt: string; updatedById?: string | null; updatedByName?: string | null }
 
 export type RecipeView = { id: string; title: string }
 
@@ -754,7 +826,7 @@ export type ScopeMember = { accountId: string; displayName?: string | null; you:
 
 export type ScopePermissions = { forApps: string[]; permissions: string[]; role: string; roleId?: string | null; roleName: string }
 
-export type ScopeSpace = { kind: string; name: string; role: string; spaceId: string }
+export type ScopeSpace = { kind: SpaceKind; name: string; role: string; spaceId: string }
 
 export type ScopeView = { approved: boolean; known: boolean; label: string; required: boolean; scope: string; why: string }
 
@@ -765,6 +837,8 @@ export type SectionShow = "all" | "unread"
 export type SectionSort = "manual" | "alpha" | "recent"
 
 export type SentMessage = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
+
+export type ServerProblemView = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
 
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
@@ -790,9 +864,11 @@ export type SharedLink = { expiresAt?: string | null; id: string; public: boolea
 
 export type SharedSpace = { id: string; name: string }
 
+export type SheetChartStyle = ("bar" | "line" | "donut") | "number" | "table"
+
 export type SheetImport = { csv?: string | null; fileId?: string | null }
 
-export type SheetLine = { archived: boolean; cells: number; createdAt: string; description?: string; id: string; name: string; revision: number; tabs: string[]; updatedAt: string; url: string }
+export type SheetLine = { archived: boolean; cells: number; createdAt: string; description?: string; id: string; isTemplate?: boolean; name: string; revision: number; tabs: string[]; updatedAt: string; url: string }
 
 export type SheetMatch = { cell: string; input: string; shown: string; tab: string }
 
@@ -800,7 +876,7 @@ export type SheetSortKey = { column: string; descending?: boolean }
 
 export type SheetSortWrite = { by: SheetSortKey[]; range: string; tab?: string | null }
 
-export type SheetSummary = { archived: boolean; cells: number; createdAt: string; description?: string; id: string; name: string; revision: number; tabs: string[]; updatedAt: string }
+export type SheetSummary = { archived: boolean; cells: number; createdAt: string; description?: string; id: string; isTemplate?: boolean; name: string; revision: number; tabs: string[]; updatedAt: string }
 
 export type SheetViewOut = { filters: ViewFilter[]; hiddenColumns: string[]; id: string; name: string; shared: boolean; sheetId: string; sort: ViewSort[]; tab: string; tabId: string; updatedAt: string; version: number }
 
@@ -827,6 +903,8 @@ export type Source = "launch" | "project" | "user" | "workspace" | "default"
 export type SourceView = { error?: string | null; fetchedAt?: string | null; id: string; name: string; url: string }
 
 export type SpaceAbove = { icon?: string | null; id: string; key: string; name: string; url: string }
+
+export type SpaceAudience = { members: number; openToWorkspace: boolean; private: boolean; spaceId: string; spaceKind: SpaceKind; spaceName: string }
 
 export type SpaceInside = { depth: number; description: string; icon?: string | null; id: string; key: string; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; tasks?: TaskCounts | null; url: string }
 
@@ -870,6 +948,8 @@ export type SuggestionLine = { appliedVersion?: number | null; at: string; autho
 
 export type SuggestionMade = { message: string; status: string; suggestionId: string }
 
+export type SummaryMeasure = ("average" | "min" | "max") | "sum" | "count"
+
 export type TabLine = { conditionalFormats?: ConditionalRule[]; frozenRows: number; id: string; name: string; used?: string; validations?: unknown[] }
 
 export type TabWrite = { add?: string | null; columnWidths?: Record<string, unknown> | null; count?: number | null; deleteColumnsAt?: string | null; deleteRowsAt?: number | null; frozenRows?: number | null; insertColumnsAt?: string | null; insertRowsAt?: number | null; position?: number | null; remove?: boolean | null; rename?: string | null; tab?: string | null }
@@ -892,11 +972,19 @@ export type TaskRef = { finished: boolean; id: string; key: string; status: stri
 
 export type TaskSummary = { archived?: boolean; assignee?: string | null; blocked: boolean; boardPosition: number; claimedBy?: string | null; criteriaDone?: number | null; criteriaTotal?: number | null; dueDate?: string | null; fields?: Record<string, unknown> | null; id: string; key: string; labels?: string[]; milestone?: string | null; openBlockerCount?: number; overdue?: boolean; priority: string; project: string; ready?: boolean; status: string; statusGroup: string; title: string; type: string; updatedAt: string; version: number }
 
+export type TemplateEntry = { id: string; inputs?: unknown; kind: ThingKind; library: TemplateLibrary; module: string; spaceId?: string | null; spaceName?: string | null; startWith: string; summary: string; title: string; updatedAt?: string | null; usable: boolean; version: number; whyNot?: string | null }
+
+export type TemplateLeftOut = { bindings: string[]; files: number; outsideThings: number }
+
+export type TemplateLibrary = "built_in" | "workspace" | "space" | "personal"
+
+export type TemplateLibraryPlace = { kinds: ThingKind[]; library: TemplateLibrary; spaceId: string; spaceName: string }
+
 export type TemplateSubtask = { description?: string | null; title: string }
 
 export type TemplateView = { archived?: boolean; collectionId: string; fields: Record<string, unknown>; id: string; name: string; title: string; version: number }
 
-export type ThemeDocument = { css?: string; dark: ThemeMode; format: number; light: ThemeMode }
+export type ThemeDocument = { choices?: Record<string, string>; css?: string; dark: ThemeMode; format: number; light: ThemeMode }
 
 export type ThemeMode = { base: string; tokens?: Record<string, string> }
 
@@ -910,9 +998,9 @@ export type ThingDecl = { fields?: FieldDecl[]; href: string; kind: string; many
 
 export type ThingInput = { id: string; kind: SubjectKind }
 
-export type ThingKind = "page"
+export type ThingKind = "page" | "sheet" | "whiteboard" | "artifact"
 
-export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing }
+export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing; parts: LinkPart[] }
 
 export type ThingOwner = { id: string; name: string }
 
@@ -936,7 +1024,7 @@ export type TriageAction = "accept" | "decline" | "duplicate" | "snooze"
 
 export type TriagedTask = { snoozedUntil?: string | null; status: string; taskId: string; version: number }
 
-export type Trigger = { kind: "task_created" } | { kind: "task_matches" } | { kind: "run_finished"; outcomes?: string[] } | { kind: "pull_request_checks_failed" } | ({ contains?: string | null; conversationId?: string | null; kind: "message_posted" }) | ({ every?: number; frequency: string; kind: "schedule"; monthDay?: number | null; time: string; timezone: string; weekdays?: number[] }) | ({ collectionId?: string | null; kind: "record_created" }) | ({ collectionId?: string | null; kind: "record_changed" }) | ({ collectionId: string; filters?: FilterWrite[]; kind: "record_matches"; viewId?: string | null }) | ({ collectionId: string; field: string; filters?: FilterWrite[]; kind: "field_changed"; to?: string[]; viewId?: string | null }) | ({ kind: "page_changed"; pageId?: string | null }) | ({ kind: "sheet_changed"; sheetId?: string | null }) | ({ kind: "whiteboard_changed"; whiteboardId?: string | null }) | ({ eventType?: string | null; kind: "module_event" }) | ({ kind: "comment_posted"; thingId?: string | null; thingKind?: string | null }) | ({ kind: "proposal_made"; thingId?: string | null; thingKind?: string | null }) | { hookId: string; kind: "incoming_hook" } | ({ kind: "capacity_window"; maxTasks?: number | null; providerAccountId?: string | null })
+export type Trigger = { kind: "task_created" } | { kind: "task_matches" } | { kind: "run_finished"; outcomes?: string[] } | { kind: "pull_request_checks_failed" } | ({ contains?: string | null; conversationId?: string | null; kind: "message_posted" }) | ({ every?: number; frequency: string; kind: "schedule"; monthDay?: number | null; time: string; timezone: string; weekdays?: number[] }) | ({ collectionId?: string | null; kind: "record_created" }) | ({ collectionId?: string | null; kind: "record_changed" }) | ({ collectionId: string; filters?: FilterWrite[]; kind: "record_matches"; viewId?: string | null }) | ({ collectionId: string; field: string; filters?: FilterWrite[]; kind: "field_changed"; to?: string[]; viewId?: string | null }) | ({ kind: "page_changed"; pageId?: string | null }) | ({ kind: "sheet_changed"; sheetId?: string | null }) | ({ kind: "whiteboard_changed"; whiteboardId?: string | null }) | ({ artifactId?: string | null; channel?: string | null; kind: "response_received" }) | ({ artifactId?: string | null; channel?: string | null; decisions?: string[]; kind: "response_reviewed" }) | ({ eventType?: string | null; kind: "module_event" }) | ({ kind: "comment_posted"; thingId?: string | null; thingKind?: string | null }) | ({ kind: "proposal_made"; thingId?: string | null; thingKind?: string | null }) | { hookId: string; kind: "incoming_hook" } | ({ kind: "capacity_window"; maxTasks?: number | null; providerAccountId?: string | null })
 
 export type UnattributedUsageLine = { accountId: string; cost?: number | null; currency?: string | null; inputTokens: number; name?: string | null; outputTokens: number; reports: number }
 
@@ -978,9 +1066,17 @@ export type WatchView = { createdAt: string; event: string; id: string; kind: Wa
 
 export type WatcherRef = { handle: string; kind: string; name: string }
 
+export type WhiteboardCardOf = { id: string; kind: string }
+
 export type WhiteboardLine = { createdAt: string; createdBy?: string | null; deleted: boolean; elementCount: number; id: string; isTemplate: boolean; linkCount: number; organizationId: string; organizationName: string; projectId?: string | null; projectName?: string | null; sceneSeq: number; sceneUpdatedAt: string; title: string; updatedAt: string; updatedBy?: string | null; updatedByKind?: string | null; url: string; version: number }
 
+export type WhiteboardTallyLine = { elementId: string; gone: boolean; label: string; votes: number }
+
 export type WhiteboardTemplateView = { builtIn: boolean; id: string; projectName?: string | null; title: string }
+
+export type WhiteboardTimer = { endsAt: string; remainingSeconds: number; seconds: number }
+
+export type WhiteboardVoting = { endedAt?: string | null; id: string; mine: string[]; open: boolean; startedAt: string; tally?: WhiteboardTallyLine[] | null; title: string; voters: number; votesEach: number; votesLeft: number }
 
 export type WindowLine = { label: string; limitReached: boolean; resetsAt?: string | null; source: string; unusedPercent?: number | null; usedPercent?: number | null }
 
@@ -1132,11 +1228,11 @@ export type AgentScopeGetOutput = { accountId: string; alsoInOtherWorkspaces: bo
 
 export type AgentSettingsGetInput = { agent: string }
 
-export type AgentSettingsGetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsGetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
 export type AgentSettingsSetInput = { agent: string; expectedVersion: number; instructions?: string | null; speaksUp?: string | null; whoCanAsk?: string | null }
 
-export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
 export type AgentSetupGetInput = { account?: string | null; space: string }
 
@@ -1181,6 +1277,74 @@ export type AppConsentSetOutput = { appAccountId: string; changed: boolean; conv
 export type AppLimitSetInput = { account?: string | null; lift?: boolean; permissions?: string[] | null }
 
 export type AppLimitSetOutput = { accountId: string; managed: boolean; permissions?: string[] | null }
+
+export type ArtifactArchiveInput = { artifactId: string }
+
+export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactCreateInput = { expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateInput | null; title: string }
+
+export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactDataGetInput = { artifactId: string; bindings?: string[] | null; revision?: number | null }
+
+export type ArtifactDataGetOutput = { artifactId: string; bindings: ArtifactBindingValue[]; channels: ArtifactChannelView[]; collecting: boolean; notCollecting?: string | null; polls: ArtifactPollView[]; revision: number; state?: Record<string, unknown> | null }
+
+export type ArtifactDuplicateInput = { artifactId: string; retention?: ArtifactRetention | null; title?: string | null; toSpaceId?: string | null }
+
+export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactGetInput = { artifactId: string; includeFiles?: boolean; includeSource?: boolean; revision?: number | null }
+
+export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactHistoryInput = { artifactId: string; limit?: number | null }
+
+export type ArtifactHistoryOutput = { revisions: ArtifactRevisionView[] }
+
+export type ArtifactListInput = { archived?: boolean; limit?: number | null; mine?: boolean; retention?: ArtifactRetention | null; spaceId: string }
+
+export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; viewerAvailable: boolean }
+
+export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
+
+export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience; linksEnded: number }
+
+export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null; review?: string | null }
+
+export type ArtifactResponseListOutput = { counts: Record<string, number>; responses: ArtifactResponseView[]; waiting: number }
+
+export type ArtifactResponseReviewInput = { artifactId: string; decision: string; responseId: string }
+
+export type ArtifactResponseReviewOutput = { changed: boolean; response: ArtifactResponseView; waiting: number }
+
+export type ArtifactResponseSendInput = { artifactId: string; channel: string; payload: unknown; revision?: number | null }
+
+export type ArtifactResponseSendOutput = { channel: string; responseId: string }
+
+export type ArtifactRestoreInput = { artifactId: string; keep?: boolean }
+
+export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactStateSetInput = { artifactId: string; key: string; value?: unknown }
+
+export type ArtifactStateSetOutput = { kept: boolean; key: string }
+
+export type ArtifactTemplateListInput = Record<string, never>
+
+export type ArtifactTemplateListOutput = { brandPacks: ArtifactBrandPack[]; hostInterface: ArtifactHostInterface; templates: ArtifactTemplateInfo[] }
+
+export type ArtifactUpdateInput = { artifactId: string; expectedRevision?: number | null; expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; removeFiles?: string[] | null; replaceFiles?: boolean; restoreRevision?: number | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; summary?: string | null; template?: ArtifactTemplateInput | null; title?: string | null }
+
+export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactViewStartInput = { artifactId: string; revision?: number | null }
+
+export type ArtifactViewStartOutput = { artifactId: string; contentUrl?: string | null; expiresAt?: string | null; revision: number; unavailable?: string | null }
+
+export type ArtifactVoteSetInput = { artifactId: string; choice: string; poll: string; revision?: number | null }
+
+export type ArtifactVoteSetOutput = { outcome: string; poll: ArtifactPollView }
 
 export type AssistantGetInput = Record<string, never>
 
@@ -1602,6 +1766,10 @@ export type DocAccessSetInput = { id: string; people?: string[]; restricted: boo
 
 export type DocAccessSetOutput = { canChange: boolean; id: string; inheritedFrom?: DocAbove | null; kind: DocKind; people: DocPerson[]; restricted: boolean; you: string }
 
+export type DocDuplicateInput = { folderId?: string | null; id: string; title?: string | null; toSpaceId?: string | null }
+
+export type DocDuplicateOutput = { audience: SpaceAudience; copiedFromId: string; id: string; kind: DocKind; parentId?: string | null; restricted: boolean; spaceId: string; title: string }
+
 export type DocFolderCreateInput = { parentFolderId?: string | null; spaceId: string; title: string }
 
 export type DocFolderCreateOutput = { id: string; kind: DocKind; parentId?: string | null; title: string }
@@ -1614,9 +1782,13 @@ export type DocListInput = { deep?: boolean; folderId?: string | null; spaceId: 
 
 export type DocListOutput = { canEdit: DocKind[]; entries: DocEntry[] }
 
-export type DocMoveInput = { folderId?: string | null; id: string }
+export type DocMoveInput = { folderId?: string | null; id: string; toSpaceId?: string | null }
 
-export type DocMoveOutput = { id: string; kind: DocKind; parentId?: string | null; title: string }
+export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; linksEnded: number; parentId?: string | null; restricted: boolean; sharesEnded: number; spaceId: string; title: string; wasRestricted: boolean }
+
+export type DocRecentListInput = { kinds?: DocKind[] | null; limit?: number | null; query?: string | null; spaceId?: string | null }
+
+export type DocRecentListOutput = { docs: RecentDoc[] }
 
 export type EnvironmentArchiveInput = { environment: string; projectId: string }
 
@@ -1678,9 +1850,21 @@ export type FileSourceGetInput = { moduleId: string; ref: string }
 
 export type FileSourceGetOutput = { kind: FileKind; mime?: string | null; modifiedAt: string; name: string; ref: string; size?: number | null; webUrl?: string | null }
 
+export type FileSourceImportInput = { kind?: FileSourceThing | null; moduleId: string; ref: string; title?: string | null; toSpaceId: string }
+
+export type FileSourceImportOutput = { audience: SpaceAudience; file: FileItem; id: string; kind: FileSourceThing; setAside: string[]; spaceId: string; title: string }
+
 export type FileSourceListInput = { cursor?: string | null; folder?: string | null; moduleId: string }
 
 export type FileSourceListOutput = { items: FileItem[]; nextCursor?: string | null }
+
+export type FileSourceSendInput = { folder?: string | null; format?: FileSourceSendFormat | null; id: string; kind: FileSourceThing; moduleId: string; name?: string | null; tab?: string | null }
+
+export type FileSourceSendOutput = { bytes: number; file: FileItem; format: FileSourceSendFormat }
+
+export type FileStoreListInput = Record<string, never>
+
+export type FileStoreListOutput = { sources: FileStore[] }
 
 export type FileUploadInput = { clientRequestId?: string | null; contentType?: string | null; conversationId?: string | null; dataBase64?: string | null; forComment?: boolean | null; name: string; taskId?: string | null; text?: string | null; thing?: ThingArgument | null }
 
@@ -2502,6 +2686,18 @@ export type SearchAnswerInput = { projectId?: string | null; question: string }
 
 export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; sources: SearchResult[] }
 
+export type ServerFirstLookSetInput = { account?: string | null }
+
+export type ServerFirstLookSetOutput = { firstLook?: FirstLookView | null }
+
+export type ServerProblemHideInput = { hidden?: boolean; problemId: string }
+
+export type ServerProblemHideOutput = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
+
+export type ServerProblemListInput = Record<string, never>
+
+export type ServerProblemListOutput = { cleared: ServerProblemView[]; firstLook?: FirstLookView | null; firstLookMinutes: number; open: ServerProblemView[] }
+
 export type SessionBindInput = { conversationId: string; externalRef: string; harness?: string | null; state?: string | null; url?: string | null }
 
 export type SessionBindOutput = { conversationId: string; externalRef: string; sessionId: string; state: string }
@@ -2514,15 +2710,19 @@ export type SettingUpdateInput = { expectedVersion?: number | null; key: string;
 
 export type SettingUpdateOutput = { done: string; setting: Resolved; version?: number | null }
 
+export type SharedThingDuplicateInput = { toSpaceId: string; token: string }
+
+export type SharedThingDuplicateOutput = { audience: SpaceAudience; id: string; kind: ThingKind; spaceId: string; title: string }
+
 export type SheetChartGetInput = { chartId: string; sheetId: string; withoutPicture?: boolean }
 
-export type SheetChartGetOutput = { found: boolean; id: string; measure?: string | null; points: ChartPoint[]; source: string; style: string; svg?: string | null; title: string; total?: number | null }
+export type SheetChartGetOutput = { columns: string[]; found: boolean; id: string; measure?: string | null; points: ChartPoint[]; problem?: string | null; rows: unknown[]; source: string; style: string; summary?: ChartSummary | null; svg?: string | null; title: string; total?: number | null; truncated: boolean }
 
-export type SheetChartSetInput = { chartId?: string | null; remove?: boolean; sheetId: string; source?: string | null; style?: ChartStyle | null; title?: string | null }
+export type SheetChartSetInput = { chartId?: string | null; plain?: boolean; remove?: boolean; sheetId: string; source?: string | null; style?: SheetChartStyle | null; summary?: ChartSummary | null; title?: string | null }
 
 export type SheetChartSetOutput = { chartId?: string | null; charts: Chart[] }
 
-export type SheetCreateInput = { cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
+export type SheetCreateInput = { blocks?: BlockWrite[]; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
 
 export type SheetCreateOutput = { archived: boolean; cellsChanged: number; changed?: ChangedCellLine[]; created: boolean; formatsChanged?: number; id: string; idempotentReplay?: boolean; name: string; proposalId?: string | null; proposed?: ProposedCellLine[]; revision: number; url: string; valuesChanged: number }
 
@@ -2546,7 +2746,7 @@ export type SheetSearchInput = { inFormulas?: boolean; limit?: number | null; ma
 
 export type SheetSearchOutput = { matches: SheetMatch[]; revision: number; truncated: boolean }
 
-export type SheetUpdateInput = { archived?: boolean | null; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sheet: string | null; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
+export type SheetUpdateInput = { archived?: boolean | null; blocks?: BlockWrite[]; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sheet: string | null; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
 
 export type SheetUpdateOutput = { archived: boolean; cellsChanged: number; changed?: ChangedCellLine[]; created: boolean; formatsChanged?: number; id: string; idempotentReplay?: boolean; name: string; proposalId?: string | null; proposed?: ProposedCellLine[]; revision: number; url: string; valuesChanged: number }
 
@@ -2834,6 +3034,10 @@ export type ThemeUpdateInput = { document?: ThemeDocument | null; expectedVersio
 
 export type ThemeUpdateOutput = { darkBase: string; document: ThemeDocument; id: string; lightBase: string; mine: boolean; name: string; offered: boolean; ownerAccountId: string; updatedAt: string; version: number }
 
+export type ThingFromTemplateInput = { kind: ThingKind; templateId: string; title?: string | null; toSpaceId: string }
+
+export type ThingFromTemplateOutput = { audience: SpaceAudience; id: string; kind: ThingKind; leftOut: TemplateLeftOut; spaceId: string; templateId: string; templateVersion: number; title: string }
+
 export type ThingGetInput = { id: string; kind?: string | null }
 
 export type ThingGetOutput = { links?: ThingLink[]; thing: Thing }
@@ -2857,6 +3061,14 @@ export type ThingShareListOutput = { accounts: SharedAccount[]; id: string; kind
 export type ThingShareRemoveInput = { account?: string | null; id: string; kind: ThingKind; link?: string | null }
 
 export type ThingShareRemoveOutput = { accounts: SharedAccount[]; id: string; kind: ThingKind; links: SharedLink[] }
+
+export type ThingTemplateListInput = { kind?: ThingKind | null; query?: string | null; spaceId: string }
+
+export type ThingTemplateListOutput = { libraries: TemplateLibraryPlace[]; templates: TemplateEntry[] }
+
+export type ThingTemplateSaveInput = { id: string; kind: ThingKind; title?: string | null; toSpaceId?: string | null }
+
+export type ThingTemplateSaveOutput = { audience: SpaceAudience; copiedFromId: string; id: string; kind: ThingKind; leftOut: TemplateLeftOut; library: TemplateLibrary; spaceId: string; title: string }
 
 export type ThingUnlinkInput = { from: string; kind: HandLinkKind; to: string }
 
@@ -2946,6 +3158,10 @@ export type WhiteboardDuplicateInput = { title?: string | null; whiteboardId: st
 
 export type WhiteboardDuplicateOutput = { edit?: EditOutcome | null; idempotentReplay?: boolean; whiteboard: WhiteboardLine }
 
+export type WhiteboardFacilitationGetInput = { whiteboardId: string }
+
+export type WhiteboardFacilitationGetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
 export type WhiteboardGetInput = { elementIds?: string[] | null; raw?: boolean | null; whiteboardId: string }
 
 export type WhiteboardGetOutput = { bounds?: number[] | null; canEdit: boolean; elements: ElementSummary[]; links: LinkView[]; raw?: unknown[] | null; recentEditors: Editor[]; revisions: RevisionSummary[]; sceneSeq: number; truncated: boolean; whiteboard: WhiteboardLine }
@@ -2970,6 +3186,10 @@ export type WhiteboardTemplateListInput = { spaceId?: string | null }
 
 export type WhiteboardTemplateListOutput = { templates: WhiteboardTemplateView[] }
 
+export type WhiteboardTimerSetInput = { seconds: number; whiteboardId: string }
+
+export type WhiteboardTimerSetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
 export type WhiteboardToTasksInput = { elementIds?: string[]; spaceId?: string | null; whiteboardId: string }
 
 export type WhiteboardToTasksOutput = { createdLabels: string[]; tasks: MadeTask[] }
@@ -2985,6 +3205,18 @@ export type WhiteboardUpdateOutput = { edit?: EditOutcome | null; idempotentRepl
 export type WhiteboardUpdateElementsInput = { confirmDelete?: boolean | null; expectedSceneSeq?: number | null; fromMessageId?: string | null; operations: Operation[]; saySo?: boolean; whiteboardId: string }
 
 export type WhiteboardUpdateElementsOutput = { changed: string[]; proposalId?: string | null; results: OperationResult[]; savedRevision?: number | null; sceneSeq: number }
+
+export type WhiteboardVoteSetInput = { elementId: string; on?: boolean | null; whiteboardId: string }
+
+export type WhiteboardVoteSetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
+export type WhiteboardVotingStartInput = { title?: string | null; votesEach?: number | null; whiteboardId: string }
+
+export type WhiteboardVotingStartOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
+export type WhiteboardVotingStopInput = { whiteboardId: string }
+
+export type WhiteboardVotingStopOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
 
 export type WorkflowGetInput = { projectId: string }
 
@@ -3048,7 +3280,7 @@ export type WorkspaceTransferListOutput = { transfers: TransferOutput[] }
 
 export type WorkspaceUpdateInput = { expectedVersion?: number | null; inProjectOnly?: boolean; modules?: Record<string, boolean> | null; name?: string | null; preset?: string | null; projectId: string; slug?: string | null }
 
-export type WorkspaceUpdateOutput = { modulesOff: string[]; name: string; renamed: boolean; slug: string; switched: Record<string, boolean>; version: number }
+export type WorkspaceUpdateOutput = { linksEnded: number; modulesOff: string[]; name: string; renamed: boolean; slug: string; switched: Record<string, boolean>; version: number }
 
 export type WorkspaceUsageGetInput = Record<string, never>
 
@@ -3098,6 +3330,23 @@ export type Operations = {
   ai_summarize: { input: AiSummarizeInput; output: AiSummarizeOutput }
   app_consent_set: { input: AppConsentSetInput; output: AppConsentSetOutput }
   app_limit_set: { input: AppLimitSetInput; output: AppLimitSetOutput }
+  artifact_archive: { input: ArtifactArchiveInput; output: ArtifactArchiveOutput }
+  artifact_create: { input: ArtifactCreateInput; output: ArtifactCreateOutput }
+  artifact_data_get: { input: ArtifactDataGetInput; output: ArtifactDataGetOutput }
+  artifact_duplicate: { input: ArtifactDuplicateInput; output: ArtifactDuplicateOutput }
+  artifact_get: { input: ArtifactGetInput; output: ArtifactGetOutput }
+  artifact_history: { input: ArtifactHistoryInput; output: ArtifactHistoryOutput }
+  artifact_list: { input: ArtifactListInput; output: ArtifactListOutput }
+  artifact_move: { input: ArtifactMoveInput; output: ArtifactMoveOutput }
+  artifact_response_list: { input: ArtifactResponseListInput; output: ArtifactResponseListOutput }
+  artifact_response_review: { input: ArtifactResponseReviewInput; output: ArtifactResponseReviewOutput }
+  artifact_response_send: { input: ArtifactResponseSendInput; output: ArtifactResponseSendOutput }
+  artifact_restore: { input: ArtifactRestoreInput; output: ArtifactRestoreOutput }
+  artifact_state_set: { input: ArtifactStateSetInput; output: ArtifactStateSetOutput }
+  artifact_template_list: { input: ArtifactTemplateListInput; output: ArtifactTemplateListOutput }
+  artifact_update: { input: ArtifactUpdateInput; output: ArtifactUpdateOutput }
+  artifact_view_start: { input: ArtifactViewStartInput; output: ArtifactViewStartOutput }
+  artifact_vote_set: { input: ArtifactVoteSetInput; output: ArtifactVoteSetOutput }
   assistant_get: { input: AssistantGetInput; output: AssistantGetOutput }
   automation_create: { input: AutomationCreateInput; output: AutomationCreateOutput }
   automation_delete: { input: AutomationDeleteInput; output: AutomationDeleteOutput }
@@ -3203,10 +3452,12 @@ export type Operations = {
   dm_standing_get: { input: DmStandingGetInput; output: DmStandingGetOutput }
   doc_access_get: { input: DocAccessGetInput; output: DocAccessGetOutput }
   doc_access_set: { input: DocAccessSetInput; output: DocAccessSetOutput }
+  doc_duplicate: { input: DocDuplicateInput; output: DocDuplicateOutput }
   doc_folder_create: { input: DocFolderCreateInput; output: DocFolderCreateOutput }
   doc_folder_update: { input: DocFolderUpdateInput; output: DocFolderUpdateOutput }
   doc_list: { input: DocListInput; output: DocListOutput }
   doc_move: { input: DocMoveInput; output: DocMoveOutput }
+  doc_recent_list: { input: DocRecentListInput; output: DocRecentListOutput }
   environment_archive: { input: EnvironmentArchiveInput; output: EnvironmentArchiveOutput }
   environment_check: { input: EnvironmentCheckInput; output: EnvironmentCheckOutput }
   environment_create: { input: EnvironmentCreateInput; output: EnvironmentCreateOutput }
@@ -3222,7 +3473,10 @@ export type Operations = {
   file_link_get: { input: FileLinkGetInput; output: FileLinkGetOutput }
   file_list: { input: FileListInput; output: FileListOutput }
   file_source_get: { input: FileSourceGetInput; output: FileSourceGetOutput }
+  file_source_import: { input: FileSourceImportInput; output: FileSourceImportOutput }
   file_source_list: { input: FileSourceListInput; output: FileSourceListOutput }
+  file_source_send: { input: FileSourceSendInput; output: FileSourceSendOutput }
+  file_store_list: { input: FileStoreListInput; output: FileStoreListOutput }
   file_upload: { input: FileUploadInput; output: FileUploadOutput }
   file_upload_finish: { input: FileUploadFinishInput; output: FileUploadFinishOutput }
   file_upload_start: { input: FileUploadStartInput; output: FileUploadStartOutput }
@@ -3428,9 +3682,13 @@ export type Operations = {
   schedule_update: { input: ScheduleUpdateInput; output: ScheduleUpdateOutput }
   scheduled_message_update: { input: ScheduledMessageUpdateInput; output: ScheduledMessageUpdateOutput }
   search_answer: { input: SearchAnswerInput; output: SearchAnswerOutput }
+  server_first_look_set: { input: ServerFirstLookSetInput; output: ServerFirstLookSetOutput }
+  server_problem_hide: { input: ServerProblemHideInput; output: ServerProblemHideOutput }
+  server_problem_list: { input: ServerProblemListInput; output: ServerProblemListOutput }
   session_bind: { input: SessionBindInput; output: SessionBindOutput }
   setting_list: { input: SettingListInput; output: SettingListOutput }
   setting_update: { input: SettingUpdateInput; output: SettingUpdateOutput }
+  shared_thing_duplicate: { input: SharedThingDuplicateInput; output: SharedThingDuplicateOutput }
   sheet_chart_get: { input: SheetChartGetInput; output: SheetChartGetOutput }
   sheet_chart_set: { input: SheetChartSetInput; output: SheetChartSetOutput }
   sheet_create: { input: SheetCreateInput; output: SheetCreateOutput }
@@ -3511,12 +3769,15 @@ export type Operations = {
   theme_get: { input: ThemeGetInput; output: ThemeGetOutput }
   theme_list: { input: ThemeListInput; output: ThemeListOutput }
   theme_update: { input: ThemeUpdateInput; output: ThemeUpdateOutput }
+  thing_from_template: { input: ThingFromTemplateInput; output: ThingFromTemplateOutput }
   thing_get: { input: ThingGetInput; output: ThingGetOutput }
   thing_link: { input: ThingLinkInput; output: ThingLinkOutput }
   thing_link_create: { input: ThingLinkCreateInput; output: ThingLinkCreateOutput }
   thing_share_add: { input: ThingShareAddInput; output: ThingShareAddOutput }
   thing_share_list: { input: ThingShareListInput; output: ThingShareListOutput }
   thing_share_remove: { input: ThingShareRemoveInput; output: ThingShareRemoveOutput }
+  thing_template_list: { input: ThingTemplateListInput; output: ThingTemplateListOutput }
+  thing_template_save: { input: ThingTemplateSaveInput; output: ThingTemplateSaveOutput }
   thing_unlink: { input: ThingUnlinkInput; output: ThingUnlinkOutput }
   thing_upsert: { input: ThingUpsertInput; output: ThingUpsertOutput }
   thread_followed_list: { input: ThreadFollowedListInput; output: ThreadFollowedListOutput }
@@ -3539,16 +3800,21 @@ export type Operations = {
   whiteboard_create: { input: WhiteboardCreateInput; output: WhiteboardCreateOutput }
   whiteboard_delete: { input: WhiteboardDeleteInput; output: WhiteboardDeleteOutput }
   whiteboard_duplicate: { input: WhiteboardDuplicateInput; output: WhiteboardDuplicateOutput }
+  whiteboard_facilitation_get: { input: WhiteboardFacilitationGetInput; output: WhiteboardFacilitationGetOutput }
   whiteboard_get: { input: WhiteboardGetInput; output: WhiteboardGetOutput }
   whiteboard_link: { input: WhiteboardLinkInput; output: WhiteboardLinkOutput }
   whiteboard_list: { input: WhiteboardListInput; output: WhiteboardListOutput }
   whiteboard_propose: { input: WhiteboardProposeInput; output: WhiteboardProposeOutput }
   whiteboard_render: { input: WhiteboardRenderInput; output: WhiteboardRenderOutput }
   whiteboard_template_list: { input: WhiteboardTemplateListInput; output: WhiteboardTemplateListOutput }
+  whiteboard_timer_set: { input: WhiteboardTimerSetInput; output: WhiteboardTimerSetOutput }
   whiteboard_to_tasks: { input: WhiteboardToTasksInput; output: WhiteboardToTasksOutput }
   whiteboard_trash_empty: { input: WhiteboardTrashEmptyInput; output: WhiteboardTrashEmptyOutput }
   whiteboard_update: { input: WhiteboardUpdateInput; output: WhiteboardUpdateOutput }
   whiteboard_update_elements: { input: WhiteboardUpdateElementsInput; output: WhiteboardUpdateElementsOutput }
+  whiteboard_vote_set: { input: WhiteboardVoteSetInput; output: WhiteboardVoteSetOutput }
+  whiteboard_voting_start: { input: WhiteboardVotingStartInput; output: WhiteboardVotingStartOutput }
+  whiteboard_voting_stop: { input: WhiteboardVotingStopInput; output: WhiteboardVotingStopOutput }
   workflow_get: { input: WorkflowGetInput; output: WorkflowGetOutput }
   workflow_update: { input: WorkflowUpdateInput; output: WorkflowUpdateOutput }
   workspace_delete: { input: WorkspaceDeleteInput; output: WorkspaceDeleteOutput }

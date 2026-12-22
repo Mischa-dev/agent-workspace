@@ -41,12 +41,35 @@
 }
 
 .aw-sheet__formula {
+  display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
+}
+
+/* The formula bar: the focused cell's input, typed here or in the cell. */
+.aw-sheet__formula-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
   font: var(--t-code-sm);
+  color: var(--content-fg);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--content-bg);
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.aw-sheet__formula-input:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-sheet__formula-input:read-only {
+  color: var(--content-fg-muted);
+  background: transparent;
+  border-color: transparent;
 }
 
 /* The grid scrolls itself, so its letters and row numbers stay in view. */
@@ -234,6 +257,39 @@
   border: 0;
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
+}
+
+/* The cells a formula being typed points at. */
+.aw-grid__cell.is-pointed {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The corner of the selection: drag it to carry the cells on. */
+.aw-grid__fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--space-2);
+  height: var(--space-2);
+  cursor: crosshair;
+  background: var(--accent);
+  border-top: var(--border-width) solid var(--content-bg);
+  border-left: var(--border-width) solid var(--content-bg);
+}
+
+/* Where a fill being dragged will write. */
+.aw-grid__cell.is-filling {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.aw-grid.is-filling,
+.aw-grid.is-dragging {
+  user-select: none;
+}
+
+.aw-grid.is-filling .aw-grid__cell {
+  cursor: crosshair;
 }
 
 /* Tabs, under the grid as in any spreadsheet. */
@@ -440,8 +496,13 @@
 
 .aw-sheet__ranges li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
+}
+
+.aw-sheet__ranges li > .aw-partuses__warning {
+  flex-basis: 100%;
 }
 
 .aw-sheet__range-name {
@@ -458,4 +519,57 @@
   display: grid;
   gap: var(--space-2);
   justify-items: start;
+}
+
+/* "Format as a table": a name, the cells, then each column with its type. */
+.aw-sheet-table__where {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.aw-sheet-table__columns {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0 0 var(--space-3);
+  list-style: none;
+}
+
+.aw-sheet-table__columns li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.aw-sheet-table__columns li > :nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.aw-sheet-table__column {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  font: var(--t-ui);
+  color: var(--content-fg);
+}
+
+.aw-sheet-table__column > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-sheet-table__letter {
+  font: var(--t-code-sm);
+  color: var(--content-fg-muted);
+}
+
+@media (max-width: 480px) {
+  .aw-sheet-table__where {
+    grid-template-columns: 1fr;
+  }
 }

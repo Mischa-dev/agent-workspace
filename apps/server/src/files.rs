@@ -252,6 +252,23 @@ fn bind_reader<'q, O>(
     }
 }
 
+/// A stored picture by its id, for a caller that has already decided it
+/// may be shown (a link's page shows it): no reader is asked here.
+pub(crate) async fn stored_picture(
+    connection: &mut sqlx::PgConnection,
+    file_id: Uuid,
+) -> Result<Option<FileRow>, AppError> {
+    let sql = format!(
+        "SELECT {FILE_COLUMNS} FROM files file WHERE file.id = $1 \
+         AND file.removed_at IS NULL AND file.blob_deleted_at IS NULL \
+         AND file.image_width IS NOT NULL"
+    );
+    Ok(sqlx::query_as::<_, FileRow>(&sql)
+        .bind(file_id)
+        .fetch_optional(&mut *connection)
+        .await?)
+}
+
 /// One file the reader may see right now, or NotFound.
 pub(crate) async fn readable_file(
     pool: &PgPool,
@@ -2009,6 +2026,50 @@ pub(crate) async fn remove_file(
     )
     .bind(row.id)
     .bind(actor)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+/// Gives a copy of a document the files the original keeps (a page's
+/// pictures and attachments): one new row per file under `ids` (old id,
+/// new id), on `to` in the space `to_space`. The bytes are shared, as a
+/// copied board's are, and stay while either row holds them; a thumbnail
+/// belongs to one row, so the copies have none.
+pub(crate) async fn copy_to_thing(
+    transaction: &mut Transaction<'_, Postgres>,
+    kind: &str,
+    ids: &[(Uuid, Uuid)],
+    to: Uuid,
+    to_space: Uuid,
+    actor: Uuid,
+) -> Result<(), AppError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (old, new): (Vec<Uuid>, Vec<Uuid>) = ids.iter().copied().unzip();
+    sqlx::query(
+        r#"
+        INSERT INTO files (
+            id, organization_id, project_id, uploaded_by_actor_id, name, content_type,
+            byte_size, sha256, store_id, storage_key, image_width, image_height, attached_at,
+            thing_kind, thing_id, purpose, external_key, preview_text, position
+        )
+        SELECT pair.new_id, file.organization_id, $4, $5, file.name, file.content_type,
+               file.byte_size, file.sha256, file.store_id, file.storage_key, file.image_width,
+               file.image_height, now(), file.thing_kind, $3, file.purpose, file.external_key,
+               file.preview_text, file.position
+        FROM unnest($1::uuid[], $2::uuid[]) AS pair(old_id, new_id)
+        JOIN files file ON file.id = pair.old_id
+        WHERE file.thing_kind = $6 AND file.removed_at IS NULL
+        "#,
+    )
+    .bind(&old)
+    .bind(&new)
+    .bind(to)
+    .bind(to_space)
+    .bind(actor)
+    .bind(kind)
     .execute(&mut **transaction)
     .await?;
     Ok(())

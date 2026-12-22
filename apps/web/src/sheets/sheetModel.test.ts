@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { SheetBody, SheetCell } from './api'
-import { cards, cellLook, cellMap, columnName, columnNumber, display, formatTable, inkOn, parseRange, parseTable, patched, rangeName, shownBlock, shownSelection, viewRows } from './sheetModel'
+import { asBlocks, cards, cellLook, cellMap, columnName, columnNumber, display, formatTable, inkOn, parseRange, parseTable, patched, rangeName, shownBlock, shownSelection, sourceColumns, viewRows } from './sheetModel'
 import { replaced } from './sheetViews'
 
 const body = (): SheetBody => ({
@@ -237,5 +237,86 @@ describe('shownSelection', () => {
 
   it('is the plain rectangle without a view', () => {
     expect(shownSelection({ row: 3, column: 2 }, { row: 2, column: 3 }, { frozen: 0, order: null, columns: null })).toEqual({ rows: [2, 3], columns: [2, 3] })
+  })
+})
+
+describe('asBlocks', () => {
+  it('reads a filled rectangle as one block, whatever order its cells came in', () => {
+    const edits = [
+      { row: 3, column: 3, input: 'd' },
+      { row: 2, column: 2, input: 'a' },
+      { row: 2, column: 3, input: 'b' },
+      { row: 3, column: 2, input: 'c' },
+    ]
+    expect(asBlocks(edits)).toEqual([
+      {
+        row: 2,
+        column: 2,
+        rows: [
+          ['a', 'b'],
+          ['c', 'd'],
+        ],
+        revision: undefined,
+      },
+    ])
+  })
+
+  it('leaves one cell, scattered cells, a cell named twice and mixed revisions as they are', () => {
+    expect(asBlocks([{ row: 1, column: 1, input: 'a' }])).toBeNull()
+    expect(
+      asBlocks([
+        { row: 1, column: 1, input: 'a' },
+        { row: 2, column: 2, input: 'b' },
+      ]),
+    ).toBeNull()
+    expect(
+      asBlocks([
+        { row: 1, column: 1, input: 'a' },
+        { row: 1, column: 1, input: 'b' },
+      ]),
+    ).toBeNull()
+    expect(
+      asBlocks([
+        { row: 1, column: 1, input: 'a', revision: 4 },
+        { row: 1, column: 2, input: 'b', revision: 5 },
+      ]),
+    ).toBeNull()
+  })
+
+  it('cuts a rectangle bigger than one write between rows', () => {
+    const edits = Array.from({ length: 300 * 200 }, (_, index) => ({ row: 1 + Math.floor(index / 200), column: 1 + (index % 200), input: 'x' }))
+    const blocks = asBlocks(edits)
+    expect(blocks?.map((block) => [block.row, block.rows.length])).toEqual([
+      [1, 250],
+      [251, 50],
+    ])
+  })
+})
+
+describe('sourceColumns', () => {
+  const tab = { id: 't1', name: 'Costs 2026' }
+  const header = ['Region', '', 'Amount', 'amount']
+  const textAt = (row: number, column: number) => (row === 3 ? (header[column - 2] ?? '') : 'x')
+  const ranges = [
+    { name: 'Sales', tabId: 't1', range: 'B3:E40' },
+    { name: 'Other', tabId: 't2', range: 'A1:B2' },
+  ]
+
+  it('names each column by its header, or its letter where the header is empty or said twice', () => {
+    const columns = [
+      { name: 'Region', label: 'Region' },
+      { name: 'C', label: 'Column C' },
+      { name: 'D', label: 'Amount (column D)' },
+      { name: 'E', label: 'amount (column E)' },
+    ]
+    expect(sourceColumns('sales', tab, ranges, textAt)).toEqual(columns)
+    expect(sourceColumns("'Costs 2026'!B3:E9", tab, ranges, textAt)).toEqual(columns)
+    expect(sourceColumns('B3:C9', tab, ranges, textAt)).toEqual(columns.slice(0, 2))
+  })
+
+  it('reads nothing of another tab or of a name the sheet does not have', () => {
+    expect(sourceColumns('Other', tab, ranges, textAt)).toBeNull()
+    expect(sourceColumns('Plan!A1:B2', tab, ranges, textAt)).toBeNull()
+    expect(sourceColumns('Nowhere', tab, ranges, textAt)).toBeNull()
   })
 })

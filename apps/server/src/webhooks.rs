@@ -56,6 +56,14 @@ pub(crate) async fn visible_to(
                WHERE record.id = $6 AND record.project_id = $2
                  AND collection.archived_at IS NULL
            ))
+           -- A response to an artifact (AWD-340) only while the owner's
+           -- role there still reads responses.
+           AND ($8::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships reads_responses
+               WHERE reads_responses.project_id = $2 AND reads_responses.actor_id = $1
+                 AND reads_responses.enabled
+                 AND role_allows(reads_responses.role, reads_responses.role_id, 'artifacts.responses')
+           ))
         "#,
     )
     .bind(owner)
@@ -65,17 +73,20 @@ pub(crate) async fn visible_to(
     .bind(subject.work_item_id)
     .bind(subject.record_id)
     .bind(connection)
+    .bind(subject.response_id)
     .fetch_one(crate::db::scoped(pool))
     .await?;
     if !seen {
         return Ok(false);
     }
-    // A page, sheet or board (K3.5): as the thing registry shows it to the
-    // owner in that project now, its module on for them there.
+    // A page, sheet, board (K3.5) or artifact (AWD-340): as the thing
+    // registry shows it to the owner in that project now, its module on
+    // for them there.
     let document = [
         ("page", subject.page_id),
         ("sheet", subject.sheet_id),
         ("whiteboard", subject.whiteboard_id),
+        ("artifact", subject.artifact_id),
     ]
     .into_iter()
     .find_map(|(kind, id)| id.map(|id| (kind, id)));
@@ -247,6 +258,7 @@ pub(crate) async fn document_data(
         ("page", subject.page_id),
         ("sheet", subject.sheet_id),
         ("whiteboard", subject.whiteboard_id),
+        ("artifact", subject.artifact_id),
     ]
     .into_iter()
     .find_map(|(key, id)| id.map(|id| (key, id))) else {

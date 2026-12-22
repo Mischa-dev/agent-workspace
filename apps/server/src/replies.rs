@@ -17,6 +17,7 @@
 pub mod agents;
 pub mod asker;
 pub mod ops;
+pub mod reach;
 pub(crate) mod room;
 
 use std::{collections::BTreeSet, time::Duration};
@@ -1858,7 +1859,7 @@ pub async fn round(state: &AppState) {
         tracing::warn!(category = error.log_category(), "reply lease sweep failed");
         // This sweep isn't a job, so nothing else tells the operator that
         // it keeps failing.
-        crate::metrics::alert(crate::metrics::Alert {
+        let problem = crate::metrics::Alert {
             key: "sweep_failing",
             subject: SWEEP.to_owned(),
             detail: format!(
@@ -1866,7 +1867,8 @@ pub async fn round(state: &AppState) {
                  agent stopped checking in aren't marked.",
                 error.log_category()
             ),
-        });
+        };
+        crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
@@ -2045,6 +2047,15 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
             .bind(conversation_id)
             .fetch_all(&mut **row)
             .await?;
+            let workspace = sqlx::query_scalar::<_, Uuid>(
+                "SELECT workspace_id FROM conversations WHERE id = $1 -- visibility: by the ask's own id, for the agent's connections there",
+            )
+            .bind(conversation_id)
+            .fetch_one(&mut **row)
+            .await?;
+            let reach = reach::reach(row, workspace, agent)
+                .await?
+                .map(|reached| reached.reach.key());
             for manager in managers {
                 let notification = crate::notifications::NewNotification {
                     project_id,
@@ -2058,7 +2069,9 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
                     work_item_id: None,
                     agent_run_id: None,
                     pull_request_id: None,
-                    detail: serde_json::json!({}),
+                    // How it could be reached then, so the alert says what
+                    // to do about it.
+                    detail: serde_json::json!({ "reach": reach }),
                     // One alert per conversation, so it opens the place the
                     // agent left unanswered; at most one per agent an hour.
                     group_key: format!("agent_unresponsive:{agent}:{conversation_id}"),

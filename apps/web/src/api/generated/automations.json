@@ -133,6 +133,48 @@
   },
   {
     "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_archive",
+    "title": "Archive an artifact"
+  },
+  {
+    "kind": "create",
+    "module": "artifacts",
+    "name": "artifact_create",
+    "title": "Create an artifact"
+  },
+  {
+    "kind": "create",
+    "module": "artifacts",
+    "name": "artifact_duplicate",
+    "title": "Copy an artifact"
+  },
+  {
+    "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_move",
+    "title": "Move an artifact"
+  },
+  {
+    "kind": "create",
+    "module": "artifacts",
+    "name": "artifact_response_send",
+    "title": "Send a response to an artifact"
+  },
+  {
+    "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_restore",
+    "title": "Restore an artifact"
+  },
+  {
+    "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_update",
+    "title": "Change an artifact"
+  },
+  {
+    "kind": "change",
     "module": "workspace",
     "name": "budget_set",
     "title": "Set a budget"
@@ -386,6 +428,12 @@
   {
     "kind": "create",
     "module": "workspace",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
+  },
+  {
+    "kind": "create",
+    "module": "workspace",
     "name": "doc_folder_create",
     "title": "Make a folder"
   },
@@ -442,6 +490,12 @@
     "module": "workspace",
     "name": "file_delete",
     "title": "Remove file"
+  },
+  {
+    "kind": "create",
+    "module": "workspace",
+    "name": "file_source_send",
+    "title": "Send a copy to a file source"
   },
   {
     "kind": "create",
@@ -1153,6 +1207,18 @@
   },
   {
     "kind": "change",
+    "module": "workspace",
+    "name": "server_first_look_set",
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "server_problem_hide",
+    "title": "Hide a server problem"
+  },
+  {
+    "kind": "change",
     "module": "agents",
     "name": "session_bind",
     "title": "Bind agent session"
@@ -1446,6 +1512,12 @@
     "title": "Delete theme"
   },
   {
+    "kind": "create",
+    "module": "workspace",
+    "name": "thing_from_template",
+    "title": "Start from a template"
+  },
+  {
     "kind": "change",
     "module": "workspace",
     "name": "thing_link",
@@ -1459,9 +1531,15 @@
   },
   {
     "kind": "change",
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_remove",
     "title": "Stop sharing one thing"
+  },
+  {
+    "kind": "create",
+    "module": "workspace",
+    "name": "thing_template_save",
+    "title": "Save as a template"
   },
   {
     "kind": "change",
@@ -1572,6 +1650,12 @@
     "title": "Propose a whiteboard change"
   },
   {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_timer_set",
+    "title": "Set a whiteboard's timer"
+  },
+  {
     "kind": "create",
     "module": "tasks",
     "name": "whiteboard_to_tasks",
@@ -1594,6 +1678,18 @@
     "module": "whiteboards",
     "name": "whiteboard_update_elements",
     "title": "Draw on whiteboard"
+  },
+  {
+    "kind": "create",
+    "module": "whiteboards",
+    "name": "whiteboard_voting_start",
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_voting_stop",
+    "title": "End voting on a whiteboard"
   },
   {
     "kind": "change",

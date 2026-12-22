@@ -313,7 +313,7 @@ export function CommandPalette() {
     }
     list.push({ id: 'a:setup', group: 'Actions', label: 'Workspace setup', icon: 'checklist', keywords: ['onboarding', 'welcome', 'getting started', 'set up'], onSelect: go('/welcome') })
     if (direct.data?.capabilities.startConversation) {
-      list.push({ id: 'a:new-message', group: 'Actions', label: 'New message', icon: 'compose', keywords: ['dm', 'group'], onSelect: go('/messages') })
+      list.push({ id: 'a:new-message', group: 'Actions', label: 'New message', icon: 'compose', keywords: ['dm', 'group'], onSelect: go('/messages/new') })
     }
     // The composer's slash commands that have a place outside a conversation.
     for (const command of SLASH_COMMANDS) {
@@ -389,6 +389,9 @@ export function CommandPalette() {
 
     list.push(
       { id: 'g:home', group: 'Go to', label: 'Home', icon: 'home', shortcut: 'G H', onSelect: go('/home') },
+      ...(homeExperience.shows('workspace.my_space')
+        ? [{ id: 'g:my-space', group: 'Go to', label: 'My space', icon: 'user' as const, keywords: ['private', 'personal', 'drafts', 'notes', 'only me'], onSelect: go('/my-space') }]
+        : []),
       ...paletteEntries('workspace').filter((entry) => !entry.part || homeExperience.shows(entry.part)).map((entry) => ({ ...paletteItem(entry), group: 'Go to', onSelect: go(entry.path) })),
       { id: 'g:search', group: 'Go to', label: 'Search', icon: 'search', shortcut: '/', onSelect: go('/search') },
       { id: 'g:appearance', group: 'Go to', label: 'Appearance', icon: 'palette', shortcut: 'G A', keywords: ['theme', 'dark', 'light', 'density'], onSelect: go('/settings/account/appearance') },

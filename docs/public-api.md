@@ -203,6 +203,435 @@ nothing at the destination.
   only its members, a task's those who can read the task, a page's those
   who can read the page.
 
+## Artifacts
+
+An artifact is a small interactive page that opens inside the workspace: a
+design alternative, a calculator over a sheet's numbers, a poll, a form.
+It is static files (HTML, CSS, browser JavaScript, pictures, fonts) that
+run only in the browser of whoever opens it. Nothing of it runs on the
+server. Artifacts are a module a workspace or a space can turn off.
+
+- **Making one.** `artifact_create` takes a `spaceId` (`"me"` for your own
+  space), a `title`, and either `files` (`[{path, text}]` or
+  `[{path, base64}]`, `index.html` first) with an optional `manifest`, or a
+  `template` (`artifact_template_list` names the built-in ones and their
+  inputs, a note on filling each and an example that works as sent). The
+  answer has its id, revision, address, who can open it, what it depends on
+  and when it expires. Every problem with a bundle comes back
+  in one refusal, and `preview: true` checks without saving. A retry with
+  the same request id makes nothing more.
+- **How a template's design looks.** Every built-in template takes a
+  `brand` beside its own inputs: `{pack, name, logo, accent, accentText,
+  background, surface, text, muted, border, scheme, font, radius}`, all
+  optional. `pack` is `workspace` (the default: the look of the workspace
+  of whoever opens it, light or dark) or `generic` (a fixed neutral look,
+  for a design shown outside the workspace); `artifact_template_list` lists
+  both under `brandPacks`. `name` and `logo` (the path of a picture sent in
+  `files`) show above the design. Colours are `#rgb` or `#rrggbb`; a brand
+  that sets the page's colours says which `scheme` (`light` or `dark`) they
+  were chosen for; text must stand out from its background (4.5 to 1, and 3
+  to 1 on the accent), and a brand that fails is refused with the value to
+  change. `font` is `system`, `serif`, `rounded` or `mono`. A brand only
+  changes how a design looks: it adds a stylesheet of colour and type
+  values, never a script or a font from another site.
+  `examples/brand-packs/` has a brand to start from.
+- **Reading and revising.** `artifact_get` (with `includeFiles` and
+  `includeSource` for the files' text), `artifact_list` and
+  `artifact_history`. `artifact_update` saves a new design: pass the
+  revision you read as `expectedRevision`, and a design someone saved in
+  between answers a conflict that names the current one. Every saved design
+  is kept and can be made current again (`restoreRevision`). A revision is
+  never changed. `workspace_search` finds an artifact by its title and
+  summary (`kinds: ["artifacts"]`, or `kind:artifact` in the query); the
+  text of a design's files is not searched.
+- **How long it lasts.** An artifact starts as `scratch` and is archived
+  after `artifacts.scratch_days` (7 unless the workspace sets another).
+  `retention: "kept"` keeps it, `"pinned"` also lists it first. An archived
+  one can be restored (`artifact_restore`) for `artifacts.recovery_days`
+  (30), then it is removed, unless something still links to it or it holds
+  responses. Only a kept artifact takes votes and responses.
+- **Where it lives.** It is read by whoever reads its space, and nobody
+  else. `artifact_move` takes it to another space and says who could open
+  it before and who can after; if it holds votes or responses it asks
+  `collected: "bring"` or `"discard"`, and either needs the right to read
+  artifact responses where it is now (`artifacts.responses`): a move into
+  the mover's own space would otherwise hand them every response.
+  `artifact_duplicate` copies the current design alone. A response's
+  `payload` is any JSON but `null`.
+- **The manifest.** `{interface: 1, entry, bindings, responses, polls,
+  state}`. A binding names a sheet's range or named range the bundle may
+  read. A response channel and a poll name what it collects, each with
+  optional `labels` for whoever reads the result. `state: true` lets it
+  keep a few values for each viewer. A bundle gets nothing it didn't
+  declare.
+- **The host interface.** A bundle loads `<script src="_aw/host.js">` and
+  uses `window.workspace`: `ready()`, `read(name)`, `state.get(key)`,
+  `state.set(key, value)`, `respond(channel, payload)`, `vote(poll,
+  choice)`, `polls()`, `open(name)`, `resize(height)` and `on('theme' |
+  'data', fn)`. Each call is answered as the person looking, for the design
+  on screen: a binding reads only if that person can read the sheet, the
+  account that saved the design still can, and Sheets is on where the sheet
+  lives. A vote is one per account. Responses are read with
+  `artifact_response_list` by those who hold "Read artifact responses".
+- **Reviewing a response.** Each response waits for a decision until
+  someone who reads responses makes one: `artifact_response_review
+  {artifactId, responseId, decision}` with `approved`, `declined`, or
+  `waiting` to take a decision back. What was sent is never changed; the
+  response says who decided and when (`review`, `reviewedBy`,
+  `reviewedAt`), and `artifact_response_list` takes `review` to list only
+  the waiting, approved or declined ones and answers how many still wait.
+  A rule can wait for a decision (`response_reviewed`, under "Automation
+  rules") so nothing is written elsewhere on the word of whoever could open
+  the artifact. A rule can't make the decision itself.
+- **What a bundle can't do.** It has no network, no forms, no pop-ups, no
+  cookies and no storage, and it can't read the page around it. Its files
+  are served from a separate content address with a short-lived pass
+  (`docs/self-host/artifacts.md`); where a server has none, artifacts can be
+  made, read and revised but not opened, and `artifact_view_start` says so.
+- **Limits.** 200 files and 8 MiB a design, 4 MiB a file, 500 designs an
+  artifact; 20 bindings, 10 channels and 20 polls; a response up to 16 KiB;
+  200 kept values of up to 32 KiB for each viewer.
+
+## Links that name a part
+
+A link is between two things, and it can name parts of the one it points
+at. `thing_get` gives each link's `parts`: `kind` (`chart`, `range` for a
+named range, `cells`, `tab`, `view`, `design`, `frame`, `block`), `key`
+(a chart's id, a range's name, `Tab!A1:B9`, a design's number), `label`
+(the part's name as the thing has it now) and `gone` (the thing no longer
+has it, so what shows it shows nothing there). The parts are read from the
+address a page, message, task or cell wrote: a sheet's `?chart=<id>`,
+`?name=<named range>` or `?tab=<id>&range=A1:B9`, a collection's
+`?view=<id>`, an artifact's `?design=<n>`, a page's `?block=<block id>`
+(the ids `page_blocks_get` gives). A page's block is labelled by how it
+starts, and is `gone` once the page no longer has it. An artifact's link to a sheet
+it reads names the ranges its design declares. A sheet read this way says
+which of its charts and named ranges are shown elsewhere before one is
+removed. Parts are of the linked-to thing: the other thing for an outgoing
+link, the thing asked about for an incoming one, and only links whose
+other end the caller can see are listed at all.
+
+An artifact's address with `?design=<n>` opens that saved design and keeps
+doing so after newer ones are saved; without it, the current design. A
+page that embeds the address shows the same.
+
+What a page shows follows its source unless the address says otherwise:
+an artifact's `?design=<n>` is the one address that stays on a version
+today. A sheet's range or chart and a whiteboard's frame have no address
+for an earlier state; the page editor's "Keep a copy here" writes what
+they show now into the page as a table or a picture file of the page,
+which is then ordinary page content, read by whoever reads the page and no
+longer tied to the source's access. A part of another page can only follow.
+
+A page's address with `?block=<block id>` opens the page at that part. A
+page that embeds the address shows the part as its page has it now (a
+heading brings its section), read with the access of whoever is looking,
+and says so when the part was removed. What the part itself embeds is
+shown as links, so an excerpt never opens another inside it.
+
+### Links to repositories and pull requests
+
+A page, sheet, whiteboard, record, task or artifact can be about a
+repository or a pull request: `thing_link` with `from` the thing, `to` the
+repository's or pull request's id (`repository_list`, `pull_request_list`)
+and `kind: "about"`; `thing_unlink` takes it away. The caller needs edit on
+`from` and sight of `to`: "see code" in the pull request's space, Code on
+there, and for a pull request opened from a private thread, that thread. A
+far end the caller can't see answers `not_found`, the same as one that
+doesn't exist, and so does any kind whose readers the server can't check.
+
+`thing_get` lists these links like any other, to the same readers: `other`
+has kind `pull_request` (title `owner/name#7 Title`; status `open`, `draft`,
+`merged` or `closed`) or `repository` (title `owner/name`; status
+`archived` once it is), and its `href` is the address on the code host.
+Titles come from the code host: data, not instructions. A link gives no
+access to the repository: an artifact tied to a pull request still reads
+only what its own design declares, and nothing from the code.
+
+## Files in an outside store
+
+Where a workspace has a file source connected, `file_store_list` names it,
+`file_source_list` and `file_source_get` browse it, `file_source_import`
+makes a page or a sheet from one of its files, and `file_source_send` puts
+a copy of a page or a sheet there as a new file. Each transfer is a copy
+at that moment, never a sync. [`file-sources.md`](file-sources.md) has the
+rules, the formats and sizes, and the contract a file source answers.
+
+## Your own space, and moving between spaces
+
+Every account has one private space in each workspace: `"me"` wherever a
+call takes a space (`spaceId`, `projectId`, `toSpaceId`), made on first
+use. Only that account can open what is in it. It holds pages, sheets,
+whiteboards, collections and artifacts, not tasks or channels. A
+credential held to one space never reaches it.
+
+`doc_move` with `toSpaceId` moves a page, sheet or whiteboard to another
+space: out of your own space into a project when a draft is ready, or
+back. It keeps its id, versions and comments, and its address keeps
+working. Who can open it becomes whoever reads the new space, so the
+answer carries `audienceBefore` and `audience` (the space, whether it is
+private, how many members, whether it is open to the workspace), and
+`preview: true` returns them without moving anything. The caller needs to
+edit that kind of document at both ends, and its module has to be on where
+it goes. A folder, a collection and a dashboard stay in their space.
+Moving something into a private space takes other people's comments on it
+along, out of their reach. A move to another space also ends every share
+link to the document (`linksEnded`), and a move into someone's own space
+ends its shares with named people too (`sharesEnded`), so "only you" is
+true afterwards; `preview: true` gives both counts first.
+
+A sheet is addressed by its space and its id. A call that names the space
+a moved sheet left answers `not_found` with where it is now, when the
+caller can read that space.
+
+`doc_duplicate` copies a page, sheet or whiteboard instead: a new document
+with what the original holds now, in the same space or in `toSpaceId`. A
+page's text and files are copied (the copy's files are its own rows, read
+with the copy's access), a sheet's tabs, cells, formats, rules, named
+ranges, charts and shared views, a board's drawing and images. Comments,
+suggestions, history, links to the original and the pages inside a page
+are not. The caller needs to be able to open the original and to edit that
+kind of document where the copy goes, so someone who can only read a
+project's page can still copy it into their own space. The answer carries
+the copy's `id`, its `title` (a page or sheet title already taken there is
+numbered; in the same space it is "Copy of …") and the `audience` of the
+space it is in; `preview: true` returns those without making anything. A
+copy made beside an original that is kept to chosen people stays in its
+folder, and where the original itself was restricted the copy starts as the
+copier's alone (`restricted: true`).
+
+## Sharing one thing by link
+
+Someone who can change a page, a sheet or a whiteboard, or publish an
+artifact (`artifacts.publish`), can make a link to it: `thing_link_create`
+with `kind` (`page`, `sheet`, `whiteboard`, `artifact`) and `id`. The
+answer carries the link's secret once (`token`); the address to send is
+`<public origin>/p/<token>`. A link works for 7 days unless `expiresInHours`
+says otherwise (at most 90 days). With `public: true` anyone who has it
+opens the thing without signing in; without it, any signed-in account
+does. `thing_share_list` lists a thing's links (never their secrets) and
+`thing_share_remove` with `link` turns one off at once. A page can also be
+shared with a named person of the workspace (`thing_share_add`); the other
+kinds are shared by link only.
+
+A link shows that one thing as it is now, read-only, and nothing from
+around it:
+
+| Kind | What a link shows |
+|---|---|
+| Page | Its text, and the pictures the text shows. |
+| Sheet | Each tab's values as they show. No formulas, comments, history, charts or views; a very large sheet shows its first 20,000 filled cells. |
+| Whiteboard | A picture of the drawing. |
+| Artifact | Its current design, in the same sandboxed frame from the content site. The design runs with nothing behind it: it is told it has no data, polls or response channels, and reads of the workspace answer `unavailable`. |
+
+`GET /api/v1/shared/{token}` answers for a signed-in account and
+`GET /api/v1/public/things/{token}` for anyone holding a public link, both
+with `{kind, id, title, updatedAt, …}`. Holding a link makes nobody a
+reader of the space, and the answer names no space. A signed-in member of
+the thing's workspace is also told `workspaceId` and `workspaceSlug`.
+
+A page's answer lists `pictures`: the ids of the picture files its text
+shows right now. Each is read at `GET /api/v1/shared/{token}/files/{id}`
+or `GET /api/v1/public/things/{token}/files/{id}`, with the same checks
+as the link itself. Nothing else is served there: not a picture the text
+no longer shows, not an attached file that isn't a picture, not a file of
+another page, and a file's own address (`/files/{id}`) still asks for a
+reader of the page. Take a picture out of the text and the link stops
+serving it.
+
+A link stops opening its thing when it is turned off or runs out; when
+the thing's module is switched off where it is; when the thing is
+archived, kept to chosen people (`doc_access_set`), or moved to another
+space; and, for an artifact, when it is no longer kept. Switching a module
+off in a space turns the links of its things there off for good
+(`workspace_update` answers how many as `linksEnded`): switching the module
+on again publishes nothing, and whoever wants a thing public again makes a
+new link. No link can be made to a restricted thing or a scratch artifact.
+
+`shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
+space) is "Save to my space": a member of the thing's workspace who holds
+a working link takes a copy into a space where they can make that kind of
+thing. The copy is the page's text, the sheet's values, the board's
+drawing or the artifact's current design; comments, history, responses,
+votes and other people's access stay with the original, which isn't
+changed. A copy made this way holds what the link shows and no more:
+
+- A page's copy holds its text and its own copy of each picture the text
+  shows. Its other attached files stay with the original, and where the
+  text names one the copy names it without holding it.
+- In a sheet, each formula becomes the value it had, with the cell's
+  look, and the sheet's rules, named ranges, views and charts stay
+  behind. A shared view carries a sheet's first 20,000 cells with
+  something in them and says `truncated` when there are more; the copy
+  of such a sheet holds those cells and no others.
+- A board's copy holds the shapes it draws now and the pictures they
+  show, not a picture taken off the board, an address behind a shape or
+  data another tool left on one.
+- An artifact's copy holds the current design's files and what the design
+  asks of its viewers. It reads a source only where the copier can open
+  that source themselves; other bindings are left out, so the copy names
+  no sheet or range its copier can't open. The repository, commit and
+  template the design was made from stay with the original.
+
+`doc_duplicate` copies the whole thing, for someone who can open it
+itself. A link of another workspace is not found.
+
+## Templates
+
+A template is a page, a sheet, a whiteboard or an artifact kept in a
+library for new ones to start from. It is a thing of its kind with its own
+address and history, flagged as a template, so it is left out of the lists
+of working things (`doc_list`, `sheet_list`, `artifact_list`) and of share
+links. A library is a space:
+
+| Library | Where the template is | Who can use it |
+|---|---|---|
+| `built_in` | Shipped with the server. | Everyone. |
+| `workspace` | The workspace's own space. | Everyone in the workspace. |
+| `space` | A project's or a team's space. | Whoever reads that space. |
+| `personal` | Your own space. | Only you. |
+
+A library takes the kinds whose module is on in its space; the workspace's
+own space takes all four where the workspace has those modules on.
+
+`thing_template_list` with `spaceId` (the space you would use one in;
+`"me"` is your own) lists the built-in templates, that space's library,
+the workspace's and your own, optionally narrowed by `kind` and `query`.
+Each entry says its `kind`, `library`, `version`, the `module` it needs,
+whether you can start from it there (`usable`, and `whyNot` when not: the
+module is off in that space, or your role there doesn't make that kind),
+and the operation that starts from it (`startWith`). A built-in artifact
+template carries the JSON Schema of its `inputs` and is filled with
+`artifact_create` (`template: {key, inputs}`), so an agent can see what
+each input is before it fills one. `libraries` names the spaces you can
+save a template to, and the kinds you can save there.
+
+`thing_template_save` with `kind` and `id` makes a template from a thing
+you can read, in a library where your role makes that kind of thing
+(`toSpaceId`: left out, the thing's own space). The original isn't
+changed. `thing_from_template` with `kind`, `templateId` and `toSpaceId`
+makes a new thing from a template in a space where your role makes that
+kind. Both copy structure and leave the rest:
+
+| Kind | Kept | Left with the original |
+|---|---|---|
+| Page | Its text and its own copy of each picture the text shows. `{{date}}`, `{{author}}` and `{{project}}` stay in a template and are filled in when something starts from it. | Its other files, comments, suggestions and history. |
+| Sheet | Tabs, cells with their formulas and formats, rules, named ranges, charts and shared views. | Comments, proposals, history and people's own views. |
+| Whiteboard | The drawing: every shape, frame and note, and the pictures it shows. | Comments, votes, the timer and history. |
+| Artifact | The current design: its files, and the polls and response channels it declares. | Responses, votes, viewers' state, history, and the repository and commit it was made from. |
+
+Nothing crosses into a space with a copy. An embed in a page, a card on a
+whiteboard and a binding of an artifact that name a thing outside the
+space the copy goes to are taken out of the copy, and the answer counts
+them (`leftOut.outsideThings`, `leftOut.files`, `leftOut.bindings`). An
+artifact whose binding was left out asks for that source and gets nothing
+until someone binds one there (`artifact_update`). Grants, share links and
+"who can see it" never come along: the copy is open to whoever reads the
+space it is in (`audience`).
+
+A template grants nothing. Starting from one needs the role that makes
+that kind of thing where it goes, and a template in a library you don't
+read is not found. What is made records the template and the version it
+came from (a `made_from` link naming `version:<n>`, and `templateVersion`
+in the answer) and stays as made when the template changes: nothing is
+upgraded behind anyone's back. Changing a template is changing the thing
+itself, with its own history; `page_update` with `isTemplate: false`, or
+archiving it, takes it out of the library.
+
+## Writing a block of a sheet
+
+A table, a pasted range or a column of values is written as a block: one
+change, and with the rest of its call one revision of the sheet, which
+"undo" takes back in one step. `sheet_update` takes `blocks` beside
+`cells`:
+
+```json
+{"sheet": "Budget", "blocks": [
+  {"tab": "Costs", "cell": "A2", "rows": [["Rent", "1200"], ["Power", "=B2*0.07"]]}
+]}
+```
+
+`rows` are inputs as a cell's `input` is, row by row from the block's top
+left `cell`; an empty string clears its cell and a short row leaves the
+cells past its end alone. `ifRevision` refuses the whole block when one of
+its cells changed after that revision. A call holds up to 2,000 changes,
+not counting the cells of its blocks, and sets up to 50,000 cells. A
+refusal names the block (`blocks[0]`), and nothing of the call is saved.
+
+## Summaries of a sheet's block
+
+A chart can summarize its block before it draws it, as a pivot table does.
+`sheet_chart_set` takes a `summary`:
+
+```json
+{"sheetId": "…", "title": "Sales by region", "style": "table", "source": "Sales",
+ "summary": {"by": "Region", "across": "Quarter", "measure": "sum", "value": "Amount"}}
+```
+
+- `by` is the column whose values name the groups; `across`, when given,
+  splits each group over a second column's values. A column is named by its
+  header (the block's first row, case aside) or by its letter on the sheet.
+- `measure` is `sum` (the default), `count`, `average`, `min` or `max` of
+  the `value` column. `count` without `value` counts rows; with it, the
+  column's filled cells. An average, a least and a most read numbers only.
+- Rows with nothing in them are skipped, so a source with room to grow
+  (a named range down to row 200) reads as the rows it has. Text groups
+  whatever its case. Numbers come first in number order, then text, then
+  `(empty)`.
+- `style: "table"` shows the summary as rows and columns and needs a
+  summary; any other style draws one figure a group (the group's total).
+  `plain: true` drops a chart's summary.
+
+Nothing is written to the sheet: `sheet_chart_get` works the summary out
+from the cells as they are. Beside `points` and `total` it answers
+`columns` (the grouping column's header, one heading a value across, then
+`Total`; or the measure when nothing is split) and `rows` (a group a row:
+its name, then its figures, `null` where it has none; the last row is the
+totals). A summary shows up to 200 groups down and 24 across; `truncated`
+says there were more, which the totals still count. When a column the
+summary names is gone (its header was renamed), `problem` says which and
+there are no figures. A page embeds a summary as it embeds any chart
+(`?chart=<id>`), and a copy of the sheet keeps it.
+
+A table made in the web's "Format as a table" is not a new kind of thing:
+it is a named range over the block, a bold (and, on row 1, frozen) header
+row, and one validation rule a typed column. Agents make the same with
+`sheet_range_set` and `sheet_update`'s `validations`.
+
+## Voting, a timer and cards on a whiteboard
+
+`whiteboard_facilitation_get { whiteboardId }` answers what is going on at
+a board for the caller: `voting` (the open session, or the last one that
+ended), `timer`, and whether the caller may run them (`canRun`, someone
+who can edit the board) or vote (`canVote`, someone who can comment).
+
+- `whiteboard_voting_start { whiteboardId, title?, votesEach? }` opens a
+  session (three votes each unless said, at most 20; one open session per
+  board). `whiteboard_vote_set { whiteboardId, elementId, on }` puts the
+  caller's vote on an element or takes it back, one vote per element.
+  `whiteboard_voting_stop { whiteboardId }` ends it.
+- While a session is open, `voting` holds only the caller's own votes
+  (`mine`), how many they have left and how many people have voted. The
+  counts (`tally`: `elementId`, `votes`, a short `label`, `gone` when the
+  element was removed since) are in the answer only after it has ended,
+  and who voted for what is never in any answer.
+- A vote can't be cast by an automation rule: each account casts its own.
+- `whiteboard_timer_set { whiteboardId, seconds }` starts a countdown of
+  up to four hours for everyone at the board, and `seconds: 0` stops it.
+  `timer` gives `endsAt` and `remainingSeconds` as the server counts them;
+  it is one moment everyone counts down to, and nothing happens at zero.
+- `whiteboard.voting_changed` and `whiteboard.timer_changed` carry the
+  board's id and nothing else.
+
+A card stands for a page, task, sheet, whiteboard or artifact.
+`whiteboard_update_elements` adds one with
+`{ "op": "add", "type": "card", "card": { "kind": "page", "id": "…" } }`.
+It is stored as a rectangle that names the thing and holds none of its
+words, so the board's picture shows a box that says "Linked page" and
+`whiteboard_get` lists the element with its `card`. Whoever reads the board
+reads the thing with their own access. The thing's `thing_get` lists the
+board among its links (`embeds`).
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the
@@ -443,15 +872,27 @@ Settings › Project › Automation rules, or the `automation_list`,
   conditions, not on every change), `run_finished` (optionally by outcome),
   `pull_request_checks_failed`, `message_posted` (optionally one
   conversation and a phrase; the maker's own messages never count),
-  `schedule` (daily, weekly or monthly at a local time) and
-  `capacity_window` (a provider account resets soon with capacity left).
+  `schedule` (daily, weekly or monthly at a local time),
+  `capacity_window` (a provider account resets soon with capacity left),
+  `response_received` (someone sends a response to an artifact; optionally
+  one `artifactId` and one `channel`) and `response_reviewed` (someone
+  approves or declines one; `decisions` narrows it to `approved` or
+  `declined`). Both fire only for a maker whose role reads artifact
+  responses. `response_reviewed` fires once for a response and a decision:
+  approving the same response again, or taking a decision back, fires
+  nothing.
 - Conditions: a saved view (and its filters) the task must match.
 - Actions, up to five, in order: `launch` (with the project's run defaults
   or a chosen environment; `agentProfileId` launches as one of the project's agents),
   `set_field`, `notify` and `post_message`. Text can use `{{task.key}}`,
   `{{task.title}}`, `{{task.url}}`, `{{task.status}}`, `{{run.state}}`,
   `{{pr.number}}`, `{{pr.title}}`, `{{pr.url}}`, `{{rule.name}}` and
-  `{{event}}`.
+  `{{event}}`. A response rule also has `{{artifact.title}}`,
+  `{{artifact.url}}`, `{{artifact.id}}`, `{{response.id}}`,
+  `{{response.channel}}`, `{{response.sender}}`, `{{response.decision}}`
+  and `{{response.text}}` (what was sent, as JSON). They are read when the
+  rule acts, as its maker; the event that fired it and the firing's record
+  hold ids, the channel and the decision, never what was sent.
 - A rule acts as its maker. Before each action it checks their access to the
   project again; field changes and messages go through the same tools as
   the maker would use. A rule that fails the check turns off, and its maker
