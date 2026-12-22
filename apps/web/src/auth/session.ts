@@ -264,6 +264,7 @@ export function installAuthenticatedSession(
 }
 
 function clearActorScopedQueries(queryClient: QueryClient) {
+  window.awStart?.drop()
   queryClient.removeQueries({
     predicate: (query) =>
       !(

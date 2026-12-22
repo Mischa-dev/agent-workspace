@@ -9,18 +9,21 @@ import type { SessionUser } from '../auth/session'
 import { ShellFrame } from './ShellFrame'
 
 // The bar itself reads projects and layouts; here only whether the frame draws it matters.
-vi.mock('./shellLazy', () => ({
-  BackCloses: () => null,
-  DirectSidebar: () => null,
-  HomeSidebar: () => null,
-  PausedMark: () => null,
-  PhoneTabs: () => <nav aria-label="Main" />,
-  PullToRefresh: () => null,
-  ResizeEdge: () => null,
-  moveInSidebar: () => undefined,
-  isRememberedPlace: () => false,
-  rememberPlace: () => undefined,
-}))
+vi.mock('./loadShellLazy', () => {
+  const parts = {
+    BackCloses: () => null,
+    DirectSidebar: () => null,
+    HomeSidebar: () => null,
+    PausedMark: () => null,
+    PhoneTabs: () => <nav aria-label="Main" />,
+    PullToRefresh: () => null,
+    ResizeEdge: () => null,
+    moveInSidebar: () => undefined,
+    isRememberedPlace: () => false,
+    rememberPlace: () => undefined,
+  }
+  return { loadShellLazy: () => Promise.resolve(parts) }
+})
 
 vi.mock('./ProjectRail', () => ({ ProjectRail: () => <nav id="project-rail" /> }))
 vi.mock('./ProjectSidebar', () => ({ ProjectSidebar: () => <aside id="project-sidebar" /> }))

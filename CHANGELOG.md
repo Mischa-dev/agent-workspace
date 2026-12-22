@@ -33,6 +33,13 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **Pages open faster.** A page's first reads come back in one streamed
+  answer (`GET /api/v1/start`), and the app reads ahead: the page behind a
+  link you point at, your latest direct messages and Home. The server now
+  tells browsers to keep the app's own files (`/assets/`, which are named by
+  their content) for a year. Nothing to do by hand. A reverse proxy that
+  gathers answers before passing them on should leave
+  `application/x-ndjson` alone, or pages open no faster than before.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`
