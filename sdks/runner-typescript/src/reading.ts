@@ -2,6 +2,7 @@
 // with it, and what a session missed since its last turn. The same for every
 // agent; `sdks/fixtures/reading` holds the cases each kit is tested against.
 
+import { fileCursor, type CursorStore } from './channel.ts'
 import type { Claim, ContextMessage } from './index.ts'
 
 /** How much of a conversation comes with a turn: messages, and characters of each. */
@@ -16,11 +17,23 @@ const KNOWN_MESSAGES = 100
 /**
  * What each session of an agent already has of its conversation: the message
  * it was last caught up to, and the messages that passed through it (the ones
- * it was handed, the ones it sent). Anything else said after that is news to it.
+ * it was handed, the ones it sent). Anything else said after that is news to
+ * it. Given a file, it is remembered across restarts: ids only.
  */
 export class Known {
   // Least recently used first.
   private readonly sessions = new Map<string, { mark: string | null; seen: string[] }>()
+  private readonly file: CursorStore | undefined
+
+  constructor(path?: string) {
+    this.file = path ? fileCursor(path) : undefined
+    try {
+      const kept = JSON.parse(this.file?.load() ?? '[]') as [string, { mark: string | null; seen: string[] }][]
+      this.sessions = new Map(kept.filter(([key, session]) => typeof key === 'string' && Array.isArray(session.seen)))
+    } catch {
+      // Not readable: every session starts as a new one.
+    }
+  }
 
   of(sessionKey: string): { mark: string | null; seen: ReadonlySet<string> } {
     const kept = this.sessions.get(sessionKey)
@@ -38,6 +51,11 @@ export class Known {
     for (const oldest of this.sessions.keys()) {
       if (this.sessions.size <= KNOWN_SESSIONS) break
       this.sessions.delete(oldest)
+    }
+    try {
+      this.file?.save(JSON.stringify([...this.sessions]))
+    } catch {
+      // A full disk costs a session some repetition after a restart, no more.
     }
   }
 }

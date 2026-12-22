@@ -26,6 +26,9 @@ an open source licence.
     Until then those agents answer as before. The plugin turns streaming on
     for Agent Workspace only, and Hermes waits 60 seconds for an approval
     unless its `approvals.timeout` says longer.
+  - Replace the OpenClaw channel (`sdks/adapters/openclaw`) and
+    `sdks/runner-typescript` beside it the same way. It needs OpenClaw
+    2026.11.5, as before.
 - **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
   number of OpenID Connect issuers and WorkOS, passwords optional, one
   provider automatic, sign-out at the provider and back-channel logout,

@@ -4,6 +4,7 @@ import { test } from 'node:test'
 
 import { INBOX_PAGE, WorkspaceBridge, type Turn, type TurnHandle } from '../src/bridge.ts'
 import { CHANNEL, agentWorkspaceChannelPlugin, normalizeTarget, sendText, startAccount, type ResolvedAccount } from '../src/channel.ts'
+import { calls } from './stubs/openclaw.ts'
 
 const envelope = JSON.parse(readFileSync(new URL('../../../fixtures/delivery/envelope.json', import.meta.url), 'utf8'))
 const CONVERSATION: string = envelope.data.conversationId
@@ -28,6 +29,11 @@ function replyEvent(type: string, requestId: string) {
 class FakeWorkspace {
   calls: { name: string; args: Record<string, any> }[] = []
   readonly waiting: { requestId: string; status: string }[]
+  /** Added to every claim: its request, and what was said. */
+  asked: Record<string, unknown> = {}
+  said: Record<string, any>[] = [{ id: MESSAGE, author: 'Ada', authorId: ASKER, text: '@helper what is left?' }]
+  /** What a card is answered with, once it is. */
+  answer: Record<string, unknown> | null = null
   constructor(waiting: { requestId: string; status: string }[] = []) {
     this.waiting = waiting
   }
@@ -48,12 +54,18 @@ class FakeWorkspace {
           messageAuthor: 'Ada',
           messageExcerpt: '@helper what is left?',
           threadId: null,
+          ...this.asked,
         },
-        recentMessages: [{ id: MESSAGE, author: 'Ada', authorId: ASKER, text: '@helper what is left?' }],
+        recentMessages: this.said,
         instructions: '',
         session: null,
       })
     }
+    if (name === 'briefing_get') return ok({ you: { accountId: 'account-helper' } })
+    if (name === 'file_link_get') return ok({ url: `data:text/plain,${args.fileId}`, name: 'board.png', contentType: 'image/png' })
+    if (name === 'request_create') return ok({ id: 'question-1', status: 'open' })
+    if (name === 'request_get') return ok({ id: 'question-1', ...(this.answer ?? { status: 'open' }) })
+    if (name === 'reply_send' && args.alsoAnswers) return ok({ messageId: `m${this.calls.length}`, alsoAnswered: args.alsoAnswers })
     if (name === 'reply_send' || name === 'message_send') return ok({ messageId: `m${this.calls.length}` })
     return ok({})
   }
@@ -105,10 +117,10 @@ test('a request heard twice at once (the stream and the pick-up) is claimed once
   assert.equal(turns.length, 1)
 })
 
-test('blocks go out as they come, the final closes the request, tools show as status', async () => {
+test('blocks go out as they come, the final closes the request, the work shows before both', async () => {
   const { workspace, bridge } = bridgeWith(async (_turn, handle) => {
-    await handle.typing()
-    await handle.deliver('Reading the board', 'tool')
+    handle.progress('Working')
+    handle.step('Read the board', 't1', { kind: 'read' })
     await handle.deliver('Looking now.', 'block')
     await handle.deliver('Two tasks are left.', 'final')
     await handle.deliver('Also: one is blocked.', 'final')
@@ -125,7 +137,8 @@ test('blocks go out as they come, the final closes the request, tools show as st
     ],
   )
   assert.deepEqual(workspace.named('message_send').map((a) => [a.conversationId, a.text]), [[CONVERSATION, 'Also: one is blocked.']])
-  assert.deepEqual(workspace.named('reply_progress_report').map((a) => a.status), ['Working', 'Reading the board'])
+  assert.deepEqual(workspace.named('reply_progress_report').map((a) => a.status ?? a.steps[0]), ['Working', { id: 't1', title: 'Read the board', kind: 'read' }])
+  assert.ok(workspace.calls.findIndex((c) => c.args.steps) < workspace.calls.findIndex((c) => c.name === 'reply_send'))
   assert.deepEqual(workspace.named('reply_release'), [])
   assert.equal(bridge.answering(CONVERSATION), null)
 })
@@ -220,7 +233,9 @@ function hostRuntime(admission = 'dispatch') {
   }
 }
 
-async function runAccount(admission = 'dispatch', waiting: { requestId: string; status: string }[] = []) {
+type Run = (params: any) => Promise<Record<string, unknown> | void>
+
+async function runAccount(admission = 'dispatch', waiting: { requestId: string; status: string }[] = [], run?: Run) {
   const workspace = new FakeWorkspace(waiting)
   const handlers: ((event: any) => unknown)[] = []
   const channel = {
@@ -230,6 +245,12 @@ async function runAccount(admission = 'dispatch', waiting: { requestId: string; 
   const statuses: Record<string, unknown>[] = []
   const abort = new AbortController()
   const { seen, runtime } = hostRuntime(admission)
+  if (run) {
+    runtime.inbound.dispatch = async (params: any) => {
+      seen.dispatch = params
+      return { admission: { kind: 'dispatch' }, dispatched: true, dispatchResult: {}, ...(await run(params)) }
+    }
+  }
   const running = startAccount(
     {
       cfg: {},
@@ -370,4 +391,235 @@ test('a request being given back is not picked up again before the release is in
   assert.equal(workspace.named('reply_claim').filter((a) => a.requestId === 'w0').length, 1)
   answerRelease()
   await settle()
+})
+
+// ---------------------------------------------------------------------------
+// Live answers, cards, and what comes with a request.
+
+const toOpenClaw = (name: string) => calls.filter((call) => call.name === name).map((call) => call.args as any)
+
+/** An exec approval as OpenClaw 2026.11.5 hands it to a channel. */
+const APPROVAL = {
+  text: 'Approval required.\n\nRun:\n\n```txt\n/approve ap-1 allow-once\n```\n\nPending command:\n\n```sh\ngit push origin main\n```\n\nHost: gateway\nCWD: ~/site\nExpires in: 30m\nFull id: `ap-1`',
+  presentation: {
+    blocks: [
+      {
+        type: 'buttons',
+        buttons: (['allow-once', 'allow-always', 'deny'] as const).map((decision) => ({
+          label: decision,
+          action: { type: 'approval', approvalId: 'ap-1', approvalKind: 'exec', decision },
+        })),
+      },
+    ],
+  },
+  channelData: { execApproval: { approvalId: 'ap-1' } },
+}
+
+/** A question of `ask_user`, the same way. */
+const QUESTION = {
+  text: 'Agent needs input:\n\nWhere should it go?',
+  presentation: {
+    blocks: [
+      { type: 'text', text: 'Where should it go?' },
+      { type: 'text', text: '- Staging: nobody sees it\n- Production\n\nReply with a number.' },
+      {
+        type: 'buttons',
+        buttons: [
+          { label: 'Staging', action: { type: 'question', questionId: 'ask-1', optionValue: 'staging' } },
+          { label: 'Production', action: { type: 'question', questionId: 'ask-1', optionValue: 'production' } },
+          { label: 'Other…', action: { type: 'question', questionId: 'ask-1', intent: 'custom-input' } },
+        ],
+      },
+    ],
+  },
+}
+
+test('words show as they are written and tools as steps, folded into the answer', async () => {
+  const { workspace, handlers, seen, abort, running } = await runAccount('dispatch', [], async ({ delivery, replyOptions }) => {
+    replyOptions.onToolStart({ toolCallId: 't1', name: 'exec', phase: 'start', args: { command: 'npm test' } })
+    replyOptions.onItemEvent({ toolCallId: 't1', kind: 'command', name: 'exec', phase: 'start' })
+    replyOptions.onItemEvent({ toolCallId: 't1', kind: 'command', phase: 'end', status: 'failed' })
+    replyOptions.onItemEvent({ itemId: 'i2', kind: 'tool', name: 'agent_workspace__task_list', phase: 'start' })
+    replyOptions.onItemEvent({ itemId: 'i2', kind: 'tool', phase: 'end', status: 'completed' })
+    replyOptions.onPartialReply({ text: 'Two ta' })
+    replyOptions.onPartialReply({ text: 'Two tasks are' })
+    await delivery.deliver({ text: 'a tool said this' }, { kind: 'tool' })
+    await delivery.deliver({ text: 'Two tasks are left.' }, { kind: 'final' })
+  })
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+  abort.abort()
+  await running
+
+  assert.equal(seen.dispatch.replyOptions.suppressDefaultToolProgressMessages, true)
+  assert.deepEqual(
+    workspace.named('reply_progress_report').map((a) => a.steps[0]),
+    [
+      { id: 't1', title: 'Run a command: npm test', kind: 'run' },
+      { id: 't1', state: 'failed' },
+      { id: 'i2', title: 'Agent workspace: task list' },
+      { id: 'i2', state: 'done' },
+    ],
+  )
+  assert.ok(workspace.named('reply_stream').length >= 1)
+  assert.deepEqual(workspace.named('reply_send').map((a) => [a.text, a.final]), [['Two tasks are left.', true]])
+  assert.equal(workspace.calls.at(-1)!.name, 'reply_send')
+})
+
+test('an approval is a card with buttons, and whoever presses one decides, even after the turn', async () => {
+  calls.length = 0
+  const { workspace, handlers, abort, running } = await runAccount('dispatch', [], async ({ delivery }) => {
+    await delivery.deliver(APPROVAL, { kind: 'tool' })
+    await delivery.deliver({ text: 'I need a go to push.' }, { kind: 'final' })
+  })
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+
+  const [card] = workspace.named('request_create')
+  assert.equal(card.kind, 'approval')
+  assert.equal(card.title, 'Run this command?')
+  assert.equal(card.detail, '```\ngit push origin main\n```\n\nIn ~/site')
+  assert.equal(card.allowText, false)
+  assert.deepEqual(card.options, [
+    { id: 'allow-once', label: 'Allow once', style: 'approve' },
+    { id: 'allow-always', label: 'Always allow' },
+    { id: 'deny', label: 'Deny', style: 'deny' },
+  ])
+  assert.deepEqual(toOpenClaw('resolveApprovalOverGateway'), [])
+
+  workspace.answer = { status: 'answered', answer: { optionId: 'allow-always' }, answeredBy: 'account-bo' }
+  await handlers[1]({ ...envelope, type: 'request.answered', id: 'evt-answered' })
+  await settle()
+  abort.abort()
+  await running
+  const [resolved] = toOpenClaw('resolveApprovalOverGateway')
+  assert.deepEqual(
+    [resolved.approvalId, resolved.approvalKind, resolved.decision, resolved.channel, resolved.accountId, resolved.senderId],
+    ['ap-1', 'exec', 'allow-always', CHANNEL, 'default', 'account-bo'],
+  )
+})
+
+test('Stop denies an approval; one settled elsewhere takes its card away', async () => {
+  calls.length = 0
+  let resolvedElsewhere = false
+  const { workspace, handlers, abort, running } = await runAccount('dispatch', [], async ({ delivery, replyOptions }) => {
+    await delivery.deliver(APPROVAL, { kind: 'tool' })
+    await settle()
+    if (resolvedElsewhere) replyOptions.onApprovalEvent({ approvalId: 'ap-1', phase: 'resolved' })
+    await new Promise<void>((resolve) => replyOptions.abortSignal.addEventListener('abort', () => resolve()))
+  })
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+  await handlers[0](replyEvent('reply.cancelled', 'r1'))
+  await settle()
+  assert.deepEqual(toOpenClaw('resolveApprovalOverGateway').map((a) => a.decision), ['deny'])
+
+  resolvedElsewhere = true
+  await handlers[0](replyEvent('reply.requested', 'r2'))
+  await settle()
+  await settle()
+  assert.equal(workspace.named('request_cancel').length, 2)
+  assert.equal(toOpenClaw('resolveApprovalOverGateway').length, 1)
+  await handlers[0](replyEvent('reply.cancelled', 'r2'))
+  abort.abort()
+  await running
+})
+
+test('a question is a card, answered with a button or in their own words', async () => {
+  calls.length = 0
+  const { workspace, handlers, abort, running } = await runAccount('dispatch', [], async ({ delivery }) => {
+    await delivery.deliver(QUESTION, { kind: 'tool' })
+    await settle()
+    await delivery.deliver({ text: 'Done.' }, { kind: 'final' })
+  })
+  workspace.answer = { status: 'answered', answer: { text: 'the preview site' }, answeredBy: ASKER }
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+  await handlers[1]({ ...envelope, type: 'request.answered', id: 'evt-answered' })
+  await settle()
+  await settle()
+  abort.abort()
+  await running
+
+  const [card] = workspace.named('request_create')
+  assert.deepEqual([card.title, card.detail, card.allowText], ['Where should it go?', '- Staging: nobody sees it\n- Production', true])
+  assert.deepEqual(card.options, [
+    { id: 'staging', label: 'Staging' },
+    { id: 'production', label: 'Production' },
+  ])
+  assert.deepEqual(toOpenClaw('resolveOption').map((a) => [a.questionId, a.optionValue, a.senderId]), [['ask-1', 'the preview site', ASKER]])
+  assert.equal((agentWorkspaceChannelPlugin as any).base.agentPrompt.questionInputMode, 'buttons')
+})
+
+test('a turn hears what the session missed, opens the files and knows what is replied to', async () => {
+  calls.length = 0
+  const { workspace, handlers, seen, abort, running } = await runAccount()
+  const earlier = { id: 'e1', author: 'Bo', authorId: 'account-bo', text: 'The launch moved to Friday.' }
+  workspace.said = [
+    earlier,
+    {
+      id: MESSAGE,
+      author: 'Ada',
+      authorId: ASKER,
+      text: '@helper what is left?',
+      replyToMessageId: 'e1',
+      attachments: [{ fileId: 'f1', name: 'board.png', contentType: 'image/png', size: 2 }],
+    },
+  ]
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+  const { message, media, supplemental } = seen.context
+  assert.match(message.bodyForAgent, /^\[Earlier in this conversation[^\n]+\n\[Bo\] The launch moved to Friday\.\n\n\[New message\]\nwhat is left\?\n\[Files sent with it: board\.png \(file id f1\)\]$/)
+  assert.equal(message.rawBody, 'what is left?')
+  assert.deepEqual(media, [{ path: '/media/board.png', contentType: 'image/png', fileName: 'board.png', sizeBytes: 2, messageId: MESSAGE }])
+  assert.deepEqual(toOpenClaw('saveMediaBuffer'), [{ text: 'f1', contentType: 'image/png', name: 'board.png' }])
+  assert.deepEqual(supplemental.quote, { id: 'e1', body: 'The launch moved to Friday.', sender: 'Bo', isQuote: true })
+
+  // The next turn gets only what came since, and not what the agent said here.
+  const mine = workspace.calls.findIndex((call) => call.name === 'reply_send' && call.args.final) + 1
+  workspace.asked = { messageId: 'm-next' }
+  workspace.said = [
+    ...workspace.said,
+    { id: `m${mine}`, author: 'Helper', authorId: 'account-helper', text: 'Two tasks are left.' },
+    { id: 'e2', author: 'Helper', authorId: 'account-helper', text: 'The nightly job failed.' },
+    { id: 'm-next', author: 'Ada', authorId: ASKER, text: 'why?' },
+  ]
+  await handlers[0](replyEvent('reply.requested', 'r2'))
+  await settle()
+  abort.abort()
+  await running
+  assert.match(seen.context.message.bodyForAgent, /^\[Said in this conversation since your last turn here[^\n]+\n\[You\] The nightly job failed\.\n\n\[New message\]\nwhy\?$/)
+})
+
+test('a message sent while it works is steered in and answered with it, or waits its turn', async () => {
+  const { workspace, handlers, seen, abort, running } = await runAccount('dispatch', [], async ({ delivery }) => {
+    if (workspace.named('reply_claim').length > 1 && !first.done) return { dispatchResult: { deferredToActiveRun: 'steer' } }
+    await first.promise
+    await delivery.deliver({ text: 'All done.' }, { kind: 'final' })
+  })
+  const open = Promise.withResolvers<void>()
+  const first = { promise: open.promise, done: false }
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await handlers[0](replyEvent('reply.requested', 'r2'))
+  await settle()
+  workspace.asked = { whileWorking: 'queue' }
+  const before = seen.dispatch
+  await handlers[0](replyEvent('reply.requested', 'r3'))
+  await settle()
+  assert.equal(seen.dispatch, before, 'the one that waits has not started')
+
+  first.done = true
+  open.resolve()
+  await settle()
+  await settle()
+  abort.abort()
+  await running
+  assert.deepEqual(
+    workspace.named('reply_send').map((a) => [a.requestId, a.alsoAnswers]),
+    [
+      ['r1', ['r2']],
+      ['r3', undefined],
+    ],
+  )
+  assert.deepEqual(workspace.named('reply_release'), [])
 })

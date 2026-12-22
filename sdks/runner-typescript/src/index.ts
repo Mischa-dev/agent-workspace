@@ -20,7 +20,7 @@ import { LiveAnswer, stepIdOf, type AskOptions, type StepOptions } from './live.
 
 export * from './channel.ts'
 export * from './reading.ts'
-export { LiveAnswer, unsupported, type AskOption, type AskOptions, type LiveAnswerOptions, type StepOptions } from './live.ts'
+export { LiveAnswer, unsupported, type Answered, type AskOption, type AskOptions, type LiveAnswerOptions, type StepOptions } from './live.ts'
 
 // ---------------------------------------------------------------------------
 // MCP over streamable HTTP

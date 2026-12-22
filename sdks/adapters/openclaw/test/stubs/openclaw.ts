@@ -34,6 +34,21 @@ export function resolveAgentRoute(params: { channel: string; accountId: string; 
   }
 }
 
+export async function resolveApprovalOverGateway(params: Record<string, unknown>) {
+  calls.push({ name: 'resolveApprovalOverGateway', args: params })
+}
+
+export const questionGatewayRuntime = {
+  async resolveOption(params: Record<string, unknown>) {
+    calls.push({ name: 'resolveOption', args: params })
+  },
+}
+
+export async function saveMediaBuffer(buffer: Buffer, contentType?: string, _subdir?: string, _maxBytes?: number, name?: string) {
+  calls.push({ name: 'saveMediaBuffer', args: { text: buffer.toString(), contentType, name } })
+  return { id: name ?? 'file', path: `/media/${name}`, size: buffer.length, contentType }
+}
+
 export async function waitUntilAbort(signal: AbortSignal): Promise<void> {
   if (signal.aborted) return
   await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))

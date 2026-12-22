@@ -25,7 +25,7 @@ export type StepOptions = {
   state?: 'running' | 'done' | 'failed'
 }
 
-export type AskOption = { id: string; label: string; style?: 'approve' | 'deny' | 'default' }
+export type AskOption = { id: string; label: string; style?: 'approve' | 'deny' }
 
 export type AskOptions = {
   detail?: string
@@ -39,7 +39,12 @@ export type AskOptions = {
   allowText?: boolean
   /** Give up after this many seconds (at least 60). */
   timeoutSeconds?: number
+  /** Aborting it withdraws the question: it was settled some other way. */
+  signal?: AbortSignal
 }
+
+/** What came back: the picked option or the typed words, and the account that answered. */
+export type Answered = { answer: string; by: string | null }
 
 export type LiveAnswerOptions = {
   tools: ToolCaller
@@ -123,13 +128,14 @@ export class LiveAnswer {
 
   /**
    * One step of the work, shown while you work and folded into your answer.
-   * Gives the step's id: name it again to change that step. Keeps the claim.
+   * Gives the step's id: name it again to change that step (an empty title
+   * keeps the one it has). Keeps the claim.
    */
   async step(title: string, stepId?: string, options: StepOptions = {}): Promise<string> {
     const id = stepId ?? stepIdOf(title)
     const step = {
       id,
-      title: title.slice(0, 200),
+      ...(title && { title: title.slice(0, 200) }),
       ...(options.kind && { kind: options.kind }),
       ...(options.detail && { detail: options.detail.slice(0, 2_000) }),
       ...(options.state && { state: options.state }),
@@ -139,7 +145,7 @@ export class LiveAnswer {
     } catch (error) {
       if (!unsupported(error)) throw error
       // A server from before steps: its line says the same.
-      if (!options.state || options.state === 'running') await this.progress(title)
+      if (title && (!options.state || options.state === 'running')) await this.progress(title)
     }
     return id
   }
@@ -156,6 +162,12 @@ export class LiveAnswer {
    * person pressed Stop, or nobody answered in time. Take `null` as no.
    */
   async ask(title: string, options: AskOptions = {}): Promise<string | null> {
+    return (await this.question(title, options))?.answer ?? null
+  }
+
+  /** `ask`, also saying who answered. It may outlive the answer: it waits on after `end`. */
+  async question(title: string, options: AskOptions = {}): Promise<Answered | null> {
+    const over = () => this.on.signal.aborted || options.signal?.aborted === true
     const kind = options.kind ?? 'approval'
     const offered =
       options.options ??
@@ -167,8 +179,10 @@ export class LiveAnswer {
         : [])
     const given = new Map<string, string>()
     const buttons = offered.map((option, index) => {
-      const button = typeof option === 'string' ? { id: `option-${index + 1}`, label: option } : option
-      given.set(button.id, typeof option === 'string' ? option : option.id)
+      const whole = typeof option === 'string' ? { id: option, label: option } : option
+      // The server takes ids of 40 characters: a longer one stays here.
+      const button = typeof option === 'string' || whole.id.length > 40 ? { ...whole, id: `option-${index + 1}` } : whole
+      given.set(button.id, whole.id)
       return button
     })
     const asking = {
@@ -188,14 +202,14 @@ export class LiveAnswer {
     let renewAt = Date.now() + RENEW_MS
     let wait = ASK_AGAIN_MS
     while (question.status === 'open') {
-      if (!this.on.signal.aborted) await this.answerOr(wait)
+      if (!over()) await this.answerOr(wait, options.signal)
       wait = Math.min(wait * 1.5, ASK_AGAIN_MOST_MS)
-      if (this.on.signal.aborted) {
+      if (over()) {
         // Stop may have withdrawn it already.
         await this.call('request_cancel', { requestId: question.id }).catch(() => undefined)
         return null
       }
-      if (Date.now() >= renewAt) {
+      if (!this.ended && Date.now() >= renewAt) {
         renewAt = Date.now() + RENEW_MS
         try {
           await this.progress('Waiting for an answer')
@@ -213,7 +227,8 @@ export class LiveAnswer {
     // One that ran out carries the answer it was set to fall back to.
     if (question.status !== 'answered' && question.status !== 'expired') return null
     const picked = question.answer?.optionId
-    return picked ? (given.get(picked) ?? picked) : (question.answer?.text ?? null)
+    const answer = picked ? (given.get(picked) ?? picked) : question.answer?.text
+    return answer ? { answer, by: question.answeredBy ?? null } : null
   }
 
   /** Something may have been answered (a `request.*` event): whoever waits looks again. */
@@ -221,17 +236,19 @@ export class LiveAnswer {
     for (const wake of [...this.waiting]) wake()
   }
 
-  private answerOr(ms: number): Promise<void> {
+  private answerOr(ms: number, signal?: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
       const wake = () => {
         clearTimeout(timer)
         this.waiting.delete(wake)
         this.on.signal.removeEventListener('abort', wake)
+        signal?.removeEventListener('abort', wake)
         resolve()
       }
       const timer = setTimeout(wake, ms)
       this.waiting.add(wake)
       this.on.signal.addEventListener('abort', wake, { once: true })
+      signal?.addEventListener('abort', wake, { once: true })
     })
   }
 
@@ -255,4 +272,4 @@ export class LiveAnswer {
   }
 }
 
-type Question = { id: string; status: string; answer?: { optionId?: string | null; text?: string | null } | null }
+type Question = { id: string; status: string; answeredBy?: string | null; answer?: { optionId?: string | null; text?: string | null } | null }

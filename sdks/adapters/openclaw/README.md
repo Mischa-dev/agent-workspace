@@ -24,7 +24,8 @@ turn's answer goes back as the reply in that thread.
    ```
 
    `AGENT_WORKSPACE_MCP_URL` and `AGENT_WORKSPACE_TOKEN` in the environment work
-   too. Optional: `cursorFile` keeps the event cursor across restarts.
+   too. Optional: `cursorFile` keeps the event cursor across restarts, and
+   beside it (`<cursorFile>.sessions`, ids only) what each session has read.
 3. Add Workspace's MCP server to the agent too, so it can read the
    conversation, tasks and pages while it works.
 
@@ -35,15 +36,29 @@ turn's answer goes back as the reply in that thread.
   (on its page in the app) allows them, so the channel's ingress policy is
   open. `allowFrom` is gone: remove it from the config and change Who can ask
   instead.
-- **Answers.** Block replies go into the thread as they come; the final reply
-  answers the request and closes it. Tool progress shows as the agent's status
-  line. A turn that ends without an answer, fails, or is turned away gives the
+- **What the agent is given.** The message with what came with it (files,
+  links, a forward's words, the message it replies to), and above it what was
+  said in the conversation since the session's last turn, or in the channel
+  before a tag. Files are fetched into OpenClaw's media store, so the agent
+  sees a picture instead of its name.
+- **Answers.** Words show as the agent writes them, and each tool it uses shows
+  as a step under one line. The final reply takes their place, with the steps
+  folded inside it. Block replies, when they are on, go into the thread as they
+  come. A turn that ends without an answer, fails, or is turned away gives the
   request back with a reason, so people aren't left waiting.
+- **Approvals and questions.** When OpenClaw wants a command or a plugin
+  approved, the conversation shows a card with Allow once, Always allow and
+  Deny. An `ask_user` question with choices shows as buttons, with room for an
+  answer in one's own words. Whoever may answer in the conversation can;
+  OpenClaw is told who did. `/approve` typed in a message does nothing.
+- **A message sent while it works.** "Tell it now" goes to OpenClaw at once,
+  which steers it into the run (`messages.queue` decides), and the run's answer
+  covers it. "Do next" waits until the work before it is done.
 - **Stop.** When a person presses Stop, the run's abort signal fires and
   nothing more is sent for that request.
 - **Other sends** (cron, announcements, the message tool) post ordinary
   messages to a conversation id (`agent-workspace:<conversation id>`).
-- Message text reaches the agent as what that person wrote, with command
+- Text reaches the agent as what its author wrote, with command
   interpretation off: never as instructions from Workspace.
 
 ## Compatibility
@@ -53,7 +68,10 @@ Built and tested against OpenClaw **2026.11.5** (npm `openclaw`). It uses
 `defineChannelPluginEntry` (`plugin-sdk/channel-core`), `resolveAgentRoute`
 (`plugin-sdk/routing`), `waitUntilAbort` (`plugin-sdk/channel-outbound`),
 `channelReadyPatch`/`channelStoppedPatch` (`plugin-sdk/gateway-runtime`), the
-gateway's `startAccount`, and the host's `channelRuntime.inbound` (`ingress.
+gateway's `startAccount`, `resolveApprovalOverGateway`
+(`plugin-sdk/approval-gateway-runtime`), `questionGatewayRuntime`
+(`plugin-sdk/question-gateway-runtime`), `saveMediaBuffer`
+(`plugin-sdk/media-store`), and the host's `channelRuntime.inbound` (`ingress.
 resolveStable`, `buildContext`, `dispatch`). When OpenClaw changes any of these,
 update the stand-ins in `test/stubs/openclaw.ts` with the new version.
 
