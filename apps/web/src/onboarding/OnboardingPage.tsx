@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { here } from '../app/href'
@@ -7,7 +7,7 @@ import { useWorkspace } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
 import { defaultWorkspace } from '../settings/workspaceChoice'
 import { useShellPage } from '../shell/shellStore'
-import { ButtonLink, EmptyState, ErrorState, PageHeader, SettingsSkeleton } from '../ui'
+import { ButtonLink, EmptyState, ErrorState, ListSkeleton, PageHeader, SettingsSkeleton } from '../ui'
 import {
   getOnboarding,
   onboardingKeys,
@@ -16,12 +16,14 @@ import {
   type OnboardingChange,
   type OnboardingStepId,
 } from './api'
-import { FirstAgentStep } from './FirstAgentStep'
 import { NameStep } from './NameStep'
-import { SayHi } from './SayHi'
 import { StepPath } from './StepPath'
 import { WhatNext } from './WhatNext'
 import './onboarding.css'
+
+// Each step's own pieces (setup messages, the chat) load when it shows.
+const FirstAgentStep = lazy(() => import('./FirstAgentStep').then((module) => ({ default: module.FirstAgentStep })))
+const SayHi = lazy(() => import('./SayHi').then((module) => ({ default: module.SayHi })))
 
 /**
  * /welcome: the first run, in three steps: your name, your first agent, say
@@ -106,19 +108,21 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
       />
       <StepPath active={active === 'next' ? null : active} onGoTo={goTo} steps={onboarding.steps} />
       <section aria-labelledby="onboarding-step-title" className="aw-onboarding__panel" data-part="setup-step">
-        {active === 'name' ? (
-          <NameStep onNext={() => (onboarding.nextStep ? goTo(onboarding.nextStep) : setChosen(null))} />
-        ) : active === 'agent' ? (
-          <FirstAgentStep later={later} onboarding={onboarding} onNext={() => goTo('hello')} />
-        ) : active === 'hello' ? (
-          onboarding.agent ? (
-            <SayHi agent={onboarding.agent} done={isDone('hello')} key={onboarding.agent.accountId} later={later} onboarding={onboarding} />
-          ) : (
+        <Suspense fallback={<ListSkeleton avatars label="Loading this step" rows={3} />}>
+          {active === 'name' ? (
+            <NameStep onNext={() => (onboarding.nextStep ? goTo(onboarding.nextStep) : setChosen(null))} />
+          ) : active === 'agent' ? (
             <FirstAgentStep later={later} onboarding={onboarding} onNext={() => goTo('hello')} />
-          )
-        ) : (
-          <WhatNext onAddAgent={() => goTo('agent')} onboarding={onboarding} titleId="onboarding-step-title" />
-        )}
+          ) : active === 'hello' ? (
+            onboarding.agent ? (
+              <SayHi agent={onboarding.agent} done={isDone('hello')} key={onboarding.agent.accountId} later={later} onboarding={onboarding} />
+            ) : (
+              <FirstAgentStep later={later} onboarding={onboarding} onNext={() => goTo('hello')} />
+            )
+          ) : (
+            <WhatNext onAddAgent={() => goTo('agent')} onboarding={onboarding} titleId="onboarding-step-title" />
+          )}
+        </Suspense>
       </section>
       {active === 'hello' && isDone('hello') ? <WhatNext onboarding={onboarding} titleId="onboarding-next-title" /> : null}
     </>

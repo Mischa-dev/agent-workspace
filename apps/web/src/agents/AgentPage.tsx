@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
@@ -30,9 +30,10 @@ import {
   showToast,
 } from '../ui'
 import { AgentReach } from './AgentReach'
-import { ConnectionCheck } from './ConnectionCheck'
 import { BECAUSE_WORDS, STATUS_WORDS } from './replyWords'
 import './agents.css'
+
+const ConnectionCheck = lazy(() => import('./ConnectionCheck').then((module) => ({ default: module.ConnectionCheck })))
 
 type Settings = OpOutput<'agent_settings_get'>
 type SpeaksUp = 'when_asked' | 'joins_in' | 'only_when_tagged'
@@ -125,7 +126,9 @@ function AgentDetails({ settings }: { settings: Settings }) {
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
       {settings.canEdit ? (
         <Section title="Connection">
-          <ConnectionCheck accountId={settings.agent} name={name} />
+          <Suspense fallback={null}>
+            <ConnectionCheck accountId={settings.agent} name={name} />
+          </Suspense>
         </Section>
       ) : null}
       <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />

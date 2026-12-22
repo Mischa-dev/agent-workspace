@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
-import { saveDisplayName } from '../settings/account/displayName'
+import { saveDisplayName } from '../settings/account/api'
 import { accountSettingsHref } from '../settings/paths'
 import { Avatar, Button, TextField, describeError } from '../ui'
 

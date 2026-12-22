@@ -6,10 +6,8 @@ import { opQuery } from '../api/ops'
 import { here } from '../app/href'
 import { useAuthenticatedSession } from '../auth/session'
 import { getConversationTimeline, sendConversationMessage } from '../conversations/api'
-import { buildMessageContent } from '../conversations/composerModel'
 import { markConversationSeen } from '../conversations/sidebarApi'
 import { MessageContent } from '../conversations/MessageContent'
-import { describeReplyRequest } from '../conversations/replyStatusModel'
 import type { ConversationMessage } from '../conversations/types'
 import { directQueryKey, openDm } from '../direct/api'
 import { Avatar, Button, ButtonLink, TextArea, describeError } from '../ui'
@@ -68,14 +66,11 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
 
   const send = useMutation({
     mutationFn: async () => {
-      const content = buildMessageContent(words, [])
-      if (!content) return null
       const id = conversationId ?? (await openDm(agent.accountId, workspaceId))
-      await sendConversationMessage({ conversationId: id, kind: 'dm', content, idempotencyKey: requestId, attachments: [] })
+      await sendConversationMessage({ conversationId: id, kind: 'dm', content: { version: 1, nodes: [{ type: 'text', text: words.trim() }] }, idempotencyKey: requestId, attachments: [] })
       return id
     },
     onSuccess: async (id) => {
-      if (!id) return
       setOpened(id)
       setWords('')
       setRequestId(crypto.randomUUID())
@@ -128,7 +123,7 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
             </li>
           ))}
           {mine && !answered ? (
-            <li className="aw-hello__waiting">{asked ? describeReplyRequest(asked) : `Waiting for ${agent.name} to reply`}</li>
+            <li className="aw-hello__waiting">{asked?.status === 'claimed' ? `${agent.name} is writing a reply…` : `Waiting for ${agent.name} to reply`}</li>
           ) : null}
         </ol>
       ) : null}
