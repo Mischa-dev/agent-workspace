@@ -721,6 +721,13 @@
       "default": true
     },
     {
+      "id": "workspace.agent_connection",
+      "group": "workspace",
+      "label": "Agent connection",
+      "description": "Whether an agent is connected, step by step and with what to do about it, on its page.",
+      "default": true
+    },
+    {
       "id": "workspace.spend_limits",
       "group": "workspace",
       "label": "Spending limits",
@@ -812,7 +819,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -878,7 +886,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -936,7 +945,8 @@
         "talk.channel_memory",
         "thing.comments",
         "thing.proposals",
-        "workspace.my_work"
+        "workspace.my_work",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "card", "many": "cards" }
@@ -1000,7 +1010,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -1072,7 +1083,8 @@
         "workspace.later",
         "workspace.inbox_triage",
         "workspace.inbox_views",
-        "workspace.runs"
+        "workspace.runs",
+        "workspace.agent_connection"
       ],
       "words": {
         "page": { "one": "note", "many": "notes" }
@@ -1206,7 +1218,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" }
@@ -1269,7 +1282,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "post", "many": "posts" },
@@ -1342,7 +1356,8 @@
         "workspace.threads",
         "workspace.later",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "ticket", "many": "tickets" }

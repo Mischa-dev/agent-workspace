@@ -91,7 +91,8 @@ export function AgentPage() {
 
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
-  const startCallShown = useHomeExperience().shows('workspace.start_calls')
+  const experience = useHomeExperience()
+  const startCallShown = experience.shows('workspace.start_calls')
   return (
     <>
       <PageHeader
@@ -124,7 +125,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
         <Banner tone="info">{name} doesn’t take reply requests, so nobody asks it. It can still read and post.</Banner>
       ) : null}
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
-      {settings.canEdit ? (
+      {settings.canEdit && experience.shows('workspace.agent_connection') ? (
         <Section title="Connection">
           <Suspense fallback={null}>
             <ConnectionCheck accountId={settings.agent} name={name} />

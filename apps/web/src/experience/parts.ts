@@ -99,6 +99,7 @@ export const PART_IDS = [
   'workspace.hosts',
   'workspace.budgets',
   'workspace.start_calls',
+  'workspace.agent_connection',
   'workspace.spend_limits',
 ] as const
 

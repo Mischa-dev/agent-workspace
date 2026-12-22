@@ -420,13 +420,29 @@ async fn a_project_is_planned_with_an_agent_from_its_first_message() {
     let asked = done(&world, owner, "space_plan_ask", "plan-garden", ask.clone()).await;
     assert_eq!(asked["conversationId"], channels[0].0.to_string());
     assert_eq!(asked["added"], true, "{asked}");
-    // A retry finds the first message.
-    let again = done(&world, owner, "space_plan_ask", "plan-garden", ask).await;
-    assert_eq!(again["messageId"], asked["messageId"], "{again}");
+    // A retry finds the first message, even when the project's first
+    // channel was archived in between.
+    for archived in [false, true, false] {
+        sqlx::query(
+            "UPDATE conversations SET archived_at = CASE WHEN $2 THEN now() END,
+                    archived_by_actor_id = CASE WHEN $2 THEN $3::uuid END
+             WHERE id = $1",
+        )
+        .bind(channels[0].0)
+        .bind(archived)
+        .bind(owner.actor)
+        .execute(world.pool())
+        .await
+        .expect("archive");
+        let again = done(&world, owner, "space_plan_ask", "plan-garden", ask.clone()).await;
+        assert_eq!(again, asked, "archived: {archived}");
+    }
     let said = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT author_actor_id, plain_text FROM messages WHERE conversation_id = $1",
+        "SELECT message.author_actor_id, message.plain_text FROM messages message
+         JOIN conversations channel ON channel.id = message.conversation_id
+         WHERE channel.project_id = $1::uuid",
     )
-    .bind(channels[0].0)
+    .bind(&garden)
     .fetch_all(world.pool())
     .await
     .expect("messages");

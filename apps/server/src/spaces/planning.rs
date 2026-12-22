@@ -181,7 +181,12 @@ impl Operation for SpacePlanAsk {
     const KIND: OpKind = OpKind::Create;
     const MODULE: &'static str = "channels";
     const PERMISSION: Option<Perm> = Some(Perm::ChannelsPost);
-    const IDEMPOTENCY: Idempotency = Idempotency::Command;
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    // The send pipeline keeps its own transaction. The request id is kept
+    // for the whole call, not with the message, whose receipt is its
+    // channel's: a retry never asks twice, even once the project's first
+    // channel is another one.
+    const OWN_TRANSACTION: bool = true;
     const EMITS: &'static [&'static str] = &["message.created"];
     const TITLE: &'static str = "Ask someone to plan a project";
     const DESCRIPTION: &'static str = "Ask someone in the workspace, such as an agent, to plan a \
@@ -208,15 +213,10 @@ impl Operation for SpacePlanAsk {
                 "Say what it's about in up to 2,000 characters.",
             ));
         }
-        let key = match call.ctx.request_id.as_deref() {
-            Some(key) => IdempotencyKey::parse(key),
-            None => IdempotencyKey::parse(&Uuid::now_v7().to_string()),
-        }
-        .map_err(|_| OpError::invalid("clientRequestId", "Pass a short request id."))?;
         let state = call.state;
         let caller = call.ctx.caller.clone();
         // Who and where, saved before the message, which the send pipeline
-        // writes in its own transaction. A retry finds what this made.
+        // writes in its own transaction.
         let mut tx = crate::db::scoped_tx(&state.pool)
             .await
             .map_err(AppError::from)?;
@@ -230,6 +230,7 @@ impl Operation for SpacePlanAsk {
         let added = bring_in(&mut tx, &caller, space, account).await?;
         let channel = channel(&mut tx, &caller, space).await?;
         tx.commit().await.map_err(AppError::from)?;
+        let key = IdempotencyKey::parse(&Uuid::now_v7().to_string())?;
         let posted = append_message_command_with(
             state,
             call.ctx.into(),
@@ -248,10 +249,6 @@ impl Operation for SpacePlanAsk {
             AppendExtras::default(),
         )
         .await?;
-        if call.ctx.request_id.is_some() {
-            call.key_honoured();
-        }
-        call.mark_replayed(posted.idempotent_replay);
         call.audit_target(
             "message",
             posted.body.message.id,
