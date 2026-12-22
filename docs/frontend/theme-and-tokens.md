@@ -10,6 +10,8 @@
   `theme` while it's set; its document is cached under
   `agent-workspace:theme-document:v1` and read again with `theme_get`
 - mode: `system`, `light` or `dark`, which half of a custom theme shows
+- choices: what someone changed about a look besides its colors (`src/theme/looks.ts`),
+  laid over the choices its theme makes
 - overrides: colors someone changed on a built-in theme before custom themes
   existed; `CustomThemeSync` turns them into a custom theme, "My colors", once
 - density: `comfortable` or `compact`
@@ -24,7 +26,8 @@ here.
 ## Resolution
 
 The provider sets `data-theme` (the built-in theme underneath),
-`data-density` and `data-text-size` on `<html>`. A custom theme's tokens for
+`data-density` and `data-text-size` on `<html>`, and one `data-<choice>` for
+each choice that isn't the standard one (`docs/theming.md`, "Choices"). A custom theme's tokens for
 the mode that shows are written as inline custom properties; a base color
 token it changes also moves the tokens derived from it (`DERIVED_SLOTS` in
 `src/theme/slots.ts`, for example `sidebar-hover` from `sidebar-bg`) unless
@@ -39,8 +42,9 @@ on it, are in `docs/theming.md`.
 ## Token layers
 
 1. Built-in themes: the `[data-theme]` blocks in `src/styles/tokens.css`
-   (Paper and Frame in `public/themes/paper-frame.css`, the classic palettes
-   in `public/themes/classic.css`), contrast-checked for every pair.
+   (Paper and Frame in `public/themes/paper-frame.css`; Desk, Studio, Arcade and
+   Terminal in `public/themes/looks.css`; the classic palettes in
+   `public/themes/classic.css`), contrast-checked for every pair.
 2. A custom theme's tokens, inline on `<html>`, then its CSS.
 3. Regions: `--r-*` variables set by `data-region` on the rail, sidebar and
    content columns.

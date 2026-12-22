@@ -102,13 +102,14 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
         };
         tracing::info!(removed, remaining, "trimmed finished webhook deliveries");
         if remaining > 0 {
-            crate::metrics::alert(crate::metrics::Alert {
+            let problem = crate::metrics::Alert {
                 key: "retention_behind",
                 subject: DELIVERIES_JOB.to_owned(),
                 detail: format!(
                     "Delivery retention removed {removed} rows and still has {remaining} expired rows left."
                 ),
-            });
+            };
+            crate::server_problems::report(&context.state.pool, problem).await;
         }
         Ok(())
     });

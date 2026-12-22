@@ -54,8 +54,10 @@ impl Read {
 pub(super) struct Known {
     pub account: Uuid,
     pub workspace: Option<Uuid>,
-    /// The space's Tasks collection, if the page is in a space that has one.
+    /// The Tasks collection of the page's space, or of the unfolded project.
     pub tasks_collection: Option<Uuid>,
+    /// The project the sidebar has unfolded, on a page that is in no space.
+    pub unfolded: Option<Uuid>,
     /// How the person last left this space's tasks: the query their address
     /// would have carried.
     pub remembered: Vec<(String, String)>,
@@ -197,6 +199,14 @@ impl Page {
                 get("/api/v1/inbox?view=inbox&category=all&limit=50".into()),
                 op("inbox_view_list", json!({})),
             ]),
+            (["docs"], _) => reads.extend([
+                op("doc_recent_list", json!({ "limit": 120 })),
+                op("space_personal_get", json!({})),
+                get(format!(
+                    "/api/v1/projects?limit=100&workspaceId={workspace}"
+                )),
+            ]),
+            (["messages", "agents"], _) => reads.push(op("agent_list", json!({ "limit": 100 }))),
             (["my-work"], _) => reads.push(get("/api/v1/my-work".into())),
             (["dm", conversation], _) => {
                 if let Ok(conversation) = Uuid::parse_str(conversation) {
@@ -260,14 +270,17 @@ impl Page {
                 get(format!(
                     "/api/v1/inbox?view=unread&category=all&projectId={space}&limit=20"
                 )),
-                get(format!("/api/v1/projects/{space}/work-items?limit=5")),
+                get(format!(
+                    "/api/v1/projects/{space}/work-items?limit=6&sort=updated&includeDone=false"
+                )),
+                op("doc_recent_list", json!({ "limit": 5, "spaceId": space })),
                 op("space_tree_get", json!({ "spaceId": space })),
                 op("space_status_get", json!({ "spaceId": space })),
             ]),
             _ => {}
         }
 
-        // The rail and sidebar.
+        // The sidebar.
         if let Some(space) = space {
             let in_space = |tail: &str| get(format!("/api/v1/projects/{space}{tail}"));
             reads.extend([
@@ -276,9 +289,17 @@ impl Page {
                 in_space("/agents"),
                 in_space("/navigation"),
             ]);
-            if let Some(collection) = known.tasks_collection {
-                reads.push(anywhere("view_list", json!({ "collection": collection })));
-            }
+        } else if let Some(unfolded) = known.unfolded {
+            let in_project = |tail: &str| get(format!("/api/v1/projects/{unfolded}{tail}"));
+            reads.extend([
+                in_project("/layout"),
+                in_project("/conversation-sidebar"),
+                in_project("/collections"),
+                op("module_list", json!({ "projectId": unfolded })),
+            ]);
+        }
+        if let Some(collection) = known.tasks_collection {
+            reads.push(anywhere("view_list", json!({ "collection": collection })));
         }
         for read in [
             get(format!("/api/v1/direct?workspaceId={workspace}")),
@@ -399,6 +420,7 @@ mod tests {
             account: Uuid::from_u128(1),
             workspace: Some(Uuid::from_u128(2)),
             tasks_collection: Some(Uuid::from_u128(3)),
+            unfolded: Some(Uuid::from_u128(4)),
             remembered: Vec::new(),
         }
     }
@@ -472,6 +494,8 @@ mod tests {
             "/".to_owned(),
             "/w/acme/home".into(),
             "/w/acme/inbox".into(),
+            "/w/acme/docs".into(),
+            "/w/acme/messages/agents".into(),
             format!("/w/acme/dm/{CHAT}"),
             format!("/messages/{CHAT}"),
             format!("/w/acme/s/{SPACE}"),

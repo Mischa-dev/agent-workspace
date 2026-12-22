@@ -6,6 +6,7 @@
 
 import type { ThemeDocument } from '../api/generated/operations'
 import contract from './contract.json'
+import { CHOICES, type ChoiceId } from './looks'
 
 export type { ThemeDocument }
 export type ThemeModeName = 'light' | 'dark'
@@ -18,6 +19,8 @@ export const THEME_TOKENS: ReadonlySet<string> = new Set(TOKEN_GROUPS.flatMap((g
 export const TOKEN_KIND: ReadonlyMap<string, TokenKind> = new Map(TOKEN_GROUPS.flatMap((group) => group.tokens.map((token) => [token, group.kind] as const)))
 export const BASE_SCHEME: ReadonlyMap<string, ThemeModeName> = new Map(contract.presets.map((preset) => [preset.id, preset.scheme as ThemeModeName]))
 export const PARTS = contract.parts
+/** What a look is made of besides colours, in words: Appearance and the editor list them. */
+export const CHOICE_LIST = contract.choices as { id: ChoiceId; label: string; hint: string; options: { id: string; label: string }[] }[]
 
 const TOKEN_WORDS: Record<string, string> = { bg: 'background', fg: 'text', t: 'type', on: 'text on' }
 
@@ -140,6 +143,10 @@ export function documentProblems(document: ThemeDocument): Record<string, string
       if (problem) problems[`${mode}.tokens.${name}`] = problem
     }
   }
+  for (const [id, value] of Object.entries(document.choices ?? {})) {
+    if (!(id in CHOICES)) problems[`choices.${id}`] = 'That isn’t a choice a look has.'
+    else if (!(CHOICES[id as ChoiceId] as readonly string[]).includes(value)) problems[`choices.${id}`] = `Pick one of ${CHOICES[id as ChoiceId].join(', ')}.`
+  }
   const css = cssProblem(document.css ?? '')
   if (css) problems.css = css
   return problems
@@ -167,6 +174,8 @@ export function readDocument(value: unknown): ThemeDocument | null {
   const dark = mode(candidate.dark)
   if (!light || !dark || typeof candidate.format !== 'number') return null
   const document: ThemeDocument = { format: candidate.format, light, dark, css: typeof candidate.css === 'string' ? candidate.css : '' }
+  const choices = record(candidate.choices)
+  if (choices) document.choices = choices as Record<string, string>
   return Object.keys(documentProblems(document)).length ? null : document
 }
 

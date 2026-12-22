@@ -13,7 +13,7 @@ export function AgentHomeState({
   onRetry?: () => void
   title: string
 }) {
-  useShellPage({ direct: true, mainClassName: 'aw-main--conversation' })
+  useShellPage({ mainClassName: 'aw-main--conversation' })
   if (loading) return <MessageSkeleton label={title} />
   return <ErrorState error={error} onRetry={onRetry} title={title} />
 }

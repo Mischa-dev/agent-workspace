@@ -22,6 +22,7 @@ export const ThingRedirect = lazyPart(() => import('./ThingRedirect').then((modu
 // Docs is every space's, whatever modules are on there: a personal space
 // opens on it.
 export const DocsPage = lazyPart(() => import('../docs/DocsPage'))
+export const AllDocsPage = lazyPart(() => import('../docs/AllDocsPage'))
 export const MySpacePage = lazyPart(() => import('../docs/MySpacePage'))
 export const TemplatesPage = lazyPart(() => import('../templates/TemplatesPage'))
 export const SearchPage = lazyPart(() => import('../memory/SearchPage').then((module) => ({ default: module.SearchPage })))

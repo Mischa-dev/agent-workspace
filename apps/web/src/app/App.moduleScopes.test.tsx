@@ -186,7 +186,7 @@ describe('entry points follow the modules where they lead', () => {
         capabilities: { startConversation: true, manageAgents: false },
       }) : undefined,
     })
-    window.history.replaceState({}, '', '/w/-/messages')
+    window.history.replaceState({}, '', '/w/-/messages/new')
     render(<App />)
     fireEvent.focus(await screen.findByRole('combobox', { name: 'To' }))
     const people = await screen.findByRole('listbox')

@@ -59,6 +59,6 @@ export function AgentEntryPage() {
 }
 
 function EntryFrame({ children }: { children: ReactNode }) {
-  useShellPage({ direct: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   return <div className="aw-page aw-agent-home">{children}</div>
 }

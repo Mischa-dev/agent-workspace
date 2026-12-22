@@ -1,5 +1,5 @@
-/* An agent's home in Messages: its entries (Activity, declared views,
-   modules' entries) and the side-chat form in its nav. Tokens only. */
+/* An agent's home: its entries (Activity, declared views,
+   modules' entries) and its rows in the sidebar. Tokens only. */
 
 .aw-agent-home {
   display: grid;
@@ -16,4 +16,14 @@
   display: grid;
   gap: var(--space-1-5);
   padding: var(--space-1) var(--space-2);
+}
+
+/* The open agent's rows under its name in the sidebar. */
+.aw-agent-home__tree > .aw-section__list {
+  padding: 0;
+}
+
+.aw-agent-home__new,
+.aw-agent-home__pin {
+  padding-inline-start: var(--space-6);
 }

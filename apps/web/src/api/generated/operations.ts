@@ -348,6 +348,8 @@ export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "g
 
 export type FilterWrite = { field: string; op: FieldOp; values?: string[] }
 
+export type FirstLookView = { accountId: string; name: string }
+
 export type FollowKind = "space" | "task" | "page" | "sheet" | "record" | "whiteboard" | "conversation"
 
 export type FollowLevel = "changes" | "everything"
@@ -692,6 +694,8 @@ export type ReasonDelivery = { attempts?: number | null; connectionName: string;
 
 export type RecentAsk = { askedBecause?: string | null; conversationId: string; conversationKind: string; conversationName?: string | null; createdAt: string; messageId: string; reason?: string | null; requestId: string; required: boolean; spaceId?: string | null; status: string; threadId?: string | null; updatedAt: string }
 
+export type RecentDoc = { excerpt?: string | null; id: string; kind: DocKind; restricted: boolean; spaceId: string; spaceName: string; title: string; updatedAt: string; updatedById?: string | null; updatedByName?: string | null }
+
 export type RecipeView = { id: string; title: string }
 
 export type Recipients = "owner" | "assignee" | "project_admins"
@@ -831,6 +835,8 @@ export type SectionShow = "all" | "unread"
 export type SectionSort = "manual" | "alpha" | "recent"
 
 export type SentMessage = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
+
+export type ServerProblemView = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
 
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
@@ -976,7 +982,7 @@ export type TemplateSubtask = { description?: string | null; title: string }
 
 export type TemplateView = { archived?: boolean; collectionId: string; fields: Record<string, unknown>; id: string; name: string; title: string; version: number }
 
-export type ThemeDocument = { css?: string; dark: ThemeMode; format: number; light: ThemeMode }
+export type ThemeDocument = { choices?: Record<string, string>; css?: string; dark: ThemeMode; format: number; light: ThemeMode }
 
 export type ThemeMode = { base: string; tokens?: Record<string, string> }
 
@@ -1777,6 +1783,10 @@ export type DocListOutput = { canEdit: DocKind[]; entries: DocEntry[] }
 export type DocMoveInput = { folderId?: string | null; id: string; toSpaceId?: string | null }
 
 export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; linksEnded: number; parentId?: string | null; restricted: boolean; sharesEnded: number; spaceId: string; title: string; wasRestricted: boolean }
+
+export type DocRecentListInput = { kinds?: DocKind[] | null; limit?: number | null; query?: string | null; spaceId?: string | null }
+
+export type DocRecentListOutput = { docs: RecentDoc[] }
 
 export type EnvironmentArchiveInput = { environment: string; projectId: string }
 
@@ -2662,6 +2672,18 @@ export type SearchAnswerInput = { projectId?: string | null; question: string }
 
 export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; sources: SearchResult[] }
 
+export type ServerFirstLookSetInput = { account?: string | null }
+
+export type ServerFirstLookSetOutput = { firstLook?: FirstLookView | null }
+
+export type ServerProblemHideInput = { hidden?: boolean; problemId: string }
+
+export type ServerProblemHideOutput = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
+
+export type ServerProblemListInput = Record<string, never>
+
+export type ServerProblemListOutput = { cleared: ServerProblemView[]; firstLook?: FirstLookView | null; firstLookMinutes: number; open: ServerProblemView[] }
+
 export type SessionBindInput = { conversationId: string; externalRef: string; harness?: string | null; state?: string | null; url?: string | null }
 
 export type SessionBindOutput = { conversationId: string; externalRef: string; sessionId: string; state: string }
@@ -3421,6 +3443,7 @@ export type Operations = {
   doc_folder_update: { input: DocFolderUpdateInput; output: DocFolderUpdateOutput }
   doc_list: { input: DocListInput; output: DocListOutput }
   doc_move: { input: DocMoveInput; output: DocMoveOutput }
+  doc_recent_list: { input: DocRecentListInput; output: DocRecentListOutput }
   environment_archive: { input: EnvironmentArchiveInput; output: EnvironmentArchiveOutput }
   environment_check: { input: EnvironmentCheckInput; output: EnvironmentCheckOutput }
   environment_create: { input: EnvironmentCreateInput; output: EnvironmentCreateOutput }
@@ -3642,6 +3665,9 @@ export type Operations = {
   schedule_update: { input: ScheduleUpdateInput; output: ScheduleUpdateOutput }
   scheduled_message_update: { input: ScheduledMessageUpdateInput; output: ScheduledMessageUpdateOutput }
   search_answer: { input: SearchAnswerInput; output: SearchAnswerOutput }
+  server_first_look_set: { input: ServerFirstLookSetInput; output: ServerFirstLookSetOutput }
+  server_problem_hide: { input: ServerProblemHideInput; output: ServerProblemHideOutput }
+  server_problem_list: { input: ServerProblemListInput; output: ServerProblemListOutput }
   session_bind: { input: SessionBindInput; output: SessionBindOutput }
   setting_list: { input: SettingListInput; output: SettingListOutput }
   setting_update: { input: SettingUpdateInput; output: SettingUpdateOutput }

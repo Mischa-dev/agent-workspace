@@ -203,8 +203,8 @@ export const inboxQuery = (view: InboxView, category: InboxCategory, spaces: rea
     getNextPageParam: (page) => page.nextCursor,
   })
 
-export function useInbox(view: InboxView, category: InboxCategory, spaces: readonly string[] = []) {
-  return useInfiniteQuery(inboxQuery(view, category, spaces))
+export function useInbox(view: InboxView, category: InboxCategory, spaces: readonly string[] = [], enabled = true) {
+  return useInfiniteQuery({ ...inboxQuery(view, category, spaces), enabled })
 }
 
 export type InboxUpdate =

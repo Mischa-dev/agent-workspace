@@ -1,13 +1,24 @@
-import type { CSSProperties } from 'react'
-
 import { ActorTag, Avatar, Badge, Dots, Icon, formatTime } from '../ui'
+import type { Choices } from './looks'
 
-/** A built-in theme in miniature: rail, sidebar and content in its colors. */
-export function PresetMini({ id }: { id: string }) {
+/** A built-in theme in miniature: the frame and the page in its colours, arranged as its look is. */
+export function PresetMini({ id, look = {} }: { id: string; look?: Choices }) {
+  if (look.shell === 'desk') {
+    return (
+      <span aria-hidden="true" className="aw-mini aw-mini--desk" data-theme={id}>
+        {['top', 'left', 'main', 'side', 'low'].map((pane) => (
+          <span className={`aw-mini__pane aw-mini__pane--${pane}`} key={pane}>
+            <i />
+            <i />
+          </span>
+        ))}
+      </span>
+    )
+  }
   return (
-    <span aria-hidden="true" className="aw-mini" data-theme={id}>
-      <span className="aw-mini__rail" />
+    <span aria-hidden="true" className="aw-mini" data-corners={look.corners} data-gap={look.gap} data-theme={id} data-vivid={look.color === 'vivid' || undefined}>
       <span className="aw-mini__side">
+        <i />
         <i />
         <i />
         <i />
@@ -28,30 +39,10 @@ function todayAt(hours: number, minutes: number) {
   return formatTime(date.toISOString())
 }
 
-/** A small, real rendering of the shell so the sidebar and rail colors show on this page too. */
+/** A small, real rendering of the shell so the sidebar's colours show on this page too. */
 export function ThemePreview({ name, seed }: { name: string; seed: string }) {
   return (
     <div className="aw-themepreview" inert>
-      <div className="aw-themepreview__rail" data-region="rail">
-        <span className="aw-tile aw-tile--utility is-active">
-          <span className="aw-tile__indicator" />
-          <span className="aw-tile__face">
-            <Icon name="message" size={16} />
-          </span>
-        </span>
-        <span className="aw-tile aw-tile--space is-unread">
-          <span className="aw-tile__indicator" />
-          <span className="aw-tile__face" style={{ '--tile-bg': 'var(--swatch-indigo)' } as CSSProperties}>
-            AW
-          </span>
-          <Badge className="aw-tile__badge" count={2} />
-        </span>
-        <span className="aw-tile aw-tile--space">
-          <span className="aw-tile__face" style={{ '--tile-bg': 'var(--swatch-teal)' } as CSSProperties}>
-            HL
-          </span>
-        </span>
-      </div>
       <div className="aw-themepreview__side" data-region="sidebar">
         <div className="aw-themepreview__title">Agent Workspace</div>
         <span className="aw-item">
@@ -77,7 +68,7 @@ export function ThemePreview({ name, seed }: { name: string; seed: string }) {
         </span>
         <span className="aw-item">
           <span className="aw-item__lead">
-            <Avatar kind="agent" name="Muse" size={20} />
+            <Avatar kind="agent" name="Muse" size={20} working />
           </span>
           <span className="aw-item__label">Muse</span>
           <span className="aw-item__trail">

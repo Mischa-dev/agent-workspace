@@ -15,15 +15,8 @@ import type { Project } from './types'
 
 vi.mock('./HomeSections', () => ({
   Capacity: () => null,
-  NeedsYou: () => null,
-  QuietLine: () => null,
   SetupCard: () => null,
-  WorkingNow: () => null,
   YourTasks: () => null,
-}))
-
-vi.mock('./homeQuiet', () => ({
-  useQuietSections: () => ({ needsYou: false, working: false, capacity: false, tasks: false }),
 }))
 
 vi.mock('./hooks', () => {

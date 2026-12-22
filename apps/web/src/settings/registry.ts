@@ -50,8 +50,9 @@ function page(
 const manager = ({ workspace }: SettingsVisibility) => can(workspace, 'settings.manage')
 const auditor = ({ workspace }: SettingsVisibility) => can(workspace, 'settings.audit')
 const exporter = ({ workspace }: SettingsVisibility) => can(workspace, 'workspace.export')
-/** Runs the server this workspace is on (the server checks the rest). */
-const serverOperator = (context: SettingsVisibility) => manager(context) && context.session.user.capabilities.serverStatus === true
+/** Runs the server this workspace is on, whatever their role in it: its problems are told to them (the server checks the rest). */
+const serverOperator = ({ session }: SettingsVisibility) => session.user.capabilities.serverStatus === true
+const managingOperator = (context: SettingsVisibility) => manager(context) && serverOperator(context)
 const manageProject = ({ project }: SettingsVisibility) => project?.capabilities.manage === true
 const projectWriter = ({ project }: SettingsVisibility) => can(project, 'tasks.edit')
 const launchesRuns = ({ project }: SettingsVisibility) => can(project, 'runs.launch')
@@ -88,7 +89,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   page('workspace', 'usage', 'Usage', 'activity', ['usage', 'plan', 'limits', 'quota', 'storage', 'seats', 'people', 'emails', 'spend', 'billing'], () => import('./workspace/UsagePage'), { visible: manager }),
   page('workspace', 'audit-log', 'Audit log', ScrollText, ['history', 'activity', 'who changed', 'events'], () => import('./workspace/AuditLogPage'), { visible: auditor }),
   page('workspace', 'server', 'Server', Server, ['version', 'commit', 'backup', 'backups', 'health', 'preflight', 'disk', 'migrations', 'self-hosting'], () => import('./workspace/ServerPage'), { visible: serverOperator }),
-  page('workspace', 'sign-in', 'Sign-in', LogIn, ['sign in', 'login', 'single sign-on', 'sso', 'oidc', 'openid', 'identity', 'provider', 'link', 'unlink', 'locked out'], () => import('./workspace/SignInPage'), { visible: serverOperator }),
+  page('workspace', 'sign-in', 'Sign-in', LogIn, ['sign in', 'login', 'single sign-on', 'sso', 'oidc', 'openid', 'identity', 'provider', 'link', 'unlink', 'locked out'], () => import('./workspace/SignInPage'), { visible: managingOperator }),
   // Project
   page('project', 'general', 'General', 'settings', ['about', 'archive', 'key', 'name'], () => import('./project/GeneralPage')),
   page('project', 'layout', 'Layout', PanelsTopLeft, ['layout', 'presets', 'hide', 'show', 'simplify', 'roles', 'people', 'words', 'rename', 'sidebar', 'bug reporting', 'personal'], () => import('./project/LayoutPage')),
@@ -126,8 +127,9 @@ export function pagesIn(group: SettingsGroup, context: SettingsVisibility) {
 /**
  * How the nav lays a group out: pages that go together sit together, with a
  * gap between the clusters (you and the app, then what runs agents, then
- * what connects from outside). A page not named here follows in a cluster
- * of its own, so a new page still shows.
+ * what connects from outside). The first cluster is what people change day
+ * to day; the rest folds under "More" until asked for (`everyday` in
+ * SettingsArea). A page not named here follows in a cluster of its own.
  */
 const NAV_CLUSTERS: Record<SettingsGroup, string[][]> = {
   account: [
@@ -136,14 +138,14 @@ const NAV_CLUSTERS: Record<SettingsGroup, string[][]> = {
     ['connected-apps', 'api-tokens', 'webhooks', 'api-reference'],
   ],
   workspace: [
-    ['general', 'members', 'roles'],
-    ['modules', 'layout', 'templates', 'project-templates'],
+    ['general', 'members', 'roles', 'modules', 'layout'],
+    ['templates', 'project-templates'],
     ['runs', 'harnesses', 'hosts', 'keys', 'github'],
     ['email', 'usage', 'export', 'audit-log', 'server', 'sign-in'],
   ],
   project: [
-    ['general', 'members', 'layout'],
-    ['workflow', 'fields', 'templates', 'automations', 'bug-reports', 'import-export'],
+    ['general', 'members', 'layout', 'workflow', 'fields'],
+    ['templates', 'automations', 'bug-reports', 'import-export'],
     ['repositories', 'runs', 'agents', 'run-requests'],
   ],
 }

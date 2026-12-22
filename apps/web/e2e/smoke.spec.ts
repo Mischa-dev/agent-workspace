@@ -16,8 +16,9 @@ test('signs in with a password and lands on Home', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/home$/)
   await expect(page.getByRole('heading', { name: new RegExp(`^(Welcome|Good \\w+), ${seeded.displayName.split(' ')[0]}$`) })).toBeVisible()
+  // Projects are listed; which ones depends on what other specs opened last.
   await expect(
-    page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName }),
+    page.getByRole('navigation', { name: 'Sidebar' }).locator('[data-project]').first(),
   ).toBeVisible()
 })
 
@@ -40,10 +41,10 @@ test('creates a task and moves it across the board', async ({ page }) => {
   await expect(page).toHaveURL(/\/home$/)
 
   // Into the project and its tasks, the way a person would get there.
-  // The rail reopens the last place this person was in the Project, which
+  // The sidebar reopens the last place this person was in the Project, which
   // another spec may have left on its settings, so start from the channel.
   await page.goto(`/projects/${seededValue('E2E_PROJECT_ID')}/channels/${seededValue('E2E_CHANNEL_ID')}`)
-  await page.getByRole('link', { name: 'Tasks', exact: true }).first().click()
+  await page.getByRole('navigation', { name: 'Sidebar' }).locator(`[data-project="${seededValue('E2E_PROJECT_ID')}"]`).getByRole('link', { name: 'Tasks', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'New task' }).first().click()

@@ -5,7 +5,7 @@ import { at } from './addresses'
 import { storageStatePath } from './environment'
 import { freshSpace, look, reviewWriter } from './support/review'
 
-// AWD-340: My space. The rail leads each person to their own space; it
+// AWD-340: My space. The workspace menu leads each person to their own space; it
 // opens on everything in it and says nobody else can open it. What a
 // personal space doesn't hold says so, and its bare address opens it. A
 // draft moves out into a project and back, and each move says who can open
@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const width of [1440, 390] as const) {
-  test(`My space is reached from the rail and holds drafts at ${width}px`, async ({ page }) => {
+  test(`My space is reached from the workspace menu and holds drafts at ${width}px`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     const errors: string[] = []
@@ -34,9 +34,10 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     const { op, tag } = await reviewWriter(page)
 
-    // From the rail (a drawer on a phone).
+    // From the workspace menu in the sidebar (a drawer on a phone).
     if (width === 390) await page.getByRole('button', { name: /open navigation/i }).first().click()
-    await page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: 'My space' }).click()
+    await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('button', { name: /^Workspace:/ }).click()
+    await page.getByRole('menuitem', { name: 'My space' }).click()
     await expect(page).toHaveURL(/\/s\/[0-9a-f-]+\/docs$/)
     await expect(page.getByRole('heading', { level: 1, name: 'My space' })).toBeVisible()
     await expect(page.getByText('Only you can open what’s here.')).toBeVisible()
@@ -55,13 +56,13 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByRole('menuitem', { name: 'Who can see it' })).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    // Its own sidebar: named My space, with what a personal space holds.
+    // In the sidebar it opens by name, with what a personal space holds.
     if (width === 1440) {
-      const sidebar = page.getByRole('complementary', { name: 'My space navigation' })
+      const sidebar = page.getByRole('navigation', { name: 'Sidebar' }).getByRole('listitem').filter({ has: page.getByRole('link', { name: 'My space' }) }).last()
       await expect(sidebar.getByRole('link', { name: 'Everything' })).toHaveAttribute('aria-current', 'page')
       await expect(sidebar.getByRole('link', { name: 'Artifacts' })).toBeVisible()
       await expect(sidebar.getByRole('link', { name: 'Overview' })).toHaveCount(0)
-      await expect(page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: 'My space' })).toHaveAttribute('aria-current', 'page')
+      await expect(sidebar.getByRole('link', { name: 'My space' })).toBeVisible()
     }
 
     // The bare address a tool answers with opens it.
