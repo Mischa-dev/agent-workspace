@@ -64,8 +64,7 @@ pub struct AgentHomeGet;
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentHomeGetInput {
-    /// The agent: its id or link. Left out: your own home, when you are an
-    /// agent.
+    /// Its id or link; you when left out.
     #[serde(default, alias = "agentId", skip_serializing_if = "Option::is_none")]
     pub agent: Option<IdRef>,
 }
@@ -81,17 +80,13 @@ impl Targeted for AgentHomeGetInput {
 #[serde(rename_all = "camelCase")]
 pub struct AgentHomeOutput {
     pub agent: AgentCard,
-    /// The DM between you and the agent, once one exists: its main chat.
-    /// Side chats are named threads in it (thread_start with this id).
+    /// Your DM with it, once one exists.
     #[schemars(with = "Option<String>")]
     pub chat_id: Option<Uuid>,
-    /// Whether you keep it pinned in Messages.
     pub pinned: bool,
-    /// The views the agent declares for its home, in order.
     pub views: Vec<AgentHomeView>,
-    /// Pass it as expectedVersion to agent_home_views_set.
+    /// expectedVersion for agent_home_views_set.
     pub views_version: i64,
-    /// Whether you may change its views (you are the agent, or manage it).
     pub may_declare_views: bool,
 }
 
@@ -102,10 +97,7 @@ impl Operation for AgentHomeGet {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Read an agent's home";
-    const DESCRIPTION: &'static str = "Read an agent's home in Messages: its main chat (the DM \
-        between you), whether you pinned it, and the views it declares. Side chats are named \
-        threads in that DM: start one with thread_start. Left out, agent is you. \
-        agent_activity_list reads what it has been doing.";
+    const DESCRIPTION: &'static str = "Read an agent's home: its DM with you (side chats are threads in it), your pin and its views. Left out, agent is you.";
 
     type Input = AgentHomeGetInput;
     type Output = AgentHomeOutput;
@@ -155,7 +147,6 @@ impl Targeted for AgentHomeListInput {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentHomeListOutput {
-    /// The agents and apps that are members here, by name.
     pub agents: Vec<super::AgentCard>,
 }
 
@@ -167,9 +158,7 @@ impl Operation for AgentHomeList {
     const PERMISSION: Option<Perm> = Some(Perm::DirectoryView);
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List agents with a home";
-    const DESCRIPTION: &'static str = "The agents that have a home in Messages in this \
-        workspace: every agent or app that is a member here, by name. Open one with \
-        agent_home_get.";
+    const DESCRIPTION: &'static str = "Every agent or app that is a member here, by name.";
 
     type Input = AgentHomeListInput;
     type Output = AgentHomeListOutput;
@@ -207,7 +196,6 @@ pub struct PinnedAgent {
     #[schemars(with = "String")]
     pub agent_id: Uuid,
     pub name: String,
-    /// Its main chat with you, once one exists.
     #[schemars(with = "Option<String>")]
     pub chat_id: Option<Uuid>,
 }
@@ -215,7 +203,6 @@ pub struct PinnedAgent {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentHomePinListOutput {
-    /// In your order.
     pub agents: Vec<PinnedAgent>,
 }
 
@@ -226,8 +213,7 @@ impl Operation for AgentHomePinList {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List pinned agents";
-    const DESCRIPTION: &'static str = "The agents you keep pinned in Messages in this workspace, \
-        in your order, each with its main chat with you. Pin or unpin with agent_home_pin_set.";
+    const DESCRIPTION: &'static str = "The agents you pinned here, in your order.";
 
     type Input = AgentHomePinListInput;
     type Output = AgentHomePinListOutput;
@@ -259,13 +245,12 @@ pub struct AgentHomePinSet;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentHomePinSetInput {
-    /// The agent: its id or link.
+    /// Its id or link.
     #[serde(alias = "agentId")]
     pub agent: IdRef,
     /// true pins it, false unpins it.
     pub pinned: bool,
-    /// Where it goes among your pins, from 0. Left out: after the others
-    /// (or where it already is).
+    /// Its place among your pins, from 0; last when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<u16>,
 }
@@ -284,9 +269,8 @@ impl Operation for AgentHomePinSet {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["agent_home.pins_changed"];
     const TITLE: &'static str = "Pin an agent";
-    const DESCRIPTION: &'static str = "Pin an agent in your Messages, or unpin it. A pinned agent \
-        opens as its home: its chat, side chats, Activity and the views it declares. Pins are \
-        yours alone; at most 50 in a workspace.";
+    const DESCRIPTION: &'static str =
+        "Pin an agent in your sidebar, or unpin it. Pins are yours alone; at most 50.";
 
     type Input = AgentHomePinSetInput;
     type Output = AgentHomePinListOutput;
@@ -340,13 +324,12 @@ pub struct AgentHomeViewsSet;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentHomeViewsSetInput {
-    /// The agent: its id or link. Left out: you, declaring your own views.
+    /// Its id or link; you when left out.
     #[serde(default, alias = "agentId", skip_serializing_if = "Option::is_none")]
     pub agent: Option<IdRef>,
-    /// Every view, in order; this replaces the list. Empty removes them all.
+    /// The whole list, in order.
     pub views: Vec<AgentHomeView>,
-    /// The viewsVersion you read from agent_home_get (0 before any were
-    /// set). Left out: replace whatever is there.
+    /// viewsVersion from agent_home_get; left out, replace anyway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_version: Option<i64>,
 }
@@ -372,10 +355,7 @@ impl Operation for AgentHomeViewsSet {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["agent_home.views_changed"];
     const TITLE: &'static str = "Declare an agent's home views";
-    const DESCRIPTION: &'static str = "Set the views shown in an agent's home in Messages, \
-        replacing the list: each a label and either an href (the app's own address for a page, \
-        view, dashboard or sheet) or a connected module's panel. An agent sets its own; whoever \
-        manages it may too. Each reader sees only what their own access shows.";
+    const DESCRIPTION: &'static str = "Replace the views in an agent's home: each a label and an in-app href or a connected panel. The agent or its managers set them; readers see only what their access shows.";
 
     type Input = AgentHomeViewsSetInput;
     type Output = AgentHomeViewsOutput;
@@ -424,14 +404,13 @@ pub struct AgentActivityList;
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentActivityListInput {
-    /// The agent: its id or link. Left out: you.
+    /// Its id or link; you when left out.
     #[serde(default, alias = "agentId", skip_serializing_if = "Option::is_none")]
     pub agent: Option<IdRef>,
-    /// Only entries older than this position (nextBefore of the last
-    /// page). A first page also says what is open now.
+    /// nextBefore of the last page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<i64>,
-    /// How many entries, newest first (default 40, at most 200).
+    /// Default 40, at most 200.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
 }
@@ -447,7 +426,6 @@ impl Targeted for AgentActivityListInput {
 #[serde(rename_all = "camelCase")]
 pub struct WaitingRequest {
     pub request: RequestView,
-    /// Whether you may answer it (request_respond).
     pub may_answer: bool,
 }
 
@@ -478,17 +456,13 @@ pub struct AgentRunView {
 #[serde(rename_all = "camelCase")]
 pub struct AgentActivityOutput {
     pub agent: AgentCard,
-    /// Open requests it raised, ones you may answer first. First page only.
+    /// First page only, as are runs, replies and tasks.
     pub waiting: Vec<WaitingRequest>,
-    /// Its unfinished runs, then its latest finished ones. First page only.
     pub runs: Vec<AgentRunView>,
-    /// Replies it was asked for and hasn't finished. First page only.
     pub replies: Vec<OpenReply>,
-    /// Tasks it holds that are under way. First page only.
     pub tasks: Vec<WorkingTask>,
-    /// What it did, newest first.
     pub entries: Vec<AgentActivityEntry>,
-    /// Pass as before for older entries; missing at the end.
+    /// Pass as before; missing at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_before: Option<i64>,
 }
@@ -500,10 +474,7 @@ impl Operation for AgentActivityList {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List an agent's activity";
-    const DESCRIPTION: &'static str = "What an agent is doing and has done, as you may see it: \
-        open requests it raised (answerable ones first), its runs, replies it owes, tasks under \
-        way, then what it did, newest first, from the workspace's log. Ids and titles only: \
-        open a thing for more. Left out, agent is you.";
+    const DESCRIPTION: &'static str = "What an agent is doing and did, as you may see it: open requests, runs, owed replies, tasks, then its log, newest first. Left out, agent is you.";
 
     type Input = AgentActivityListInput;
     type Output = AgentActivityOutput;

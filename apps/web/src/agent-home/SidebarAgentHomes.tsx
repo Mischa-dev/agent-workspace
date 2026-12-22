@@ -9,7 +9,7 @@ import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { agentHomeEntries } from '../modules/registry'
 import { SidebarLink, SidebarSection } from '../shell/SidebarParts'
-import { Banner, Button, TextField, describeError } from '../ui'
+import { Banner, Icon, TextField, describeError } from '../ui'
 import { useAgentHome, usePinAgent, usePinnedAgents } from './api'
 import { agentHomeAt, agentHomePath, viewEntry } from './paths'
 import './agentHome.css'
@@ -35,7 +35,7 @@ export default function SidebarAgentHomes({ onNavigate }: { onNavigate: () => vo
         const open = agent.agentId === openId
         const row = (
           <AgentRow
-            active={open && at?.entry === null && !new URLSearchParams(location.search).has('thread')}
+            active={false}
             agentId={agent.agentId}
             key={agent.agentId}
             keep={open}
@@ -82,7 +82,7 @@ function AgentHomeRows({ agentId, entry, onNavigate }: { agentId: string; entry:
   const sideChats = (threads.data ?? []).filter((thread) => !thread.archived)
   return (
     <li className="aw-agent-home__tree">
-      <ul aria-label={`${name}’s home`} className="aw-section__list">
+      <ul aria-label={`${name}’s home`} className="aw-section__list aw-tree__places">
         {home.isError ? (
           <li>
             <Banner className="aw-sidebar__note" onRetry={() => void home.refetch()} tone="danger">
@@ -90,13 +90,20 @@ function AgentHomeRows({ agentId, entry, onNavigate }: { agentId: string; entry:
             </Banner>
           </li>
         ) : null}
+        <SidebarLink
+          active={entry === null && !openThread}
+          icon="message"
+          label="Chat"
+          onNavigate={onNavigate}
+          to={here(agentHomePath(agentId))}
+        />
         {chatId ? <SideChats agentId={agentId} chatId={chatId} entry={entry} onNavigate={onNavigate} openThread={openThread} threads={sideChats} /> : null}
         {entries.map((registered) => (
           <SidebarLink
             active={entry === registered.id}
+            icon={registered.icon}
             key={`${registered.module}:${registered.id}`}
             label={registered.label}
-            nested
             onNavigate={onNavigate}
             to={here(agentHomePath(agentId, registered.id))}
           />
@@ -104,18 +111,21 @@ function AgentHomeRows({ agentId, entry, onNavigate }: { agentId: string; entry:
         {views.map((view) => (
           <SidebarLink
             active={entry === viewEntry(view.key)}
+            icon="layers"
             key={view.key}
             label={view.label}
-            nested
             onNavigate={onNavigate}
             to={here(agentHomePath(agentId, viewEntry(view.key)))}
           />
         ))}
         {home.data ? (
-          <li className="aw-agent-home__pin">
-            <Button disabled={pin.isPending} onClick={() => pin.mutate({ agentId, pinned: !pinned })} size="sm" variant="ghost">
+          <li>
+            <button className="aw-item aw-agent-home__action" disabled={pin.isPending} onClick={() => pin.mutate({ agentId, pinned: !pinned })} type="button">
+              <span className="aw-item__lead">
+                <Icon name="bookmark" />
+              </span>
               {pinned ? `Unpin ${name}` : `Pin ${name}`}
-            </Button>
+            </button>
             {pin.isError ? <p className="aw-sidebar__note" role="alert">{describeError(pin.error).message}</p> : null}
           </li>
         ) : null}
@@ -180,9 +190,9 @@ function SideChats({
           unread={thread.unread}
         />
       ))}
-      <li className="aw-agent-home__new">
+      <li>
         {adding ? (
-          <form onSubmit={(event) => void start(event)}>
+          <form className="aw-agent-home__new" onSubmit={(event) => void start(event)}>
             <TextField
               aria-label="Side chat name"
               autoFocus
@@ -203,9 +213,9 @@ function SideChats({
             />
           </form>
         ) : (
-          <Button icon="plus" onClick={() => setAdding(true)} size="sm" variant="ghost">
+          <button className="aw-item aw-item--nested aw-agent-home__action" onClick={() => setAdding(true)} type="button">
             New side chat
-          </Button>
+          </button>
         )}
         {error ? <p className="aw-sidebar__note" role="alert">{error}</p> : null}
       </li>

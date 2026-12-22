@@ -89,30 +89,22 @@ const SCAN: i64 = 1_000;
 pub struct AgentCard {
     #[schemars(with = "String")]
     pub id: Uuid,
-    /// Its name in this workspace.
     pub name: String,
 }
 
-/// A view an agent declares for its home: a link to something in the
-/// workspace (drawn live where the app can draw it), or a panel of a
-/// connected module. Exactly one of `href` and `panel`.
+/// A view in an agent's home: exactly one of `href` and `panel`.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentHomeView {
-    /// A short key, unique in the home: lower case, digits, - and _.
+    /// Unique in the home: a-z, 0-9, - and _.
     pub key: String,
-    /// What the nav calls it (at most 60 characters).
+    /// At most 60 characters.
     pub label: String,
-    /// An icon name the app knows, such as "file", "table" or "chart".
-    /// Left out or unknown, a plain one is drawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
-    /// The app's own address for it, starting with "/" (a page, a
-    /// collection view, a dashboard, a sheet...). The reader's own access
-    /// decides what it shows.
+    /// An in-app address starting with "/".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub href: Option<String>,
-    /// A panel of a connected module, drawn in the home.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel: Option<AgentHomePanel>,
 }
@@ -121,9 +113,7 @@ pub struct AgentHomeView {
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentHomePanel {
-    /// The connected module's id (module_panel_list gives it).
     pub module: String,
-    /// The panel's key in its manifest.
     pub panel: String,
 }
 
@@ -524,19 +514,16 @@ pub async fn set_views(
 pub struct OpenReply {
     #[schemars(with = "String")]
     pub id: Uuid,
-    /// pending (asked, not taken up yet) or claimed (working on it).
+    /// pending or claimed.
     pub status: String,
     #[schemars(with = "String")]
     pub conversation_id: Uuid,
-    /// The conversation's kind: channel, thread, dm or group.
     pub conversation_kind: String,
-    /// Its space; none for a DM or group, or a thread under one.
     #[schemars(with = "Option<String>")]
     pub space_id: Option<Uuid>,
     /// A thread's conversation.
     #[schemars(with = "Option<String>")]
     pub parent_id: Option<Uuid>,
-    /// The conversation's name, as the reader may see it.
     pub place: Option<String>,
     #[schemars(with = "String")]
     pub message_id: Uuid,
@@ -638,32 +625,25 @@ pub async fn working_tasks(
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentActivityEntry {
-    /// Its place in the log: pass the last one as `before` for older ones.
+    /// Pass the last as `before` for older ones.
     pub position: i64,
     pub at: DateTime<Utc>,
-    /// The event's type, such as `task.updated`.
     #[serde(rename = "type")]
     pub event_type: String,
-    /// In a few words: "A task changed".
     pub summary: String,
-    /// The kind of thing it is about, such as task, page or message.
     pub thing_kind: Option<String>,
     #[schemars(with = "Option<String>")]
     pub thing_id: Option<Uuid>,
-    /// The thing's title now, where it has one.
     pub title: Option<String>,
     #[schemars(with = "Option<String>")]
     pub space_id: Option<Uuid>,
     #[schemars(with = "Option<String>")]
     pub conversation_id: Option<Uuid>,
-    /// That conversation's kind: channel, thread, dm or group.
     pub conversation_kind: Option<String>,
     /// A thread's conversation.
     #[schemars(with = "Option<String>")]
     pub conversation_parent_id: Option<Uuid>,
-    /// The conversation's name, for something said in one.
     pub place: Option<String>,
-    /// Keys of what changed ("status", "title", a field id).
     pub changed: Vec<String>,
 }
 

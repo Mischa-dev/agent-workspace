@@ -18,12 +18,21 @@
   padding: var(--space-1) var(--space-2);
 }
 
-/* The open agent's rows under its name in the sidebar. */
-.aw-agent-home__tree > .aw-section__list {
-  padding: 0;
+/* The open agent's rows under its name in the sidebar, as a project's are. */
+.aw-agent-home__action {
+  border: 0;
+  background: none;
+  color: var(--sidebar-fg-muted);
+  cursor: pointer;
+  text-align: left;
 }
 
-.aw-agent-home__new,
-.aw-agent-home__pin {
-  padding-inline-start: var(--space-6);
+.aw-agent-home__action:disabled {
+  cursor: default;
+}
+
+.aw-agent-home__new {
+  width: calc(100% - var(--space-2) - var(--space-8));
+  margin-left: var(--space-8);
+  padding-right: var(--space-2);
 }

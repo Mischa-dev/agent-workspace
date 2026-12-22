@@ -362,7 +362,6 @@
             "type": "string"
           },
           "changed": {
-            "description": "Keys of what changed (\"status\", \"title\", a field id).",
             "items": {
               "type": "string"
             },
@@ -375,7 +374,6 @@
             ]
           },
           "conversationKind": {
-            "description": "That conversation's kind: channel, thread, dm or group.",
             "type": [
               "string",
               "null"
@@ -389,14 +387,13 @@
             ]
           },
           "place": {
-            "description": "The conversation's name, for something said in one.",
             "type": [
               "string",
               "null"
             ]
           },
           "position": {
-            "description": "Its place in the log: pass the last one as `before` for older ones.",
+            "description": "Pass the last as `before` for older ones.",
             "format": "int64",
             "type": "integer"
           },
@@ -407,7 +404,6 @@
             ]
           },
           "summary": {
-            "description": "In a few words: \"A task changed\".",
             "type": "string"
           },
           "thingId": {
@@ -417,21 +413,18 @@
             ]
           },
           "thingKind": {
-            "description": "The kind of thing it is about, such as task, page or message.",
             "type": [
               "string",
               "null"
             ]
           },
           "title": {
-            "description": "The thing's title now, where it has one.",
             "type": [
               "string",
               "null"
             ]
           },
           "type": {
-            "description": "The event's type, such as `task.updated`.",
             "type": "string"
           }
         },
@@ -451,7 +444,6 @@
             "type": "string"
           },
           "name": {
-            "description": "Its name in this workspace.",
             "type": "string"
           }
         },
@@ -550,11 +542,9 @@
         "description": "A connected module's panel, declared for the `agent.home` slot.",
         "properties": {
           "module": {
-            "description": "The connected module's id (module_panel_list gives it).",
             "type": "string"
           },
           "panel": {
-            "description": "The panel's key in its manifest.",
             "type": "string"
           }
         },
@@ -566,28 +556,27 @@
       },
       "AgentHomeView": {
         "additionalProperties": false,
-        "description": "A view an agent declares for its home: a link to something in the\nworkspace (drawn live where the app can draw it), or a panel of a\nconnected module. Exactly one of `href` and `panel`.",
+        "description": "A view in an agent's home: exactly one of `href` and `panel`.",
         "properties": {
           "href": {
-            "description": "The app's own address for it, starting with \"/\" (a page, a\ncollection view, a dashboard, a sheet...). The reader's own access\ndecides what it shows.",
+            "description": "An in-app address starting with \"/\".",
             "type": [
               "string",
               "null"
             ]
           },
           "icon": {
-            "description": "An icon name the app knows, such as \"file\", \"table\" or \"chart\".\nLeft out or unknown, a plain one is drawn.",
             "type": [
               "string",
               "null"
             ]
           },
           "key": {
-            "description": "A short key, unique in the home: lower case, digits, - and _.",
+            "description": "Unique in the home: a-z, 0-9, - and _.",
             "type": "string"
           },
           "label": {
-            "description": "What the nav calls it (at most 60 characters).",
+            "description": "At most 60 characters.",
             "type": "string"
           },
           "panel": {
@@ -598,8 +587,7 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "A panel of a connected module, drawn in the home."
+            ]
           }
         },
         "required": [
@@ -11595,7 +11583,6 @@
             "type": "string"
           },
           "conversationKind": {
-            "description": "The conversation's kind: channel, thread, dm or group.",
             "type": "string"
           },
           "id": {
@@ -11612,21 +11599,19 @@
             ]
           },
           "place": {
-            "description": "The conversation's name, as the reader may see it.",
             "type": [
               "string",
               "null"
             ]
           },
           "spaceId": {
-            "description": "Its space; none for a DM or group, or a thread under one.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
-            "description": "pending (asked, not taken up yet) or claimed (working on it).",
+            "description": "pending or claimed.",
             "type": "string"
           }
         },
@@ -12920,7 +12905,6 @@
             "type": "string"
           },
           "chatId": {
-            "description": "Its main chat with you, once one exists.",
             "type": [
               "string",
               "null"
@@ -21607,7 +21591,6 @@
         "description": "A request the agent raised that is still open.",
         "properties": {
           "mayAnswer": {
-            "description": "Whether you may answer it (request_respond).",
             "type": "boolean"
           },
           "request": {
@@ -25586,7 +25569,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_activity_list": {
       "post": {
-        "description": "What an agent is doing and has done, as you may see it: open requests it raised (answerable ones first), its runs, replies it owes, tasks under way, then what it did, newest first, from the workspace's log. Ids and titles only: open a thing for more. Left out, agent is you.",
+        "description": "What an agent is doing and did, as you may see it: open requests, runs, owed replies, tasks, then its log, newest first. Left out, agent is you.",
         "operationId": "agent_activity_list",
         "parameters": [
           {
@@ -25606,7 +25589,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "The agent: its id or link. Left out: you.",
+                    "description": "Its id or link; you when left out.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -25614,7 +25597,7 @@
                     ]
                   },
                   "before": {
-                    "description": "Only entries older than this position (nextBefore of the last\npage). A first page also says what is open now.",
+                    "description": "nextBefore of the last page.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -25622,7 +25605,7 @@
                     ]
                   },
                   "limit": {
-                    "description": "How many entries, newest first (default 40, at most 200).",
+                    "description": "Default 40, at most 200.",
                     "format": "uint16",
                     "maximum": 65535,
                     "minimum": 0,
@@ -25674,14 +25657,13 @@
                               "$ref": "#/components/schemas/AgentCard"
                             },
                             "entries": {
-                              "description": "What it did, newest first.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentActivityEntry"
                               },
                               "type": "array"
                             },
                             "nextBefore": {
-                              "description": "Pass as before for older entries; missing at the end.",
+                              "description": "Pass as before; missing at the end.",
                               "format": "int64",
                               "type": [
                                 "integer",
@@ -25689,28 +25671,25 @@
                               ]
                             },
                             "replies": {
-                              "description": "Replies it was asked for and hasn't finished. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/OpenReply"
                               },
                               "type": "array"
                             },
                             "runs": {
-                              "description": "Its unfinished runs, then its latest finished ones. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentRunView"
                               },
                               "type": "array"
                             },
                             "tasks": {
-                              "description": "Tasks it holds that are under way. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/WorkingTask"
                               },
                               "type": "array"
                             },
                             "waiting": {
-                              "description": "Open requests it raised, ones you may answer first. First page only.",
+                              "description": "First page only, as are runs, replies and tasks.",
                               "items": {
                                 "$ref": "#/components/schemas/WaitingRequest"
                               },
@@ -25864,14 +25843,13 @@
                               "$ref": "#/components/schemas/AgentCard"
                             },
                             "entries": {
-                              "description": "What it did, newest first.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentActivityEntry"
                               },
                               "type": "array"
                             },
                             "nextBefore": {
-                              "description": "Pass as before for older entries; missing at the end.",
+                              "description": "Pass as before; missing at the end.",
                               "format": "int64",
                               "type": [
                                 "integer",
@@ -25879,28 +25857,25 @@
                               ]
                             },
                             "replies": {
-                              "description": "Replies it was asked for and hasn't finished. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/OpenReply"
                               },
                               "type": "array"
                             },
                             "runs": {
-                              "description": "Its unfinished runs, then its latest finished ones. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentRunView"
                               },
                               "type": "array"
                             },
                             "tasks": {
-                              "description": "Tasks it holds that are under way. First page only.",
                               "items": {
                                 "$ref": "#/components/schemas/WorkingTask"
                               },
                               "type": "array"
                             },
                             "waiting": {
-                              "description": "Open requests it raised, ones you may answer first. First page only.",
+                              "description": "First page only, as are runs, replies and tasks.",
                               "items": {
                                 "$ref": "#/components/schemas/WaitingRequest"
                               },
@@ -26451,7 +26426,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_get": {
       "post": {
-        "description": "Read an agent's home in Messages: its main chat (the DM between you), whether you pinned it, and the views it declares. Side chats are named threads in that DM: start one with thread_start. Left out, agent is you. agent_activity_list reads what it has been doing.",
+        "description": "Read an agent's home: its DM with you (side chats are threads in it), your pin and its views. Left out, agent is you.",
         "operationId": "agent_home_get",
         "parameters": [
           {
@@ -26471,7 +26446,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "The agent: its id or link. Left out: your own home, when you are an\nagent.",
+                    "description": "Its id or link; you when left out.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -26522,29 +26497,26 @@
                               "$ref": "#/components/schemas/AgentCard"
                             },
                             "chatId": {
-                              "description": "The DM between you and the agent, once one exists: its main chat.\nSide chats are named threads in it (thread_start with this id).",
+                              "description": "Your DM with it, once one exists.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "mayDeclareViews": {
-                              "description": "Whether you may change its views (you are the agent, or manage it).",
                               "type": "boolean"
                             },
                             "pinned": {
-                              "description": "Whether you keep it pinned in Messages.",
                               "type": "boolean"
                             },
                             "views": {
-                              "description": "The views the agent declares for its home, in order.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentHomeView"
                               },
                               "type": "array"
                             },
                             "viewsVersion": {
-                              "description": "Pass it as expectedVersion to agent_home_views_set.",
+                              "description": "expectedVersion for agent_home_views_set.",
                               "format": "int64",
                               "type": "integer"
                             }
@@ -26696,29 +26668,26 @@
                               "$ref": "#/components/schemas/AgentCard"
                             },
                             "chatId": {
-                              "description": "The DM between you and the agent, once one exists: its main chat.\nSide chats are named threads in it (thread_start with this id).",
+                              "description": "Your DM with it, once one exists.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "mayDeclareViews": {
-                              "description": "Whether you may change its views (you are the agent, or manage it).",
                               "type": "boolean"
                             },
                             "pinned": {
-                              "description": "Whether you keep it pinned in Messages.",
                               "type": "boolean"
                             },
                             "views": {
-                              "description": "The views the agent declares for its home, in order.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentHomeView"
                               },
                               "type": "array"
                             },
                             "viewsVersion": {
-                              "description": "Pass it as expectedVersion to agent_home_views_set.",
+                              "description": "expectedVersion for agent_home_views_set.",
                               "format": "int64",
                               "type": "integer"
                             }
@@ -26845,7 +26814,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_list": {
       "post": {
-        "description": "The agents that have a home in Messages in this workspace: every agent or app that is a member here, by name. Open one with agent_home_get. Needs \"See the workspace member directory\" where it acts.",
+        "description": "Every agent or app that is a member here, by name. Needs \"See the workspace member directory\" where it acts.",
         "operationId": "agent_home_list",
         "parameters": [
           {
@@ -26902,7 +26871,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "The agents and apps that are members here, by name.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentCard"
                               },
@@ -27048,7 +27016,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "The agents and apps that are members here, by name.",
                               "items": {
                                 "$ref": "#/components/schemas/AgentCard"
                               },
@@ -27173,7 +27140,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_pin_list": {
       "post": {
-        "description": "The agents you keep pinned in Messages in this workspace, in your order, each with its main chat with you. Pin or unpin with agent_home_pin_set.",
+        "description": "The agents you pinned here, in your order.",
         "operationId": "agent_home_pin_list",
         "parameters": [
           {
@@ -27230,7 +27197,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "In your order.",
                               "items": {
                                 "$ref": "#/components/schemas/PinnedAgent"
                               },
@@ -27376,7 +27342,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "In your order.",
                               "items": {
                                 "$ref": "#/components/schemas/PinnedAgent"
                               },
@@ -27501,7 +27466,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_pin_set": {
       "post": {
-        "description": "Pin an agent in your Messages, or unpin it. A pinned agent opens as its home: its chat, side chats, Activity and the views it declares. Pins are yours alone; at most 50 in a workspace.",
+        "description": "Pin an agent in your sidebar, or unpin it. Pins are yours alone; at most 50.",
         "operationId": "agent_home_pin_set",
         "parameters": [
           {
@@ -27531,7 +27496,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "The agent: its id or link.",
+                    "description": "Its id or link.",
                     "maxLength": 2048,
                     "type": "string"
                   },
@@ -27540,7 +27505,7 @@
                     "type": "boolean"
                   },
                   "position": {
-                    "description": "Where it goes among your pins, from 0. Left out: after the others\n(or where it already is).",
+                    "description": "Its place among your pins, from 0; last when left out.",
                     "format": "uint16",
                     "maximum": 65535,
                     "minimum": 0,
@@ -27593,7 +27558,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "In your order.",
                               "items": {
                                 "$ref": "#/components/schemas/PinnedAgent"
                               },
@@ -27739,7 +27703,6 @@
                         "value": {
                           "properties": {
                             "agents": {
-                              "description": "In your order.",
                               "items": {
                                 "$ref": "#/components/schemas/PinnedAgent"
                               },
@@ -27864,7 +27827,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_views_set": {
       "post": {
-        "description": "Set the views shown in an agent's home in Messages, replacing the list: each a label and either an href (the app's own address for a page, view, dashboard or sheet) or a connected module's panel. An agent sets its own; whoever manages it may too. Each reader sees only what their own access shows.",
+        "description": "Replace the views in an agent's home: each a label and an in-app href or a connected panel. The agent or its managers set them; readers see only what their access shows.",
         "operationId": "agent_home_views_set",
         "parameters": [
           {
@@ -27894,7 +27857,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "agent": {
-                    "description": "The agent: its id or link. Left out: you, declaring your own views.",
+                    "description": "Its id or link; you when left out.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -27902,7 +27865,7 @@
                     ]
                   },
                   "expectedVersion": {
-                    "description": "The viewsVersion you read from agent_home_get (0 before any were\nset). Left out: replace whatever is there.",
+                    "description": "viewsVersion from agent_home_get; left out, replace anyway.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -27910,7 +27873,7 @@
                     ]
                   },
                   "views": {
-                    "description": "Every view, in order; this replaces the list. Empty removes them all.",
+                    "description": "The whole list, in order.",
                     "items": {
                       "$ref": "#/components/schemas/AgentHomeView"
                     },
