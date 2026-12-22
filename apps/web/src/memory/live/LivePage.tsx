@@ -597,7 +597,7 @@ function LiveEditor({
         ) : null}
       </div>
       {making ? <LazyMakePageDialog onClose={() => setMaking(null)} projectId={projectId} source={making} /> : null}
-      {editor && showsOutline ? <Outline editor={editor} /> : null}
+      {editor && showsOutline ? <Outline editor={editor} title={title} /> : null}
       <div className="aw-live__canvas" ref={canvas}>
         <div className="aw-live__page" ref={mount} />
         {editor && snapshot.canEdit ? <BlockHandle canvas={canvas} editor={editor} options={blockOptions} /> : null}

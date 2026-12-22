@@ -143,7 +143,7 @@ fn select_sql(extra: &str) -> String {
                COALESCE(project.name, 'Messages') AS project_name,
                item.project_id IS NULL AS direct_space,
                message.id AS message_id, message.conversation_id,
-               conversation.kind AS conversation_kind, conversation.name AS conversation_name,
+               conversation.kind AS conversation_kind, conversation_title(conversation) AS conversation_name,
                conversation.parent_channel_id AS parent_conversation_id,
                author.display_name AS author_name,
                CASE WHEN message.removed_at IS NULL

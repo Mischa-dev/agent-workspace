@@ -41,7 +41,7 @@ async fn block_edits_change_only_what_was_read_and_only_for_page_editors() {
 
     let written = call(
         "page_create",
-        json!({"spaceId": "WORK", "title": "Plan", "body": BODY}),
+        json!({"spaceId": "WORK", "title": "Release plan", "body": BODY}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -259,7 +259,7 @@ async fn a_page_made_from_messages_or_moved_blocks() {
     // Blocks moved out of a page leave a link to the new one.
     let written = call(
         "page_create",
-        json!({"spaceId": "WORK", "title": "Plan", "body": BODY}),
+        json!({"spaceId": "WORK", "title": "Release plan", "body": BODY}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");

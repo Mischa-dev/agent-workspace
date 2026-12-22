@@ -1,6 +1,7 @@
-import type { CSSProperties } from 'react'
+import { useContext, type CSSProperties } from 'react'
 
 import { initials } from '../ui'
+import { AvatarSources } from '../ui/identityModel'
 import { profileSwatch } from './presenceModel'
 
 /** At most two characters as people see them, so "🧑‍💻" or "ab" fits the square and "Reviewer" doesn't spill out. */
@@ -14,15 +15,16 @@ function markText(avatar: string | null, name: string) {
   return characters.slice(0, 2).join('')
 }
 
-/** An agent's own mark: its avatar text on its color, square like every agent's. */
+/** An agent's own mark: its picture where it has one, as everywhere else, or its avatar text on its color. */
 export function AgentMark({ avatar, color, name, seed, size = 32 }: { avatar: string | null; color: string | null; name: string; seed: string; size?: number }) {
+  const image = useContext(AvatarSources)(seed)
   return (
     <span
       aria-hidden
       className={['aw-avatar', 'aw-avatar--square', 'aw-agentmark', size <= 24 ? 'is-small' : ''].filter(Boolean).join(' ')}
       style={{ '--av-size': `${size}px`, '--av-bg': `var(--swatch-${profileSwatch(color, seed)})` } as CSSProperties}
     >
-      <span className="aw-avatar__initials">{markText(avatar, name)}</span>
+      {image ? <img alt="" src={image} /> : <span className="aw-avatar__initials">{markText(avatar, name)}</span>}
     </span>
   )
 }

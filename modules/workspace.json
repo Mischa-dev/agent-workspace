@@ -200,6 +200,7 @@
     "/api/v1/file-links/*", "/api/v1/file-uploads/*", "/api/v1/connected-modules/*", "/api/v1/modules/*", "/panel-frame*",
     "/api/v1/link-previews/*",
     "/api/v1/home",
+    "/api/v1/start",
     "/api/v1/notification-settings*",
     "/api/v1/notification-actions",
     "/api/v1/push-receipts",
@@ -300,7 +301,7 @@
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],
     "slash": [],
-    "setup": ["template", "workspace", "roles"]
+    "setup": ["template", "roles"]
   },
   "settings": ["notifications.*", "files.*", "layout.*", "access.*", "offline.*"],
   "nouns": []
