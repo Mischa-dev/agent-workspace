@@ -20,6 +20,7 @@ pub(crate) mod live;
 pub mod ops;
 pub mod reach;
 pub(crate) mod room;
+pub(crate) mod working;
 
 use std::{collections::BTreeSet, time::Duration};
 

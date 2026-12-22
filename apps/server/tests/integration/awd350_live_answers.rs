@@ -548,8 +548,6 @@ async fn a_claim_says_whether_whoever_asked_manages_the_agent() {
         json!({
             "conversationId": group,
             "text": "@rook can you check this?",
-            "mentions": [rook.actor],
-            "clientMessageId": "asks-rook",
         }),
     )
     .await;
@@ -572,7 +570,7 @@ async fn a_claim_says_whether_whoever_asked_manages_the_agent() {
     let (status, answered) = op(
         &world,
         &world.owner,
-        "request_answer",
+        "request_respond",
         json!({"requestId": asked["id"], "text": "Yes"}),
     )
     .await;

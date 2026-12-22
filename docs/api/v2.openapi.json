@@ -1892,6 +1892,23 @@
         ],
         "type": "object"
       },
+      "Asked": {
+        "description": "The message an answer is to.",
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "text": {
+            "description": "How it starts.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "text"
+        ],
+        "type": "object"
+      },
       "AssigneeProjection": {
         "properties": {
           "actorId": {
@@ -14701,6 +14718,13 @@
               "null"
             ]
           },
+          "changes": {
+            "description": "A result's: what changed, one line each.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "conversationId": {
             "type": [
               "string",
@@ -14728,8 +14752,15 @@
             "type": "string"
           },
           "kind": {
-            "description": "question, approval or proposal.",
+            "description": "question, approval, proposal or result (work to check).",
             "type": "string"
+          },
+          "messageId": {
+            "description": "A result's: the message, or task comment, that holds the work.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "options": {
             "items": {
@@ -14894,6 +14925,29 @@
           "list"
         ],
         "type": "string"
+      },
+      "ReviewArguments": {
+        "additionalProperties": false,
+        "description": "Work handed in with a reply.",
+        "properties": {
+          "changes": {
+            "default": [],
+            "description": "What changed, up to 20 short lines, so it can be judged at a glance.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "default": null,
+            "description": "What it is, in a few words. Left out: how the reply starts.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "ReviewState": {
         "description": "Whether a query is a draft or reviewed.",
@@ -21961,6 +22015,82 @@
         ],
         "type": "object"
       },
+      "WorkToCheck": {
+        "description": "The message (or task comment) a result names.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileSummary"
+            },
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "What was said with it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "files",
+          "links"
+        ],
+        "type": "object"
+      },
+      "WorkedTask": {
+        "description": "The task some work is on.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "spaceId",
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "Worker": {
+        "description": "Who is at work, named as they are where they work.",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "human or external_agent.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "handle",
+          "kind"
+        ],
+        "type": "object"
+      },
       "WorkflowStatus": {
         "properties": {
           "category": {
@@ -22142,6 +22272,124 @@
           "types",
           "statuses",
           "transitions"
+        ],
+        "type": "object"
+      },
+      "WorkingAnswer": {
+        "description": "An answer being written.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/Worker"
+          },
+          "asked": {
+            "$ref": "#/components/schemas/Asked"
+          },
+          "conversationId": {
+            "description": "Where the answer goes.",
+            "type": "string"
+          },
+          "conversationKind": {
+            "description": "dm, group, channel, thread or comments.",
+            "type": "string"
+          },
+          "conversationName": {
+            "description": "The conversation's name, when it has one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "generation": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "href": {
+            "description": "Where it opens in the web app.",
+            "type": "string"
+          },
+          "mayPost": {
+            "description": "Whether you may write here: to add to the work, or to stop it.",
+            "type": "boolean"
+          },
+          "progress": {
+            "description": "What the agent says it is doing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestId": {
+            "description": "For `reply_work_get` and `reply_stop`.",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stepCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkedTask"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task whose comments it answers in."
+          },
+          "waiting": {
+            "description": "It asked something here and waits for the answer.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requestId",
+          "generation",
+          "agent",
+          "conversationId",
+          "conversationKind",
+          "href",
+          "asked",
+          "stepCount",
+          "waiting",
+          "mayPost",
+          "startedAt"
+        ],
+        "type": "object"
+      },
+      "WorkingClaim": {
+        "description": "A task someone has taken up (`task_claim`).",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "note": {
+            "description": "What they say they are doing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/WorkedTask"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/Worker"
+          }
+        },
+        "required": [
+          "task",
+          "worker",
+          "href",
+          "startedAt"
         ],
         "type": "object"
       },
@@ -156755,6 +157003,13 @@
                             "requestId": {
                               "type": "string"
                             },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "status": {
                               "type": "string"
                             }
@@ -156916,6 +157171,13 @@
                             },
                             "requestId": {
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "status": {
                               "type": "string"
@@ -157988,6 +158250,13 @@
                             "requestId": {
                               "type": "string"
                             },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "status": {
                               "type": "string"
                             }
@@ -158149,6 +158418,13 @@
                             },
                             "requestId": {
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "status": {
                               "type": "string"
@@ -158699,6 +158975,17 @@
                   "requestId": {
                     "type": "string"
                   },
+                  "review": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ReviewArguments"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "With a final reply that hands in work: ask whoever asked you to check\nit. They get a card with what changed, the reply's files and links,\nand Approve and Send back. What they write comes back to you as their\nnext message. Leave it out for an ordinary answer."
+                  },
                   "text": {
                     "description": "Your reply, as plain text.",
                     "type": "string"
@@ -158764,6 +159051,13 @@
                             },
                             "requestId": {
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "status": {
                               "type": "string"
@@ -158926,6 +159220,13 @@
                             },
                             "requestId": {
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card a review made.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "status": {
                               "type": "string"
@@ -162617,6 +162918,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -162644,8 +162952,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -162877,6 +163192,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -162904,8 +163226,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -163075,7 +163404,7 @@
     },
     "/api/v2/w/{workspace}/ops/request_create": {
       "post": {
-        "description": "Ask people, agents or a role something, on a card with buttons in the conversation and in their inbox: a question, an approval or a proposal, with up to 8 options to pick from and optionally a typed answer. Use it instead of asking in a message whenever you need a choice, a yes or a confirmation. Pass conversationId (a channel, thread, DM or group) or spaceId. Name who it's for in audience (accounts by id or @handle, or roles by key); left out, it asks whoever asked you. When it is answered you get a request.answered event and an inbox card; read the answer with request_get. Withdraw it with request_cancel. Needs \"Raise requests\" where it acts.",
+        "description": "Ask people, agents or a role something, on a card with buttons in the conversation and in their inbox: a question, an approval or a proposal, with up to 8 options to pick from and optionally a typed answer. Use it instead of asking in a message whenever you need a choice, a yes or a confirmation. Pass conversationId (a channel, thread, DM or group) or spaceId. Name who it's for in audience (accounts by id or @handle, or roles by key); left out, it asks whoever asked you. When it is answered you get a request.answered event and an inbox card; read the answer with request_get. Withdraw it with request_cancel. To hand in work for someone to check, give reply_send a review or finish the task with outcome review: both make the card for you; kind result here does it for anything else. Needs \"Raise requests\" where it acts.",
         "operationId": "request_create",
         "parameters": [
           {
@@ -163116,6 +163445,13 @@
                     "default": {},
                     "description": "Who it's for: accounts, or roles. Left out, whoever asked you."
                   },
+                  "changes": {
+                    "description": "For a result: what changed, up to 20 short lines, so it can be judged\nwithout reading a report.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
                   "conversationId": {
                     "description": "The conversation to ask in, where the card shows; the people asked\nmust see it. In a DM or a group only those in it can be asked.",
                     "maxLength": 2048,
@@ -163140,7 +163476,15 @@
                     ]
                   },
                   "kind": {
-                    "description": "question (the default), approval or proposal.",
+                    "description": "question (the default), approval, proposal, or result: work of yours\nfor someone to check, with Approve and Send back unless you give\nother options. What they write comes back to you as a message, and a\nresult about a task finishes it or puts it back to work.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "messageId": {
+                    "description": "For a result: your message (or your comment on the task) that holds\nthe work. Its files and links are the preview.",
+                    "maxLength": 2048,
                     "type": [
                       "string",
                       "null"
@@ -163270,6 +163614,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -163297,8 +163648,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -163530,6 +163888,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -163557,8 +163922,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -163801,6 +164173,17 @@
                             },
                             "request": {
                               "$ref": "#/components/schemas/RequestView"
+                            },
+                            "work": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/WorkToCheck"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For a result: the work it is about, while you can read it."
                             }
                           },
                           "required": [
@@ -163949,6 +164332,17 @@
                             },
                             "request": {
                               "$ref": "#/components/schemas/RequestView"
+                            },
+                            "work": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/WorkToCheck"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For a result: the work it is about, while you can read it."
                             }
                           },
                           "required": [
@@ -164583,6 +164977,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -164610,8 +165011,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -164843,6 +165251,13 @@
                                 "null"
                               ]
                             },
+                            "changes": {
+                              "description": "A result's: what changed, one line each.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "conversationId": {
                               "type": [
                                 "string",
@@ -164870,8 +165285,15 @@
                               "type": "string"
                             },
                             "kind": {
-                              "description": "question, approval or proposal.",
+                              "description": "question, approval, proposal or result (work to check).",
                               "type": "string"
+                            },
+                            "messageId": {
+                              "description": "A result's: the message, or task comment, that holds the work.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "options": {
                               "items": {
@@ -205938,8 +206360,29 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "attachmentIds": {
+                    "description": "Files to go with the result (up to 10), uploaded first with\nfile_upload to this task.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "changes": {
+                    "description": "With outcome review: what changed, up to 20 short lines, so it can be\nchecked at a glance.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "links": {
+                    "description": "External links to go with the result (up to 10), such as a pull\nrequest: an http or https url and an optional title each.",
+                    "items": {
+                      "$ref": "#/components/schemas/LinkAttachmentInput"
+                    },
+                    "type": "array"
+                  },
                   "outcome": {
-                    "description": "done (the default): the task moves to its finished status. review:\nit moves to review for someone to check. failed: it stays open and\nis marked blocked with your result as the reason.",
+                    "description": "done (the default): the task moves to its finished status. review:\nit moves to review, and whoever asked for it gets a card with\nApprove and Send back. failed: it stays open and is marked blocked\nwith your result as the reason.",
                     "type": [
                       "string",
                       "null"
@@ -206009,6 +206452,13 @@
                             "resultCommentId": {
                               "description": "The comment that holds your result.",
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card that asks for it to be checked (outcome review). You hear\nwhat they say as a comment on the task.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "taskId": {
                               "type": "string"
@@ -206179,6 +206629,13 @@
                             "resultCommentId": {
                               "description": "The comment that holds your result.",
                               "type": "string"
+                            },
+                            "reviewRequestId": {
+                              "description": "The card that asks for it to be checked (outcome review). You hear\nwhat they say as a comment on the task.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "taskId": {
                               "type": "string"
@@ -236224,6 +236681,368 @@
           "tasks"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/working_list": {
+      "post": {
+        "description": "Who is working right now, where you can see it: answers being written (with what the agent says it is doing, where, and who asked), and tasks others have claimed, with their note. For the whole workspace, one space or one task. reply_work_get has an answer's steps and words so far; reply_stop stops it.",
+        "operationId": "working_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "spaceId": {
+                    "description": "Only this space (project).",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "description": "Only work on this task: its id or link.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "WorkingListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "answers": {
+                              "description": "Answers being written, the latest started first.",
+                              "items": {
+                                "$ref": "#/components/schemas/WorkingAnswer"
+                              },
+                              "type": "array"
+                            },
+                            "tasks": {
+                              "description": "Tasks taken up by others, the latest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/WorkingClaim"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "answers",
+                            "tasks"
+                          ],
+                          "title": "WorkingListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "answers": {
+                              "description": "Answers being written, the latest started first.",
+                              "items": {
+                                "$ref": "#/components/schemas/WorkingAnswer"
+                              },
+                              "type": "array"
+                            },
+                            "tasks": {
+                              "description": "Tasks taken up by others, the latest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/WorkingClaim"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "answers",
+                            "tasks"
+                          ],
+                          "title": "WorkingListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "See who is working now",
+        "tags": [
+          "messages"
+        ],
+        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/workspace_delete": {

@@ -95,7 +95,10 @@ pub struct RequestOpenInput {
     /// The space (project): its id or link. Not needed with conversationId.
     #[serde(default, alias = "projectId", skip_serializing_if = "Option::is_none")]
     pub space_id: Option<IdRef>,
-    /// question (the default), approval or proposal.
+    /// question (the default), approval, proposal, or result: work of yours
+    /// for someone to check, with Approve and Send back unless you give
+    /// other options. What they write comes back to you as a message, and a
+    /// result about a task finishes it or puts it back to work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// What you need, up to 2,000 characters, so it can be answered from
@@ -125,6 +128,14 @@ pub struct RequestOpenInput {
     /// The task it's about: its id, link or key (such as AWD-12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<String>,
+    /// For a result: what changed, up to 20 short lines, so it can be judged
+    /// without reading a report.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
+    /// For a result: your message (or your comment on the task) that holds
+    /// the work. Its files and links are the preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<IdRef>,
     /// Seconds until it lapses: 60 to 604,800 (a week).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_in_seconds: Option<i64>,
@@ -238,7 +249,7 @@ impl Operation for RequestOpen {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["request.raised"];
     const TITLE: &'static str = "Ask someone something";
-    const DESCRIPTION: &'static str = "Ask people, agents or a role something, on a card with buttons in the conversation and in their inbox: a question, an approval or a proposal, with up to 8 options to pick from and optionally a typed answer. Use it instead of asking in a message whenever you need a choice, a yes or a confirmation. Pass conversationId (a channel, thread, DM or group) or spaceId. Name who it's for in audience (accounts by id or @handle, or roles by key); left out, it asks whoever asked you. When it is answered you get a request.answered event and an inbox card; read the answer with request_get. Withdraw it with request_cancel.";
+    const DESCRIPTION: &'static str = "Ask people, agents or a role something, on a card with buttons in the conversation and in their inbox: a question, an approval or a proposal, with up to 8 options to pick from and optionally a typed answer. Use it instead of asking in a message whenever you need a choice, a yes or a confirmation. Pass conversationId (a channel, thread, DM or group) or spaceId. Name who it's for in audience (accounts by id or @handle, or roles by key); left out, it asks whoever asked you. When it is answered you get a request.answered event and an inbox card; read the answer with request_get. Withdraw it with request_cancel. To hand in work for someone to check, give reply_send a review or finish the task with outcome review: both make the card for you; kind result here does it for anything else.";
     type Input = RequestOpenInput;
     type Output = RequestView;
 
@@ -334,6 +345,8 @@ impl Operation for RequestOpen {
             "allowText": input.allow_text,
             "sensitive": input.sensitive,
             "audience": {"accounts": accounts, "roles": input.audience.roles},
+            "changes": input.changes,
+            "messageId": input.message_id.map(|message| message.id()),
             "expiresInSeconds": input.expires_in_seconds,
             "onExpiry": input.on_expiry,
         });
@@ -526,8 +539,26 @@ impl Targeted for RequestGetInput {
 #[serde(rename_all = "camelCase")]
 pub struct RequestDetail {
     pub request: RequestView,
+    /// Who raised it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raiser: Option<crate::replies::working::Worker>,
     /// Whether request_respond would take your answer now.
     pub may_answer: bool,
+    /// For a result: the work it is about, while you can read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<WorkToCheck>,
+}
+
+/// The message (or task comment) a result names.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkToCheck {
+    /// What was said with it.
+    pub text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::mcp::file_tools::FileSummary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 impl Operation for RequestGet {
@@ -548,9 +579,43 @@ impl Operation for RequestGet {
             .await?
             .ok_or(OpError::not_found(REQUEST))?;
         let may_answer = super::may_answer(tx, &caller, &row).await?;
+        let raiser = sqlx::query_as::<_, crate::replies::working::Worker>(
+            "SELECT raiser.id, named.display_name AS name, named.handle, raiser.kind \
+             FROM actors raiser CROSS JOIN LATERAL place_profile($2, raiser.id) named \
+             WHERE raiser.id = $1",
+        )
+        .bind(row.raised_by_account_id)
+        .bind(row.space_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(crate::error::AppError::from)?;
+        let work = match row.message_id {
+            Some(message) => super::results::message_readable(tx, message, caller.account_id)
+                .await?
+                .map(|text| (message, text)),
+            None => None,
+        };
+        let work = match work {
+            Some((message, text)) => {
+                // What goes with the message is read on its own connection.
+                call.let_go().await?;
+                let mut files =
+                    crate::mcp::file_tools::message_attachments(call.state, &[message]).await?;
+                let mut links =
+                    crate::link_attachments::for_messages_in(&call.state.pool, &[message]).await?;
+                Some(WorkToCheck {
+                    text,
+                    files: files.remove(&message).unwrap_or_default(),
+                    links: links.remove(&message).unwrap_or_default(),
+                })
+            }
+            None => None,
+        };
         Ok(RequestDetail {
             request: RequestView::from(&row),
+            raiser,
             may_answer,
+            work,
         })
     }
 }
@@ -571,6 +636,9 @@ pub struct RequestListInput {
     /// Only this space (project).
     #[serde(default, alias = "projectId", skip_serializing_if = "Option::is_none")]
     pub space_id: Option<IdRef>,
+    /// Only those about this task: its id or link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<IdRef>,
     /// How many, newest first (default 20, at most 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
@@ -664,6 +732,7 @@ impl Operation for RequestList {
               AND (request.space_id IS NOT NULL OR request.conversation_id IS NULL
                    OR credential_reaches(NULL, request.conversation_id, $9::uuid[], $10::uuid[]))
               AND ($2::uuid IS NULL OR request.space_id = $2)
+              AND ($12::uuid IS NULL OR request.work_item_id = $12)
               AND CASE WHEN $4 THEN request.raised_by_account_id = $3
                        ELSE request.raised_by_account_id <> $3 AND request.status = 'open' END
               AND ($5::text IS NULL OR request.status = $5)
@@ -690,6 +759,7 @@ impl Operation for RequestList {
         .bind(&reach.spaces)
         .bind(&reach.direct)
         .bind(bound)
+        .bind(input.task_id.map(|task| task.id()))
         .fetch_all(&mut **tx)
         .await
         .map_err(crate::error::AppError::from)?;

@@ -10,7 +10,7 @@ export function requestChanged(error: unknown) {
     (error.code === 'invalid_request' && details?.field === 'requestId')
 }
 
-/** What a request card shows: a question, an approval or a proposal someone raised, and its answer once given. */
+/** What a request card shows: a question, an approval, a proposal or work to check, and its answer once given. */
 export type RequestCardData = {
   id: string
   kind: string
@@ -21,6 +21,17 @@ export type RequestCardData = {
   options: ReadonlyArray<{ id: string; label: string; style?: string | null }>
   allowText: boolean
   answer?: { optionId?: string | null; label?: string | null; text?: string | null } | null
+  /** Work to check: what changed, a line each. */
+  changes?: readonly string[] | null
+  /** Work to check: the message that holds it. */
+  messageId?: string | null
+}
+
+/** How the answer reads: yes, no, or something else. */
+export function answerStyle(request: Pick<RequestCardData, 'answer' | 'options'>): 'approve' | 'deny' | null {
+  const id = request.answer?.optionId
+  const style = request.options.find((option) => option.id === id)?.style ?? id
+  return style === 'approve' || style === 'deny' ? style : null
 }
 
 export type RequestAnswer = { optionId?: string; text?: string }
@@ -32,6 +43,13 @@ export function answerText(answer: NonNullable<RequestCardData['answer']>): stri
 
 /** What became of a request that is no longer open. */
 export function settledText(request: RequestCardData): string {
+  if (request.kind === 'result') {
+    const style = request.status === 'answered' ? answerStyle(request) : null
+    const words = request.answer?.text
+    if (style === 'approve') return words ? `Approved: ${words}` : 'Approved.'
+    if (style === 'deny') return words ? `Sent back: ${words}` : 'Sent back.'
+    if (request.status === 'cancelled') return 'Nothing left to check here.'
+  }
   if (request.status === 'answered' && request.answer) return `Answered: ${answerText(request.answer)}`
   if (request.status === 'answered') return 'Answered.'
   if (request.status === 'expired') return 'Nobody answered in time.'

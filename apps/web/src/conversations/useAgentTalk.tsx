@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { SegmentedControl } from '../ui'
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
-import { LiveAnswers, SettledQuestion } from './LiveAnswers'
+import { LiveAnswers, OpenQuestion, SettledQuestion } from './LiveAnswers'
 import { answeringHere, groupReplyRequests } from './replyStatusModel'
 import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, ReplyRequest, WhileWorking } from './types'
 import './live.css'
@@ -64,7 +64,13 @@ export function useAgentTalk({
     [conversationId, replyRequests, showsAnswers],
   )
   // A run's requests are shown with its run (ApprovalCard).
-  const questions = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
+  const open = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
+  // Work to check stands under the message that holds it, once that is loaded.
+  const said = useMemo(() => {
+    const wanted = new Set(open.flatMap((request) => (request.messageId ? [request.messageId] : [])))
+    return new Map(entries.flatMap(({ message }) => (message && wanted.has(message.id) && !message.removed ? [[message.id, message.plainText] as const] : [])))
+  }, [entries, open])
+  const questions = useMemo(() => open.filter((request) => !request.messageId || !said.has(request.messageId)), [open, said])
   const notes = useMemo<TimelineNote[]>(
     () =>
       requests
@@ -74,8 +80,17 @@ export function useAgentTalk({
           at: request.answeredAt ?? request.createdAt,
           node: <SettledQuestion actors={actors} request={request} />,
         }))
+        .concat(
+          open
+            .filter((request) => request.messageId && said.has(request.messageId))
+            .map((request) => ({
+              id: request.id,
+              at: request.createdAt,
+              node: <OpenQuestion actor={actors(request.raisedBy)} onAnswered={refetch} request={request} said={said.get(request.messageId ?? '')} />,
+            })),
+        )
         .sort((left, right) => Date.parse(left.at) - Date.parse(right.at)),
-    [actors, requests],
+    [actors, open, refetch, requests, said],
   )
 
   const stop = (requestId: string) => stopReplyRequest(requestId).then(refetch)
@@ -111,7 +126,7 @@ export function useAgentTalk({
       />
     ),
     /** Changes when a row is added or goes. */
-    liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${questions.map((question) => question.id).join()}`,
+    liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${open.map((question) => question.id).join()}`,
     /** Settled questions, for `TimelineEntries`. */
     notes,
     /** Statuses under the messages they're about. */

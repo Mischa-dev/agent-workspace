@@ -2522,6 +2522,7 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 let what = match row.request_kind.as_deref() {
                     Some("approval") => "needs your approval",
                     Some("proposal") => "has a proposal for you",
+                    Some("result") => "has work for you to check",
                     _ => "has a question for you",
                 };
                 match (&row.conversation_id, &row.work_item_key) {
@@ -2537,6 +2538,9 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
         kind::REQUEST_ANSWERED => (
             match row.request_status.as_deref() {
                 Some("expired") => format!("Nobody answered your request in {place} in time"),
+                _ if row.request_kind.as_deref() == Some("result") => {
+                    format!("{who} checked your work in {place}")
+                }
                 _ => format!("{who} answered your request in {place}"),
             },
             row.request_title

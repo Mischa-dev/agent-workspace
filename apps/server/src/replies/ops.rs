@@ -34,6 +34,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ReplyProgressReport>()
         .add::<ReplyStream>()
         .add::<ReplyWorkGet>()
+        .add::<super::working::WorkingList>()
         .add::<ReplyPass>()
         .add::<ReplyRelease>()
         .add::<ReplyStop>()
@@ -339,6 +340,12 @@ pub(crate) struct ReplySendInput {
     /// still hold, or haven't claimed yet, closes as answered by this reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub also_answers: Option<Vec<String>>,
+    /// With a final reply that hands in work: ask whoever asked you to check
+    /// it. They get a card with what changed, the reply's files and links,
+    /// and Approve and Send back. What they write comes back to you as their
+    /// next message. Leave it out for an ordinary answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<replies::ReviewArguments>,
 }
 
 impl Targeted for ReplySendInput {
@@ -389,6 +396,7 @@ impl Operation for ReplySend {
                         attachment_ids: input.attachment_ids,
                         links: input.links,
                         also_answers: input.also_answers,
+                        review: input.review,
                         client_request_id: call.ctx.request_id.clone(),
                     },
                 ),

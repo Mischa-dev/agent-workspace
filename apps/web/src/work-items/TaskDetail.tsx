@@ -62,6 +62,7 @@ const LinkedWhiteboards = lazy(() =>
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
+const TaskWork = lazy(() => import('./TaskWork').then((module) => ({ default: module.TaskWork })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
 // What to do about a save that stopped loads only when one does.
@@ -268,6 +269,7 @@ function TaskDetailBody({
     whiteboards: experience.shows('area.whiteboards'),
     runs: experience.shows('task.runs'),
     wakes: experience.shows('task.wakes'),
+    liveWork: experience.shows('task.live_work'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
@@ -426,6 +428,11 @@ function TaskDetailBody({
         <BlockerPriorityNotice item={item} onDone={() => setRaised(null)} priority={raisedTo} />
       ) : null}
       <ClaimNotice item={item} projectArchived={projectArchived} />
+      {shown.liveWork ? (
+        <Suspense fallback={null}>
+          <TaskWork taskId={item.id} />
+        </Suspense>
+      ) : null}
       {item.blocked ? (
         <BlockedNotice blocked={item.blocked} onUnblock={disabled ? undefined : () => save.save('blocked', { blockedReason: null })} />
       ) : null}

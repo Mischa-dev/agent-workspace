@@ -1,0 +1,161 @@
+/* An agent's work watched from anywhere (AWD-350): a line that opens into
+   what it was asked, its steps and words, and a way to step in. */
+
+.aw-working {
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.aw-working + .aw-working {
+  margin-top: var(--space-2);
+}
+
+.aw-working__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-right: var(--space-3);
+}
+
+.aw-working__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font: var(--t-ui);
+  color: var(--content-fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-working__toggle:hover {
+  background: var(--content-hover);
+}
+
+.aw-working__toggle > svg {
+  flex: none;
+  color: var(--content-fg-muted);
+}
+
+.aw-working__words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.aw-working__who,
+.aw-working__doing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-working__who strong {
+  font: var(--t-ui-strong);
+}
+
+.aw-working__doing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-working__doing.is-waiting {
+  color: var(--warning);
+}
+
+.aw-working__open {
+  flex: none;
+  font: var(--t-small);
+}
+
+.aw-working__watch {
+  padding: var(--space-3);
+  border-top: 1px solid var(--content-border);
+}
+
+.aw-watch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.aw-watch__asked {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-watch__asked strong {
+  font: var(--t-small-strong, var(--t-small));
+  color: var(--content-fg);
+}
+
+.aw-watch__asked q {
+  display: block;
+  margin-top: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--content-border);
+  color: var(--content-fg);
+  overflow-wrap: anywhere;
+  quotes: none;
+}
+
+/* The answer sits in the view, not in a timeline: no gutters of its own. */
+.aw-watch .aw-msg {
+  padding: 0;
+}
+
+.aw-watch__tell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1-5) var(--space-2);
+}
+
+.aw-watch__tell .aw-field {
+  display: contents;
+}
+
+.aw-watch__tell .aw-field__label,
+.aw-watch__note {
+  grid-column: 1 / -1;
+}
+
+.aw-watch__note {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-watch__note:empty {
+  display: none;
+}
+
+.aw-watch__note.is-failed {
+  color: var(--danger);
+}
+
+.aw-watch__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font: var(--t-ui);
+  color: var(--content-fg);
+}
+
+.aw-watch__done svg {
+  flex: none;
+  color: var(--content-fg-muted);
+}

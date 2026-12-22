@@ -54,6 +54,7 @@
     "reply_progress_report": "create",
     "reply_stream": "change",
     "reply_work_get": "query",
+    "working_list": "query",
     "reply_pass": "change",
     "reply_release": "change",
     "reply_reason_get": "query",

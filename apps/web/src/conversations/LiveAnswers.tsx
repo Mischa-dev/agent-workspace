@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import { useLiveReply } from '../realtime/realtimeContext'
 import { ActivityRow, ActorTag, Avatar, Button, Dots, Icon, actorKind, countLabel, describeError } from '../ui'
 import { Markdown } from '../ui/markdown/Markdown'
 import { RequestAsker, RequestCard } from '../pieces/RequestCard'
-import { answerText } from '../pieces/requestModel'
+import { answerStyle, answerText } from '../pieces/requestModel'
 import { LiveSteps } from './AnswerSteps'
 import { answerNow, workedFor } from './liveReplies'
 import type { ConversationActor, ConversationRequest, ReplyRequest } from './types'
@@ -50,20 +50,26 @@ function useSeconds(from: string | null | undefined) {
   return Number.isFinite(start) ? Math.max(0, (now - start) / 1_000) : null
 }
 
+/** What a live answer needs to know of its request. */
+export type AnswerInProgress = Pick<ReplyRequest, 'id' | 'agent' | 'generation' | 'draft' | 'progress' | 'steps' | 'stepCount' | 'claimedAt'>
+
 /**
  * One agent answering now: who it is, one line saying what it is doing,
  * that line's steps when opened, and its words as they are written. The
  * finished message takes its place.
  */
-function LiveAnswer({
+export function LiveAnswer({
   asks,
   onStop,
   request,
+  stepsOpen = false,
 }: {
   /** It has a question open here: what it is doing is waiting. */
   asks: 'you' | 'someone' | null
   onStop?: (requestId: string) => Promise<unknown>
-  request: ReplyRequest
+  request: AnswerInProgress
+  /** Its steps show from the start, where someone came to watch. */
+  stepsOpen?: boolean
 }) {
   const heard = useLiveReply(request.id)
   const now = answerNow(
@@ -78,7 +84,7 @@ function LiveAnswer({
   )
   const words = useFlowing(now.text)
   const seconds = useSeconds(request.claimedAt)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(stepsOpen)
   const [stopping, setStopping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const steps = useId()
@@ -156,11 +162,23 @@ function LiveAnswer({
 }
 
 /** A question waiting here, with who asks it. */
-function OpenQuestion({ actor, onAnswered, request }: { actor: ConversationActor | null; onAnswered: () => Promise<unknown>; request: ConversationRequest }) {
-  const card = useRef<HTMLDivElement>(null)
+export function OpenQuestion({
+  actor,
+  onAnswered,
+  request,
+  said,
+}: {
+  actor: ConversationActor | null
+  onAnswered: () => Promise<unknown>
+  request: ConversationRequest
+  /** Work to check: the words of the message right above, which holds it. */
+  said?: string
+}) {
   const name = actor?.displayName ?? 'Someone'
+  // A title that only repeats how the message above starts says it twice.
+  const shown = said !== undefined && repeats(request.title, said) ? { ...request, title: 'Ready for you to check' } : request
   return (
-    <div className="aw-timeline__card aw-live__question" ref={card}>
+    <div className="aw-timeline__card aw-live__question">
       <RequestCard
         canAnswer={request.mayAnswer}
         heading={<RequestAsker actor={{ kind: actorKind(actor?.kind ?? ''), name, seed: actor?.id ?? request.raisedBy }} kind={request.kind} />}
@@ -168,7 +186,7 @@ function OpenQuestion({ actor, onAnswered, request }: { actor: ConversationActor
           await onAnswered()
         }}
         onRefresh={onAnswered}
-        request={request}
+        request={shown}
         titleAs="h3"
         waitingNote="Waiting for the person asked."
       />
@@ -176,11 +194,23 @@ function OpenQuestion({ actor, onAnswered, request }: { actor: ConversationActor
   )
 }
 
+const plain = (text: string) => text.replace(/[*_`#>…]/g, '').replace(/\s+/g, ' ').trim()
+const repeats = (title: string, said: string) => plain(said).startsWith(plain(title))
+
 /** What became of a question, as one line where it was asked. */
 export function SettledQuestion({ actors, request }: { actors: (id: string) => ConversationActor | null; request: ConversationRequest }) {
   const asker = actors(request.raisedBy)?.displayName ?? 'Someone'
   const by = request.answeredBy ? (actors(request.answeredBy)?.displayName ?? 'someone') : null
-  const denied = request.answer?.optionId === 'deny' || request.options.find((option) => option.id === request.answer?.optionId)?.style === 'deny'
+  const denied = answerStyle(request) === 'deny'
+  if (request.kind === 'result' && request.status === 'answered' && answerStyle(request)) {
+    return (
+      <div data-part="settled-question">
+        <ActivityRow actor={by ?? 'Someone'} compact createdAt={request.answeredAt ?? request.createdAt} icon={denied ? 'undo' : 'check'}>
+          {denied ? 'sent back' : 'approved'} “{request.title}”
+        </ActivityRow>
+      </div>
+    )
+  }
   const became =
     request.status === 'answered' && request.answer
       ? `${answerText(request.answer)}${by ? `, by ${by}` : ''}`
@@ -192,7 +222,7 @@ export function SettledQuestion({ actors, request }: { actors: (id: string) => C
   return (
     <div data-part="settled-question">
       <ActivityRow actor={asker} compact createdAt={request.answeredAt ?? request.createdAt} icon={request.status !== 'answered' ? 'circle-minus' : denied ? 'x' : 'check'}>
-        asked “{request.title}” · {became}
+        {request.kind === 'result' ? 'handed in' : 'asked'} “{request.title}” · {became}
       </ActivityRow>
     </div>
   )

@@ -39,6 +39,7 @@ export const PART_IDS = [
   'task.criteria',
   'task.drafting',
   'task.pull_requests',
+  'task.live_work',
   'task.wakes',
   'task.runs',
   'task.suggestions',

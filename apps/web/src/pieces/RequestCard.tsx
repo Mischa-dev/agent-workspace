@@ -7,6 +7,8 @@ import { Avatar, Banner, Button, Decision, StatusChip, TextArea, eventLabel, typ
 import { Markdown } from '../ui/markdown'
 import { keepReplyInView } from '../ui/keepReplyInView'
 import { useTextareaHeight } from '../ui/useTextareaHeight'
+import type { HandedIn } from './resultModel'
+import { ResultChanges, ResultPreview } from './ResultWork'
 import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
 import './request.css'
 
@@ -35,6 +37,8 @@ type RequestProps<Receipt extends RequestCardData> = {
   /** `card` stands on its own (a thread, a run); `inline` sits inside something that already frames it (an inbox item). */
   variant?: 'card' | 'inline'
   waitingNote?: string
+  /** Work to check, where the message that holds it isn't on screen. */
+  work?: HandedIn | null
 }
 
 /**
@@ -67,6 +71,7 @@ export function RequestView<Receipt extends RequestCardData>({
   onRefresh,
   variant = 'card',
   waitingNote = 'Waiting for a reply from the person or agent asked.',
+  work,
 }: RequestProps<Receipt> & {
   respond: (answer: RequestAnswer, requestId: string) => Promise<Receipt>
 }) {
@@ -80,14 +85,21 @@ export function RequestView<Receipt extends RequestCardData>({
   // One request id per answer, kept across a retry of the same answer.
   const pending = useRef<{ signature: string; id: string } | null>(null)
   const open = request.status === 'open'
-  const question = request.kind !== 'approval'
+  const result = request.kind === 'result'
+  const question = request.kind !== 'approval' && !result
   const typed = text.trim()
   // With answers offered, writing your own is one press away.
   const [writing, setWriting] = useState(false)
   const reply = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const mayWrite = open && canAnswer && (request.allowText || !request.options.length)
+  // Work sent back without a word can't be put right: the words come first.
+  const sendsBack = result && request.allowText ? request.options.find(isDeny) : undefined
   const allowsText = mayWrite && (writing || Boolean(text) || !request.options.length)
+  const write = () => {
+    setWriting(true)
+    window.requestAnimationFrame(() => input.current?.focus())
+  }
   useTextareaHeight(input, allowsText ? text : null)
   useEffect(() => keepReplyInView(input.current, reply.current), [allowsText])
 
@@ -138,11 +150,11 @@ export function RequestView<Receipt extends RequestCardData>({
         data-part="request-form"
         onSubmit={(event) => {
           event.preventDefault()
-          if (typed) void send('text', { text: typed })
+          if (typed) void send('text', sendsBack ? { optionId: sendsBack.id, text: typed } : { text: typed })
         }}
         ref={form}
       >
-        {request.options.length ? (
+        {request.options.length && !(sendsBack && allowsText) ? (
           <div aria-label={question ? 'Suggested answers' : 'Answers'} className="aw-request__options" data-part="request-options" role="group">
             {/* An offered answer is an answer: it sends straight away, with any words typed. */}
             {request.options.map((option, index) => (
@@ -151,20 +163,20 @@ export function RequestView<Receipt extends RequestCardData>({
                 data-request-approve={isApprove(option) || undefined}
                 disabled={busy !== null}
                 key={option.id}
-                onClick={() => void send(`option:${option.id}`, typed ? { optionId: option.id, text: typed } : { optionId: option.id })}
+                onClick={() => {
+                  if (option === sendsBack) write()
+                  else void send(`option:${option.id}`, typed ? { optionId: option.id, text: typed } : { optionId: option.id })
+                }}
                 type="button"
-                variant={isDeny(option) ? 'danger' : isApprove(option) || index === 0 ? 'primary' : 'secondary'}
+                variant={option === sendsBack ? 'secondary' : isDeny(option) ? 'danger' : isApprove(option) || index === 0 ? 'primary' : 'secondary'}
               >
                 {option.label}
               </Button>
             ))}
-            {mayWrite && !allowsText ? (
+            {mayWrite && !allowsText && !sendsBack ? (
               <Button
                 disabled={busy !== null}
-                onClick={() => {
-                  setWriting(true)
-                  window.requestAnimationFrame(() => input.current?.focus())
-                }}
+                onClick={write}
                 type="button"
                 variant="ghost"
               >
@@ -177,23 +189,42 @@ export function RequestView<Receipt extends RequestCardData>({
           <div className="aw-request__reply" ref={reply}>
             <TextArea
               disabled={busy !== null}
-              hint={request.options.length ? 'Choosing an answer sends your note too.' : undefined}
-              label={request.options.length ? 'Or answer in your own words' : 'Your answer'}
+              hint={request.options.length && !sendsBack ? 'Choosing an answer sends your note too.' : undefined}
+              label={sendsBack ? 'What should change?' : request.options.length ? 'Or answer in your own words' : 'Your answer'}
               maxLength={4000}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && typed && !event.nativeEvent.isComposing && !event.repeat) {
                   event.preventDefault()
-                  void send('text', { text: typed })
+                  form.current?.requestSubmit()
                 }
               }}
               ref={input}
               rows={request.options.length ? 1 : 3}
               value={text}
             />
-            <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
-              Send
-            </Button>
+            {sendsBack ? (
+              <div className="aw-request__options aw-request__sendback">
+                <Button busy={busy === 'text'} disabled={busy !== null || !typed} type="submit" variant="primary">
+                  {sendsBack.label}
+                </Button>
+                <Button
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setWriting(false)
+                    setText('')
+                  }}
+                  type="button"
+                  variant="ghost"
+                >
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
+                Send
+              </Button>
+            )}
           </div>
         ) : null}
       </form>
@@ -210,20 +241,22 @@ export function RequestView<Receipt extends RequestCardData>({
     <Decision
       aria-busy={busy !== null}
       attention={open && canAnswer}
-      className="aw-request"
+      className={result ? 'aw-request aw-result' : 'aw-request'}
       context={heading}
       data-part="request-card"
       data-status={request.status}
       status={
         variant === 'card' && open && canAnswer ? (
-          <StatusChip icon={question ? 'circle-help' : 'shield-check'} tone="warning">
-            Needs you
+          <StatusChip icon={result ? 'checklist' : question ? 'circle-help' : 'shield-check'} tone="warning">
+            {result ? 'Ready to check' : 'Needs you'}
           </StatusChip>
         ) : null
       }
       title={request.title}
       titleAs={titleAs}
     >
+      {result ? <ResultChanges changes={request.changes ?? []} /> : null}
+      {work ? <ResultPreview title={request.title} work={work} /> : null}
       {request.detail && request.detail !== request.title ? <Markdown className="aw-request__detail" source={request.detail} /> : null}
       {body}
     </Decision>

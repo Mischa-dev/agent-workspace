@@ -6854,7 +6854,8 @@
     "destructive": false,
     "emits": [
       "task.commented",
-      "task.updated"
+      "task.updated",
+      "request.raised"
     ],
     "idempotent": true,
     "kind": "create",
@@ -7995,6 +7996,20 @@
     "preview": false,
     "proposable": false,
     "title": "Update workflow"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "working_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See who is working now"
   },
   {
     "automation": true,

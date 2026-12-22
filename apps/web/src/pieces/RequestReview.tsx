@@ -3,11 +3,13 @@ import { useState, type ReactNode } from 'react'
 
 import { isUnavailable } from '../api/errors'
 import { opQuery } from '../api/ops'
-import { Banner, Button, Decision } from '../ui'
-import { RequestCard, type RequestCardData } from './RequestCard'
+import { Banner, Button, Decision, actorKind } from '../ui'
+import { handedIn } from './resultModel'
+import { RequestAsker, RequestCard, type RequestCardData } from './RequestCard'
 
 type ReviewProps = {
   summary: Pick<RequestCardData, 'id' | 'title'> | RequestCardData
+  /** Who asks and what for; left out, whoever raised it is named. */
   heading?: ReactNode
   titleAs?: 'h2' | 'h3'
   defer?: boolean
@@ -46,14 +48,15 @@ function ResolvedRequest({ summary, heading, titleAs, onAnswered, variant }: Rev
     return (
       <RequestCard
         canAnswer={data.mayAnswer}
-        heading={heading}
+        heading={heading ?? (data.raiser ? <RequestAsker actor={{ kind: actorKind(data.raiser.kind), name: data.raiser.name, seed: data.raiser.id }} kind={data.request.kind} /> : undefined)}
         key={summary.id}
         onAnswered={(answer) => {
-          client.setQueryData(options.queryKey, { request: answer, mayAnswer: false })
+          client.setQueryData(options.queryKey, { ...data, request: answer, mayAnswer: false })
           return onAnswered()
         }}
         onRefresh={() => query.refetch()}
         request={data.request}
+        work={handedIn(data.work)}
         titleAs={titleAs}
         variant={variant}
       />

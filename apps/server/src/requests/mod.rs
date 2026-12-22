@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::{error::AppError, runs::store::RunRow};
 
 pub mod ops;
+pub(crate) mod results;
 
 /// The most requests a run may have open at once.
 pub const MAX_OPEN_PER_RUN: i64 = 200;
@@ -32,7 +33,8 @@ pub const REQUEST_COLUMNS: &str = r#"
     request.addressed_account_ids, request.addressed_role_keys, request.addressed_group_ids,
     request.status, request.answer, request.answered_by_account_id, request.answered_via_app_id,
     request.answered_at, request.delivered_at, request.expires_at, request.on_expiry,
-    request.version, request.created_at, request.updated_at
+    request.version, request.created_at, request.updated_at,
+    request.changes, request.message_id
 "#;
 
 /// One `requests` row.
@@ -70,6 +72,10 @@ pub struct RequestRow {
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// A result's: what changed, one line each.
+    pub changes: Value,
+    /// A result's: the message that holds the work.
+    pub message_id: Option<Uuid>,
 }
 
 /// Why a request couldn't be opened: the field and what to do.
@@ -219,10 +225,11 @@ pub async fn open(
         None | Some("question") => "question",
         Some("approval") => "approval",
         Some("proposal") => "proposal",
+        Some(results::KIND) => results::KIND,
         Some(_) => {
             return Err(refused(
                 field,
-                "Ask a question, an approval or a proposal (kind).",
+                "Ask a question, an approval or a proposal, or hand in a result (kind).",
             ));
         }
     };
@@ -272,10 +279,29 @@ pub async fn open(
         }
         Some(_) => return Err(refused(field, "Give at most 8 options.")),
     };
+    let result = kind == results::KIND;
+    let options = if result && options.is_empty() {
+        results::usual_options()
+    } else {
+        options
+    };
+    let changes = results::clean_changes(request.get("changes")).ok_or_else(|| {
+        refused(
+            field,
+            "Give at most 20 changes, each one line of up to 300 characters.",
+        )
+    })?;
+    let message_id = text(request.get("messageId")).and_then(|id| id.parse::<Uuid>().ok());
+    if !result && (!changes.is_empty() || message_id.is_some()) {
+        return Err(refused(
+            field,
+            "Only a result says what changed (changes) and which message holds it (messageId).",
+        ));
+    }
     let allow_text = request
         .get("allowText")
         .and_then(Value::as_bool)
-        .unwrap_or(kind == "question" || options.is_empty());
+        .unwrap_or(kind == "question" || result || options.is_empty());
     if options.is_empty() && !allow_text {
         return Err(refused(
             field,
@@ -385,6 +411,21 @@ pub async fn open(
             ));
         }
     }
+    if let Some(message) = message_id
+        && !results::holds_the_work(
+            transaction,
+            message,
+            origin.account_id,
+            origin.conversation_id,
+            origin.work_item_id,
+        )
+        .await?
+    {
+        return Err(refused(
+            field,
+            "messageId is a message of yours in that conversation, or a comment of yours on that task.",
+        ));
+    }
     let expires_at = match request.get("expiresInSeconds").and_then(Value::as_i64) {
         None => None,
         Some(seconds) if (60..=7 * 86_400).contains(&seconds) => {
@@ -445,6 +486,9 @@ pub async fn open(
             ));
         }
     }
+    if result && let Some(task) = origin.work_item_id {
+        results::replace_on_task(transaction, task, origin.account_id).await?;
+    }
     let request_id = Uuid::now_v7();
     sqlx::query(
         r#"
@@ -452,10 +496,10 @@ pub async fn open(
             id, workspace_id, space_id, kind, raised_by_account_id, run_id, host_request_ref,
             client_request_id, conversation_id, work_item_id, title, detail, options,
             allow_text, answer_permission, addressed_account_ids, addressed_role_keys,
-            expires_at, on_expiry, subject_kind, subject_id
+            expires_at, on_expiry, subject_kind, subject_id, changes, message_id
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                $19, $20, $21)
+                $19, $20, $21, $22, $23)
         "#,
     )
     .bind(request_id)
@@ -499,6 +543,8 @@ pub async fn open(
     .bind(on_expiry)
     .bind(origin.subject.map(|(kind, _)| kind))
     .bind(origin.subject.map(|(_, id)| id))
+    .bind(serde_json::json!(changes))
+    .bind(message_id)
     .execute(&mut **transaction)
     .await?;
     stage_event(
@@ -513,6 +559,9 @@ pub async fn open(
         origin.account_id,
     )
     .await?;
+    if origin.conversation_id.is_none() {
+        results::announce(transaction, origin.space_id, message_id).await?;
+    }
     Ok(Raised {
         request_id,
         client_request_id,
@@ -743,7 +792,7 @@ pub struct RequestAnswerView {
 pub struct RequestView {
     #[schemars(with = "String")]
     pub id: Uuid,
-    /// question, approval or proposal.
+    /// question, approval, proposal or result (work to check).
     pub kind: String,
     /// open, answered, expired, cancelled or superseded.
     pub status: String,
@@ -782,6 +831,13 @@ pub struct RequestView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// A result's: what changed, one line each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
+    /// A result's: the message, or task comment, that holds the work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub message_id: Option<Uuid>,
     /// Pass it as expectedVersion to answer only what you read.
     pub version: i64,
 }
@@ -830,6 +886,8 @@ impl From<&RequestRow> for RequestView {
             answered_at: row.answered_at,
             expires_at: row.expires_at,
             created_at: row.created_at,
+            changes: serde_json::from_value(row.changes.clone()).unwrap_or_default(),
+            message_id: row.message_id,
             version: row.version,
         }
     }
@@ -1296,6 +1354,9 @@ async fn settle_only(
         by.unwrap_or(row.raised_by_account_id),
     )
     .await?;
+    if row.conversation_id.is_none() {
+        results::announce(transaction, row.space_id, row.message_id).await?;
+    }
     // Its cards have been dealt with.
     let read = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
@@ -1362,6 +1423,9 @@ async fn follow(
     }
     // A run waiting on it goes on, and its host (the built-in one too,
     // A1.16) hears the answer.
+    if row.kind == results::KIND && status == "answered" && by.is_some() {
+        results::answered(transaction, row).await?;
+    }
     if let Some(run_id) = row.run_id {
         let summary = match status {
             "answered" => "Answered.",
@@ -1633,6 +1697,7 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
         Ok(())
     });
     registry.every(EXPIRE_KIND, std::time::Duration::from_secs(60));
+    results::register_jobs(registry);
 }
 
 /// A request on an inbox card.
@@ -1640,7 +1705,7 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
 #[serde(rename_all = "camelCase")]
 pub struct RequestCard {
     pub id: Uuid,
-    /// question, approval or proposal.
+    /// question, approval, proposal or result (work to check).
     pub kind: String,
     /// open, answered, expired, cancelled or superseded.
     pub status: String,

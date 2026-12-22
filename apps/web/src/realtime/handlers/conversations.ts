@@ -89,6 +89,9 @@ const replyRequests: Handler = (event) => {
     room(id),
     // An agent's page lists what it was asked lately.
     opAnswers('agent_settings_get'),
+    // Who is working now, and what waits for an answer, wherever that is shown.
+    opAnswers('working_list'),
+    opAnswers('request_list'),
     // An open "Why?" for a message here says what became of its request.
     {
       id: `op:reply_reason_get:${id}`,
