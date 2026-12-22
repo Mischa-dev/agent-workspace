@@ -38,6 +38,7 @@
     "follow_list": "query",
     "saved_search_set": "change",
     "place_search": "query",
+    "quick_search": "query",
     "custom_emoji_create": "create",
     "custom_emoji_list": "query",
     "custom_emoji_update": "change",
@@ -292,6 +293,7 @@
     ],
     "palette": [
       "r:*",
+      "s:answer",
       "s:everywhere",
       "a:setup",
       "a:pause-notifications:*",
@@ -301,10 +303,11 @@
       "g:home",
       "g:my-space",
       "g:search",
-      "j:*",
       "ss:*",
       "g:appearance",
       "g:settings",
+      "look:*",
+      "light:*",
       "theme:*"
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],

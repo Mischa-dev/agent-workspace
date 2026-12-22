@@ -14511,6 +14511,68 @@
         ],
         "type": "object"
       },
+      "QuickHit": {
+        "properties": {
+          "accountId": {
+            "description": "The person or agent whose face it shows: themselves, or the other one\nin a DM.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "description": "When it last changed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "description": "A task's key, a person's handle, or the space it is in.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "space, channel, dm, group, person, task, page, message, thread,\ndecision, record, whiteboard, sheet, artifact, file or link.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Its address in the web app; none for a person (open your DM with\nthem, or their profile).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snippet": {
+            "description": "Where the words are, between `**` marks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "A thread's or task's status, or \"superseded\" for a replaced decision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
       "RaisedRequestOutput": {
         "properties": {
           "activityId": {
@@ -157728,6 +157790,359 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/quick_search": {
+      "post": {
+        "description": "One short list of what best matches the words typed so far, of every kind: channels, DMs, people, spaces, tasks, pages, messages and the rest, by name and by what's inside them, newer first, each only where you can open it. For more results, dates and filters of their own, use workspace_search.",
+        "operationId": "quick_search",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "description": "How many results: 12 unless said, at most 30.",
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "q": {
+                    "description": "What has been typed so far: words, a name, a task's key (AWD-12), or\nthe search grammar (from:@name, in:#channel, kind:page).",
+                    "type": "string"
+                  },
+                  "spaceId": {
+                    "description": "The space the caller is in: its own things come a little earlier.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "q"
+                ],
+                "title": "QuickSearchInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "hits": {
+                              "items": {
+                                "$ref": "#/components/schemas/QuickHit"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "hits"
+                          ],
+                          "title": "QuickSearchResults",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "hits": {
+                              "items": {
+                                "$ref": "#/components/schemas/QuickHit"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "hits"
+                          ],
+                          "title": "QuickSearchResults",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Quick search",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
     "/api/v2/w/{workspace}/ops/record_create": {
       "post": {
         "description": "Add one record to a collection, with its title and field values by name. Pass fromMessageId to make it from a message: the record links back to the message, takes its first line as the title unless you give one, and with saySo the conversation says you made it. Pass template to start from a record template (record_template_list). Records of a collection that acts like tasks are tasks: use task_create. record_update_many changes many records at once. Needs \"Edit records\" where it acts.",
@@ -189528,7 +189943,7 @@
     },
     "/api/v2/w/{workspace}/ops/search_answer": {
       "post": {
-        "description": "Answer a question from what search finds for you in this workspace, citing each statement's sources by number ([1] is the first source). It reads only what you can see, and uses the workspace's model, so it fails when the workspace has none set up. Narrow it with search filters in the question or a space (projectId).",
+        "description": "Answer a question from what you can find in this workspace, by meaning as well as by words, citing each statement's sources by number ([1] is the first source); related lists the rest of what fits. It reads only what you can see, and uses the workspace's model, so it fails when the workspace has none set up. Narrow it with search filters in the question or a space (projectId).",
         "operationId": "search_answer",
         "parameters": [
           {
@@ -189616,6 +190031,13 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "related": {
+                              "description": "The other results that fit what the question means, best first, for\nreading further.",
+                              "items": {
+                                "$ref": "#/components/schemas/SearchResult"
+                              },
+                              "type": "array"
+                            },
                             "sources": {
                               "description": "The results the answer cites, in the order of their numbers.",
                               "items": {
@@ -189627,6 +190049,7 @@
                           "required": [
                             "answer",
                             "sources",
+                            "related",
                             "read",
                             "provider",
                             "model"
@@ -189782,6 +190205,13 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "related": {
+                              "description": "The other results that fit what the question means, best first, for\nreading further.",
+                              "items": {
+                                "$ref": "#/components/schemas/SearchResult"
+                              },
+                              "type": "array"
+                            },
                             "sources": {
                               "description": "The results the answer cites, in the order of their numbers.",
                               "items": {
@@ -189793,6 +190223,7 @@
                           "required": [
                             "answer",
                             "sources",
+                            "related",
                             "read",
                             "provider",
                             "model"

@@ -25,6 +25,8 @@ function named(method: string, address: string) {
 }
 
 async function askedAlone(page: Page, address: string, shown: (page: Page) => Locator) {
+  // Leave the page before first: one that is cut off while it still loads asks again for what it was waiting for.
+  await page.goto('about:blank')
   const asked: Request[] = []
   let seen = false
   // The page before may still be finishing a read as this one is asked for;
@@ -47,6 +49,7 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
   return asked
     // Writes, such as remembering where someone is, wait for nothing.
     .filter((request) => request.method() === 'GET' || request.url().includes('/ops/'))
+    // Pictures in what's shown, which another test may have posted: the browser fetches those itself, after the page.
     .filter((request) => request.resourceType() !== 'image')
     .filter((request) => !ASIDE.test(new URL(request.url()).pathname))
     .map((request) => named(request.method(), request.url()))
