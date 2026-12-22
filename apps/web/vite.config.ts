@@ -159,9 +159,37 @@ function isWhiteboardChunk(moduleIds: readonly string[]) {
   })
 }
 
+// What the first page always loads: the entry and everything it imports
+// outright. A page loaded later needn't list these among what to fetch with
+// it, and those lists ride in the first page's own download.
+const firstLoad = new Set<string>()
+
+function rememberFirstLoad(): Plugin {
+  return {
+    name: 'remember-first-load',
+    generateBundle: {
+      order: 'pre',
+      handler(_options, bundle) {
+        firstLoad.clear()
+        const add = (file: string) => {
+          const chunk = bundle[file]
+          if (firstLoad.has(file) || chunk?.type !== 'chunk') return
+          firstLoad.add(file)
+          chunk.imports.forEach(add)
+        }
+        for (const chunk of Object.values(bundle)) if (chunk.type === 'chunk' && chunk.isEntry) add(chunk.fileName)
+      },
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), excalidrawAssets(), moduleProjections()],
+  plugins: [rememberFirstLoad(), react(), excalidrawAssets(), moduleProjections()],
   build: {
+    modulePreload: {
+      resolveDependencies: (_file, dependencies, { hostType }) =>
+        hostType === 'js' ? dependencies.filter((file) => !firstLoad.has(file)) : dependencies,
+    },
     rollupOptions: {
       output: {
         chunkFileNames: (chunk) =>

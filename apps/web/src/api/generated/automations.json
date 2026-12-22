@@ -1033,6 +1033,12 @@
   },
   {
     "kind": "change",
+    "module": "messages",
+    "name": "reply_stream",
+    "title": "Show the answer as you write it"
+  },
+  {
+    "kind": "change",
     "module": "code",
     "name": "repository_archive",
     "title": "Archive repository"
@@ -1186,6 +1192,18 @@
     "module": "messages",
     "name": "scheduled_message_update",
     "title": "Change scheduled message"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "server_first_look_set",
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "server_problem_hide",
+    "title": "Hide a server problem"
   },
   {
     "kind": "change",

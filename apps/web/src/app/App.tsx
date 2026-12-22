@@ -8,10 +8,20 @@ import { appRoutes } from './routes'
 
 export { AuthenticatedRouteBoundary } from './boundaries'
 
+/** How long what a page read is kept after you leave it. */
+const KEPT_MS = 30 * 60_000
+/** How long one part's read serves the others on the page. */
+const SHARED_MS = 5_000
+
 function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
+        // A page you come back to shows what it last had at once, and reads it again behind that.
+        gcTime: KEPT_MS,
+        // Several parts of a page read the same thing as each appears; live
+        // changes mark it out of date whatever its age.
+        staleTime: SHARED_MS,
         refetchOnWindowFocus: true,
         retry: 1,
       },

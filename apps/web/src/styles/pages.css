@@ -116,37 +116,6 @@
   overflow-y: auto;
 }
 
-/* A phone's Messages tab: the conversations first, the new message under them. */
-.aw-newchat__body:has(.aw-newchat__recent) {
-  justify-content: flex-start;
-}
-
-.aw-newchat__recent {
-  margin-bottom: auto;
-  padding: var(--space-1) var(--space-3);
-}
-
-.aw-newchat__activity {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  color: var(--content-fg-muted);
-  font: var(--t-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-.aw-newchat__recent .aw-rowlabel__detail {
-  -webkit-line-clamp: 1;
-}
-
-.aw-newchat__recent .aw-row__link {
-  display: block;
-}
-
-.aw-newchat__recent .is-unread .aw-rowlabel__title {
-  font-weight: var(--weight-bold);
-}
-
 .aw-newchat__group {
   max-width: var(--size-measure);
   padding: 0 var(--space-4) var(--space-4);
@@ -303,7 +272,20 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
+}
+
+/* Beside a wide preview there isn't room for a name and its choices on one
+   line, so every row stacks rather than only the ones that happen not to fit. */
+.aw-appearance__controls {
+  container: appearance / inline-size;
+}
+
+@container appearance (max-width: 479px) {
+  .aw-appearance__row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .aw-preset-groups,
@@ -354,13 +336,65 @@
   color: var(--content-fg);
 }
 
+/* Whole looks, each a small picture of the app in it. */
+.aw-looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-3);
+}
+
+.aw-look {
+  display: grid;
+  align-content: start;
+  gap: var(--space-half);
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  text-align: left;
+  transition:
+    border-color var(--duration-fast),
+    translate var(--duration-standard) var(--ease-out);
+}
+
+.aw-look:hover {
+  border-color: var(--control-border);
+}
+
+.aw-look[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.aw-look .aw-mini {
+  height: 104px;
+  grid-template-columns: 30% 1fr;
+}
+
+.aw-look__name {
+  padding: var(--space-2) var(--space-1) 0;
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+}
+
+.aw-look__note {
+  padding: 0 var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
 .aw-mini {
   display: grid;
-  grid-template-columns: 10px 30px 1fr;
+  grid-template-columns: 34px 1fr;
   height: 54px;
   overflow: hidden;
   border-radius: var(--radius-sm);
+  background: var(--sidebar-bg);
   box-shadow: inset 0 0 0 1px var(--content-border);
+}
+
+.aw-mini[data-vivid] {
+  background: color-mix(in oklab, var(--face-iris) var(--who-wash), var(--sidebar-bg));
 }
 
 .aw-mini--split {
@@ -371,38 +405,55 @@
   height: 100%;
   border-radius: 0;
   box-shadow: none;
-  grid-template-columns: 6px 14px 1fr;
-}
-
-.aw-mini__rail {
-  background: var(--rail-bg);
+  grid-template-columns: 18px 1fr;
 }
 
 .aw-mini__side {
   display: grid;
   align-content: start;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-1);
-  background: var(--sidebar-bg);
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-1-5);
 }
 
 .aw-mini__side i {
   height: 3px;
   border-radius: 2px;
   background: var(--sidebar-fg-muted);
+  opacity: 0.55;
 }
 
 .aw-mini__side i:nth-child(2) {
-  height: 6px;
+  height: 7px;
   background: var(--sidebar-active-bg);
+  opacity: 1;
+}
+
+.aw-mini__side i:nth-child(4) {
+  width: 60%;
 }
 
 .aw-mini__main {
   display: grid;
   align-content: start;
   gap: var(--space-1);
+  margin: var(--space-1) var(--space-1) var(--space-1) 0;
   padding: var(--space-2) var(--space-1-5);
+  border-radius: var(--radius-xs);
   background: var(--content-bg);
+  box-shadow: 0 0 0 1px var(--content-border);
+}
+
+.aw-mini[data-corners="round"] .aw-mini__main {
+  border-radius: 9px; /* design-exception: a drawing of the app, a twelfth of its size */
+}
+
+.aw-mini[data-gap="none"] .aw-mini__main {
+  margin: 0;
+  border-radius: 0;
+}
+
+.aw-mini[data-gap="wide"] .aw-mini__main {
+  margin: 7px 7px 7px 0; /* design-exception: a drawing of the app, a twelfth of its size */
 }
 
 .aw-mini__main i {
@@ -422,6 +473,64 @@
   margin-top: var(--space-1);
   border-radius: 2px;
   background: var(--accent);
+}
+
+.aw-mini[data-corners="round"] .aw-mini__main b {
+  border-radius: var(--radius-xs);
+}
+
+.aw-mini--desk,
+.aw-look .aw-mini--desk {
+  grid-template: 12px 1fr 1fr / 26% 1fr 28%;
+  grid-template-areas:
+    "top top top"
+    "left main side"
+    "left main low";
+  gap: 3px;
+  padding: 3px;
+}
+
+.aw-mini__pane {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  padding: 5px; /* design-exception: a drawing of the app, a twelfth of its size */
+  background: var(--content-bg);
+  box-shadow: 0 0 0 1px var(--content-border);
+}
+
+.aw-mini__pane--top {
+  grid-area: top;
+  grid-auto-flow: column;
+  justify-content: start;
+}
+
+.aw-mini__pane--left {
+  grid-area: left;
+}
+
+.aw-mini__pane--main {
+  grid-area: main;
+}
+
+.aw-mini__pane--side {
+  grid-area: side;
+}
+
+.aw-mini__pane--low {
+  grid-area: low;
+}
+
+.aw-mini__pane i {
+  height: 3px;
+  min-width: 12px;
+  background: var(--content-fg-muted);
+  opacity: 0.5;
+}
+
+.aw-mini__pane--main i:first-child {
+  background: var(--accent);
+  opacity: 1;
 }
 
 .aw-contrast ul {
@@ -601,28 +710,13 @@
 
 .aw-themepreview {
   display: grid;
-  grid-template-columns: 48px 136px minmax(0, 1fr);
+  grid-template-columns: 148px minmax(0, 1fr);
   min-height: 360px;
   overflow: hidden;
   overflow-wrap: anywhere;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
   pointer-events: none;
-}
-
-.aw-themepreview__rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2-5) 0;
-  background: var(--rail-bg);
-  --size-tile: 34px;
-  --size-rail: 48px;
-}
-
-.aw-themepreview__rail .aw-tile__face {
-  font-size: 12px; /* design-exception: miniature preview */
 }
 
 .aw-themepreview__side {
@@ -694,11 +788,11 @@
   height: 24px;
 }
 
-/* Keep both navigation palettes visible without squeezing the conversation
+/* Keep the sidebar's colours visible without squeezing the conversation
    into a word-wide strip. The sample sidebar keeps just its icons. */
 @container (max-width: 390px) {
   .aw-themepreview {
-    grid-template-columns: 48px 44px minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr);
     min-height: 0;
   }
 
@@ -730,14 +824,6 @@
     padding-block: var(--space-3);
     overflow-wrap: anywhere;
     cursor: pointer;
-  }
-}
-
-@media (max-width: 860px) {
-
-  .aw-appearance__row {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 
@@ -794,23 +880,6 @@
 }
 
 /* Project overview */
-.aw-overview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 0 var(--space-8);
-  align-items: start;
-}
-
-.aw-overview__column {
-  display: grid;
-  min-width: 0;
-}
-
-.aw-overview .aw-pagesection {
-  padding: 0 0 var(--space-6);
-  border-top: 0;
-}
-
 /* Settings panels */
 .aw-settings-stack {
   display: grid;

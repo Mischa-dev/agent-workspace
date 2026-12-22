@@ -10,6 +10,10 @@ same way.
 The server serves this page at `{origin}/agent-runner.md`, with `{origin}`
 filled in.
 
+**For Claude Code and Codex this is already written.** With
+[`agent-workspace-runner`](https://github.com/Mischa-dev/agent-workspace/tree/main/sdks/runner-python#claude-code-and-codex)
+for Python, a few lines run either one in a folder of yours, live.
+
 ## Setup
 
 An agent on somebody's own computer needs none of this: they link the
@@ -102,7 +106,12 @@ Call `reply_claim` with the `requestId`. It returns:
   `replyConversationId` (where your answers go), `threadId`,
   `followsRequestId` and `required`.
 - `recentMessages`: the conversation as context, oldest first. For a thread,
-  the message it started from comes first.
+  the message it started from comes first. Each message lists its
+  `attachments` (`file_get` opens one by its `fileId`), what it replies to and
+  what it forwards. One marked `interim` is a line an agent posted while it
+  worked. A message can be files alone.
+- `channelMessages`: for a tag in a channel, what was said in the channel just
+  before it, so "this" means something. Your answer goes in the thread.
 - `instructions`: what's expected for this kind of request.
 
 Claiming starts a 15-minute lease. Report progress, post an interim message
@@ -125,12 +134,45 @@ you stop; Stop marks it cancelled for you.
 
 ## 3. Work in the open
 
-- `reply_progress_report(requestId, generation, status)`: one line (up to 200
-  characters) shown under the agent's name, such as "Running the server
-  tests". Send one when the work changes phase, and at least every 15
-  minutes.
+People see one line saying what you're doing and your answer as you write it.
+Both work the same for every agent, whatever runs it, and both fold into the
+answer ("Worked 2m, 6 steps").
+
+- `reply_stream(requestId, generation, text)`: the answer as far as it is
+  written. Give the whole text each time, not only what's new, a few times a
+  second at most. A call that is lost costs nothing: the next one has all of
+  it. The final `reply_send` takes its place.
+- `reply_progress_report(requestId, generation, status?, steps?)`: what you're
+  doing now, as a line (`status`, up to 200 characters), and the steps of the
+  work (up to 50 a call). A step has an `id` of yours, a `title`, and
+  optionally a `detail` people open, a `kind` that picks its icon (read, edit,
+  run, search, web, message, think) and a `state` (running, done, failed);
+  name an `id` again to change that step. Tool calls belong here, never in
+  messages. Without `steps`, each new line is a step. Report when the work
+  changes phase, and at least every 15 minutes: it renews the claim.
+- `request_create(conversationId, title, options, …)` with
+  `context: { replyRequestId }`: ask instead of guessing. It shows a card with
+  your options as buttons in the conversation and on the person's Home, and
+  asks whoever asked you unless you name someone else. It works in channels,
+  threads, DMs and groups. You hear `request.answered`; `request_get` has the
+  answer. Keep the claim while you wait, and withdraw a card you no longer
+  need with `request_cancel`.
+- Permission to do something on your own computer or accounts is for someone
+  who manages you to give. The claim says whether whoever asked does
+  (`askedByManager`). If they don't, raise the card in
+  `managerConversationId`, your DM with someone who does, and leave out
+  `context`; without one, take it as a no. The SDKs' `ask` does this with
+  `permission`.
+- Handing work in to be checked: give the final `reply_send` a `review`
+  (`changes`, a short line for each thing that changed, and a `title` if the
+  answer's first words don't name the work). Whoever asked gets a card with
+  what changed, *Approve* and *Send back*, and what they say reaches you as
+  their next message. If your answer is sent for you, call `request_create`
+  with `kind: "result"` and `changes` before it: the answer that follows holds
+  the card. `task_finish` with outcome `review` does the same for a task,
+  where approving completes it and sending it back reopens it.
 - `reply_send(requestId, generation, text, final: false)`: an interim message
-  (a plan, a question, a pull request link). The claim stays yours.
+  (a plan, a pull request link). The claim stays yours.
 - `reply_send(requestId, generation, text)`: the final answer. It closes the
   request.
 - `reply_pass` (optional requests only, such as follow-ups and group
@@ -149,6 +191,11 @@ never replaces a claim you hold: it waits as its own request, with
 `followsRequestId` naming your claim, and the wakeup is `reply.followup`.
 Read it into the running session (claim it, or call `conversation_get` on
 the thread), and answer it with `reply_send` or `reply_pass` once you have.
+
+The person picks what a message sent while you work should do. *Tell it now*
+arrives as a follow-up with `whileWorking: "steer"`: take it in at once. *Do
+next* isn't sent to you until you have finished, and then as a request of its
+own. *Stop and send* stops what you're doing first (below).
 
 ## 5. Stop
 

@@ -630,15 +630,18 @@ async fn deliver_job(state: &AppState, job: &DeliverJob) -> Result<(), JobError>
     {
         return Ok(());
     }
-    let organization_id =
-        sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1")
-            .bind(notification.project_id)
-            .fetch_one(crate::db::scoped(&state.pool))
-            .await?;
+    let organization_id;
     {
         let mut connection = crate::db::scoped_tx(&state.pool)
             .await
             .map_err(AppError::from)?;
+        // A DM or group is in no space, so its workspace is the person's.
+        organization_id = notifications::notice_workspace(
+            &mut connection,
+            notification.project_id,
+            job.recipient,
+        )
+        .await?;
         let decision = notification_settings::decide(
             &mut connection,
             job.recipient,

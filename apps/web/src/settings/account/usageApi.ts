@@ -227,7 +227,7 @@ export const spendResetCredit = (accountId: string, creditId: string | null, ide
 // ---------------------------------------------------------------------------
 // Notification settings
 
-export type NotificationGroup = 'mentions' | 'approvals' | 'runs' | 'tasks' | 'pull_requests' | 'usage' | 'other'
+export type NotificationGroup = 'mentions' | 'approvals' | 'runs' | 'tasks' | 'pull_requests' | 'usage' | 'server' | 'other'
 export type NotificationChannel = 'in_app' | 'push' | 'email'
 
 export type GroupSetting = { group: NotificationGroup; label: string; inApp: boolean; push: boolean; email: boolean }

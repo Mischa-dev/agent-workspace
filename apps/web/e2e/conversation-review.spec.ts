@@ -79,7 +79,7 @@ for (const phone of [true, false]) {
       await expect(earlier).not.toContainText(review.title)
       if (phone) {
         await expectSenderInReach(link)
-        await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
+        await expect(page.getByRole('link', { name: 'Back to chats' })).toBeInViewport()
       }
       await look(page, 'dm')
       const before = await link.evaluate((node) => node.getBoundingClientRect().top)
@@ -169,7 +169,7 @@ for (const phone of [true, false]) {
           const log = button.parentElement?.querySelector('[role="log"]')
           return log && log.getBoundingClientRect().bottom <= button.getBoundingClientRect().top + 1
         })).toBe(true)
-        await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
+        await expect(page.getByRole('link', { name: 'Back to chats' })).toBeInViewport()
       } else {
         await page.keyboard.press('End')
         await expect(composer).toBeFocused()
@@ -192,18 +192,18 @@ for (const phone of [true, false]) {
       await expect(composer).toHaveValue('')
       const thread = page.getByRole('log', { name: 'Thread messages' })
       if (phone) {
-        await page.getByRole('link', { name: 'Back to messages' }).tap()
+        await page.getByRole('link', { name: 'Back to chats' }).tap()
         await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
 
         // A short landscape drawer keeps its utilities outside the scrolling
-        // spaces. Chromium's default mobile viewport has no physical cutouts.
+        // rows. Chromium's default mobile viewport has no physical cutouts.
         const device = await page.context().newCDPSession(page)
         await page.setViewportSize({ width: 844, height: 390 })
         await device.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 44, bottom: 21 } })
         await page.getByRole('button', { name: /Open navigation/i }).first().tap()
-        const rail = page.getByRole('navigation', { name: 'Spaces', exact: true })
-        const search = rail.getByRole('button', { name: 'Search and commands' })
-        const account = rail.getByRole('button', { name: /^Account:/ })
+        const sidebar = page.getByRole('navigation', { name: 'Sidebar', exact: true })
+        const search = sidebar.getByRole('button', { name: 'Search and commands' })
+        const account = sidebar.getByRole('button', { name: /^Account:/ })
         await expect(search).toBeInViewport({ ratio: 1 })
         await expect(account).toBeInViewport({ ratio: 1 })
         expect((await search.boundingBox())?.x).toBeGreaterThanOrEqual(44)

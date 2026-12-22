@@ -12,13 +12,25 @@
 }
 
 .aw-resize--sidebar {
-  left: calc(var(--rail-end) + var(--shell-sidebar));
+  left: calc(var(--inset-left) + var(--shell-sidebar));
   translate: -50% 0;
 }
 
 .aw-resize--panel {
   right: calc(var(--shell-panel) + var(--inset-right));
   translate: 50% 0;
+}
+
+html[data-side="right"] .aw-resize--sidebar {
+  right: calc(var(--inset-right) + var(--shell-sidebar));
+  left: auto;
+  translate: 50% 0;
+}
+
+html[data-side="right"] .aw-resize--panel {
+  right: auto;
+  left: calc(var(--shell-panel) + var(--inset-left));
+  translate: -50% 0;
 }
 
 .aw-resize::after {

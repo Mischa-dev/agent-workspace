@@ -21,6 +21,7 @@ const OLD_WORKSPACE_ROUTES = [
   '/messages/agents/:accountId',
   // AWD-351: adding an agent, beside its page.
   '/messages/agents/new',
+  '/messages/new',
   '/messages/:conversationId',
   '/projects',
   '/projects/new',

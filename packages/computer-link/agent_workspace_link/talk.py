@@ -27,9 +27,8 @@ class Talk:
 
     def stream(self, text: str) -> None:
         """The whole answer so far."""
-        stream = getattr(self.context, "stream", None)
-        if stream and text:
-            self._quietly(stream, text)
+        if text:
+            self._quietly(self.context.stream, text)
 
     def status(self, text: str) -> None:
         self._quietly(self.context.progress, text)
@@ -38,37 +37,28 @@ class Talk:
         title = " ".join(title.split())[:200] or "Working"
         try:
             self.context.step(title, step_id, kind=kind, state=state, detail=(detail or "")[:4_000] or None)
-        except TypeError:
-            # A runner from before live steps: one line says what goes on.
-            if state == "running":
-                self.status(title)
         except Exception:  # noqa: BLE001 - what is shown never stops the work
             pass
 
     def allowed(self, title: str, detail: Optional[str] = None) -> bool:
-        """Asks whoever is there whether the program may do something. No
-        answer, or nobody to ask, is no."""
-        ask = getattr(self.context, "ask", None)
-        if ask is None:
-            return False
+        """Asks someone who manages the agent whether the program may do
+        something on their computer. No answer, or nobody to ask, is no."""
         options = [
             {"id": "allow", "label": "Allow", "style": "approve"},
             {"id": "deny", "label": "Don't allow", "style": "deny"},
         ]
+        title, detail = " ".join(title.split())[:1_000], (detail or "")[:6_000] or None
         try:
-            return ask(" ".join(title.split())[:1_000], detail=(detail or "")[:6_000] or None, options=options) == "allow"
+            return self.context.ask(title, detail=detail, options=options, permission=True) == "allow"
         except Exception:  # noqa: BLE001
             return False
 
     def question(self, title: str, options: list[str]) -> Optional[str]:
         """A question of the program's own: the option picked or the words
         typed, or None when nobody answered."""
-        ask = getattr(self.context, "ask", None)
-        if ask is None:
-            return None
         listed = [{"id": f"o{index}", "label": label[:200]} for index, label in enumerate(options[:8])]
         try:
-            picked = ask(title[:1_000], options=listed or None, kind="question", allow_text=True)
+            picked = self.context.ask(title[:1_000], options=listed or None, kind="question", allow_text=True)
         except Exception:  # noqa: BLE001
             return None
         return next((option["label"] for option in listed if option["id"] == picked), picked)

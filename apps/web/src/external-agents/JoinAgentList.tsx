@@ -8,7 +8,7 @@ import { Avatar, Button, Row, RowList, showToast } from '../ui'
 import { useJoinableAccounts } from './addPaths'
 
 /**
- * A2.18: "Add one you already have": agents and apps you manage in other
+ * "Yours in another workspace": agents and apps you manage in other
  * workspaces, added here with the workspace's role for new agents. A
  * workspace that asks an admin first says so, and the agent arrives once
  * they approve.

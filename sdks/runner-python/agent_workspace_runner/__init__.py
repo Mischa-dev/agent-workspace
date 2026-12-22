@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
@@ -32,6 +33,7 @@ from .channel import (
     PushError,
     ToolError,
     WorkspaceChannel,
+    download,
     event_thing,
     parse_sse_block,
     reply_request_id,
@@ -69,6 +71,16 @@ __all__ = [
 # MCP over streamable HTTP
 
 PROTOCOL_VERSION = "2025-06-18"
+
+# The longest answer there is.
+MAX_ANSWER_CHARS = 20_000
+MAX_CHANGES = 20
+# How often an answer being written goes out.
+STREAM_SECONDS = 0.4
+# How soon a question is looked at again with no word of an answer (longer each time).
+ASK_AGAIN_SECONDS = 5.0
+# How often a claim is renewed while a question waits. It lasts 15 minutes.
+RENEW_SECONDS = 240.0
 
 
 class McpError(Exception):
@@ -262,10 +274,40 @@ class ReplyTools:
             args["state"] = state
         return _unwrap(self.mcp.call_tool("session_bind", args))
 
-    def progress(self, request_id: str, generation: int, status: str) -> dict[str, Any]:
+    def progress(
+        self,
+        request_id: str,
+        generation: int,
+        status: str | None = None,
+        steps: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """What you're doing: a line, the steps of the work, or both. Renews the lease."""
+        args: dict[str, Any] = {"requestId": request_id, "generation": generation}
+        if status is not None:
+            args["status"] = status[:200]
+        if steps:
+            args["steps"] = steps
+        return _unwrap(self.mcp.call_tool("reply_progress_report", args))
+
+    def stream(self, request_id: str, generation: int, text: str) -> dict[str, Any]:
+        """The whole answer as far as it is written, shown while you write the rest."""
         return _unwrap(
-            self.mcp.call_tool("reply_progress_report", {"requestId": request_id, "generation": generation, "status": status[:200]})
+            self.mcp.call_tool(
+                "reply_stream", {"requestId": request_id, "generation": generation, "text": text[:MAX_ANSWER_CHARS]}
+            )
         )
+
+    def request_create(self, title: str, **asking: Any) -> dict[str, Any]:
+        """A card with buttons, in a conversation and in the inbox of whoever it asks."""
+        return _unwrap(self.mcp.call_tool("request_create", {"title": title, **asking}))
+
+    def request_get(self, question_id: str) -> dict[str, Any]:
+        value = _unwrap(self.mcp.call_tool("request_get", {"requestId": question_id}))
+        return value.get("request") or value
+
+    def request_cancel(self, question_id: str) -> dict[str, Any]:
+        """Withdraws a card you raised; its buttons go."""
+        return _unwrap(self.mcp.call_tool("request_cancel", {"requestId": question_id}))
 
     def send(
         self,
@@ -274,14 +316,21 @@ class ReplyTools:
         text: str,
         final: bool | None = None,
         client_request_id: str | None = None,
+        also_answers: list[str] | None = None,
+        review: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """``final=False`` posts an interim message and keeps the claim."""
+        """``final=False`` posts an interim message and keeps the claim. ``also_answers`` are
+        the other requests you hold that a final reply answers. ``review`` hands the work in."""
         args: dict[str, Any] = {"requestId": request_id, "generation": generation, "text": text}
         if final is not None:
             args["final"] = final
         if client_request_id:
             args["clientRequestId"] = client_request_id
-        return _unwrap(self.mcp.call_tool("reply_send", args))
+        if also_answers:
+            args["alsoAnswers"] = also_answers
+        if review is not None:
+            args["review"] = review
+        return _unwrap(self.mcp.call_tool("reply_send", args)) or {}
 
     def pass_(self, request_id: str, generation: int | None = None, reason: str | None = None) -> dict[str, Any]:
         args: dict[str, Any] = {"requestId": request_id}
@@ -345,6 +394,102 @@ def strip_leading_mentions(text: str) -> str:
     return rest.strip()
 
 
+def _unsupported(error: BaseException) -> bool:
+    """An answer from a server that doesn't have a tool, or an argument of it, yet."""
+    if isinstance(error, McpError):
+        return error.code in (-32601, -32602)
+    return isinstance(error, ToolError) and error.outcome.startswith(("invalid", "unknown"))
+
+
+class _Words:
+    """An answer shown as it is written: the newest text goes out at most every
+    ``STREAM_SECONDS``, from a thread of its own, so writing never waits for it."""
+
+    def __init__(self, send: Callable[[str], Any]) -> None:
+        self._send = send
+        self._condition = threading.Condition()
+        self._text: str | None = None
+        self._shown = False
+        self._sending = False
+        self._ended = False
+        self._running = False
+
+    def write(self, text: str) -> None:
+        with self._condition:
+            if self._ended:
+                return
+            self._text = text
+            if not self._running:
+                self._running = True
+                threading.Thread(target=self._run, daemon=True).start()
+            self._condition.notify_all()
+
+    def drop(self) -> None:
+        """What isn't out yet isn't wanted any more; waits for a call on its way."""
+        with self._condition:
+            self._text = None
+            self._condition.wait_for(lambda: not self._sending, timeout=10)
+
+    def clear(self) -> None:
+        """Takes back what is shown: a message has taken its place."""
+        self.drop()
+        if self._shown and not self._ended:
+            self._shown = False
+            try:
+                self._send("")
+            except Exception:  # noqa: BLE001  (the next words, or the answer, replace it)
+                pass
+
+    def end(self) -> None:
+        with self._condition:
+            self._ended = True
+        self.drop()
+        with self._condition:
+            self._condition.notify_all()
+
+    def _run(self) -> None:
+        while True:
+            with self._condition:
+                # A thread with nothing to write for a while goes; the next words start one.
+                self._condition.wait_for(lambda: self._text is not None or self._ended, timeout=5)
+                if self._ended or self._text is None:
+                    self._running = False
+                    return
+                text, self._text = self._text, None
+                self._sending = True
+            try:
+                self._shown = True
+                self._send(text)
+            except Exception as error:  # noqa: BLE001  (the answer itself still comes)
+                if isinstance(error, (ToolError, McpError)) and not getattr(error, "retryable", False):
+                    with self._condition:
+                        self._ended = True
+            finally:
+                with self._condition:
+                    self._sending = False
+                    self._condition.notify_all()
+            time.sleep(STREAM_SECONDS)
+
+
+class _Bell:
+    """Rung when a question may have been answered; every question waiting hears it."""
+
+    def __init__(self) -> None:
+        self._condition = threading.Condition()
+        self.rung = 0
+
+    def ring(self) -> None:
+        with self._condition:
+            self.rung += 1
+            self._condition.notify_all()
+
+    def wait(self, heard: int, timeout: float) -> int:
+        """Until it rings after ``heard``, or ``timeout`` seconds; gives what to pass next time."""
+        with self._condition:
+            self._condition.wait_for(lambda: self.rung != heard, timeout)
+            return self.rung
+
+
 # ---------------------------------------------------------------------------
 # The runner
 
@@ -368,6 +513,9 @@ class RequestContext:
     _listeners: list[Callable[["RequestContext"], None]] = field(default_factory=list, repr=False)
     _queued: list["RequestContext"] = field(default_factory=list, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _words: _Words | None = field(default=None, repr=False)
+    # Set when something may have been answered: a question is looked at again.
+    _answered: _Bell = field(default_factory=_Bell, repr=False)
 
     @property
     def request_id(self) -> str:
@@ -383,14 +531,149 @@ class RequestContext:
         run = self.claim.get("run")
         return run.get("runId") if isinstance(run, dict) else None
 
-    def step(self, title: str, step_id: str | None = None) -> None:
-        """One step of the work on the run (a no-op without one)."""
-        if not self.run_id:
-            return
+    def stream(self, text: str) -> None:
+        """Shows the answer as you write it. Give the whole answer so far, as often as you
+        like: the newest goes out a few times a second, and never holds you up. ``reply``
+        with the finished text takes its place."""
+        if self._words is None:
+            self._words = _Words(lambda words: self._tools.stream(self.request_id, self.generation, words))
+        self._words.write(text)
+
+    def step(
+        self,
+        title: str,
+        step_id: str | None = None,
+        *,
+        kind: str | None = None,
+        detail: str | None = None,
+        state: str | None = None,
+    ) -> str:
+        """One step of the work, shown while you work and folded into your answer.
+
+        ``kind`` picks its icon (read, edit, run, search, web, message, think), ``detail`` is
+        what someone sees who opens it, and ``state`` is running (the default), done or
+        failed. Gives the step's id: name it again to change that step. Renews the lease."""
         ref = step_id or "step:" + hashlib.sha256(title.encode()).hexdigest()[:16]
-        self._tools.run_activity(
-            self.run_id, [{"id": ref, "kind": "step_started", "summary": title[:200], "payload": {"title": title[:200]}}]
-        )
+        if self.run_id:
+            self._tools.run_activity(
+                self.run_id, [{"id": ref, "kind": "step_started", "summary": title[:200], "payload": {"title": title[:200]}}]
+            )
+        step: dict[str, Any] = {"id": ref, "title": title[:200]}
+        for key, value in (("kind", kind), ("detail", detail and detail[:2000]), ("state", state)):
+            if value:
+                step[key] = value
+        try:
+            self._tools.progress(self.request_id, self.generation, steps=[step])
+        except (ToolError, McpError) as error:
+            if not _unsupported(error):
+                raise
+            # A server from before steps: its line says the same.
+            if state in (None, "running"):
+                self._tools.progress(self.request_id, self.generation, title)
+        return ref
+
+    def ask(
+        self,
+        title: str,
+        detail: str | None = None,
+        options: Iterable[str | Mapping[str, Any]] | None = None,
+        *,
+        kind: str = "approval",
+        allow_text: bool = False,
+        timeout: float | None = None,
+        permission: bool = False,
+        withdrawn: Callable[[], bool] | None = None,
+    ) -> str | None:
+        """Asks whoever asked you, on a card with buttons in the conversation, and waits.
+
+        ``options`` are the buttons: words, or ``{"id", "label", "style"}`` with ``style``
+        approve or deny. Left out, an approval has Approve and Decline, and a question takes a
+        typed answer. Gives the picked option (its id, or the words you gave), or with
+        ``allow_text`` what was typed instead of picking one. ``None`` when there is no answer:
+        a person pressed Stop, or nobody answered within ``timeout`` seconds (at least 60).
+        Take ``None`` as no. Your claim is kept while you wait.
+
+        With ``permission`` it asks to do something on your computer or accounts, which only
+        someone who manages you can allow: when whoever asked doesn't, the card goes to your DM
+        with someone who does. With no such DM the answer is ``None``.
+
+        ``withdrawn`` says whether it was settled some other way: its card is then taken away.
+        Call ``look_again()`` when that changes."""
+        place = self.request["replyConversationId"]
+        elsewhere = permission and self.claim.get("askedByManager") is False
+        if elsewhere:
+            place = self.claim.get("managerConversationId")
+            if not place:
+                return None
+        if options is None:
+            options = (
+                [{"id": "approve", "label": "Approve", "style": "approve"}, {"id": "deny", "label": "Decline", "style": "deny"}]
+                if kind == "approval"
+                else []
+            )
+        buttons, given = [], {}
+        for number, option in enumerate(options, 1):
+            button = {"id": f"option-{number}", "label": option} if isinstance(option, str) else dict(option)
+            given[button["id"]] = option if isinstance(option, str) else button["id"]
+            buttons.append(button)
+        asking: dict[str, Any] = {
+            "kind": kind,
+            "allowText": allow_text or not buttons,
+            "conversationId": place,
+            "clientRequestId": f"ask-{uuid.uuid4()}",
+        }
+        if not elsewhere:  # else it asks whoever else is there
+            asking["context"] = {"replyRequestId": self.request_id}
+        if buttons:
+            asking["options"] = buttons
+        if detail:
+            asking["detail"] = detail
+        if timeout is not None:
+            asking["expiresInSeconds"] = max(60, min(int(timeout), 604_800))
+        heard = self._answered.rung
+        question = _keep_trying(lambda: self._tools.request_create(title, **asking))
+        renew_at, wait = time.monotonic() + RENEW_SECONDS, ASK_AGAIN_SECONDS
+        while question.get("status") == "open":
+            # An event says at once that it was answered; looking again covers a lost one.
+            if not self.stopped.is_set():
+                heard = self._answered.wait(heard, wait)
+            wait = min(wait * 1.5, 30.0)
+            if self.stopped.is_set() or (withdrawn is not None and withdrawn()):
+                try:
+                    self._tools.request_cancel(question["id"])
+                except Exception:  # noqa: BLE001  (Stop withdrew it already)
+                    pass
+                return None
+            if time.monotonic() >= renew_at:
+                renew_at = time.monotonic() + RENEW_SECONDS
+                try:
+                    self._tools.progress(self.request_id, self.generation, "Waiting for an answer")
+                except Exception as error:  # noqa: BLE001
+                    if isinstance(error, ToolError) and not error.retryable:
+                        return None  # the claim is gone
+            try:
+                question = self._tools.request_get(question["id"])
+            except Exception as error:  # noqa: BLE001  (busy, or the network: look again)
+                if isinstance(error, ToolError) and not error.retryable:
+                    return None
+        answer = question.get("answer") or {}
+        if question.get("status") not in ("answered", "expired"):
+            return None
+        picked = answer.get("optionId")
+        return given.get(picked, picked) if picked else answer.get("text")
+
+    def look_again(self) -> None:
+        """Every question waiting is looked at again now."""
+        self._answered.ring()
+
+    def _said(self) -> None:
+        """A message is about to take the place of what was streamed."""
+        if self._words is not None:
+            self._words.drop()
+
+    def _done(self) -> None:
+        if self._words is not None:
+            self._words.end()
 
     def result(self, kind: str, url: str, title: str | None = None) -> None:
         """Something the run produced, such as a pull request (a no-op without a run)."""
@@ -406,17 +689,44 @@ class RequestContext:
         self._tools.progress(self.request_id, self.generation, status)
 
     def interim(self, text: str) -> None:
-        """A message that keeps the claim."""
+        """A message that keeps the claim. It takes the place of what was streamed."""
+        self._said()
         self._tools.send(self.request_id, self.generation, text, final=False)
+        if self._words is not None:
+            self._words.clear()
 
-    def reply(self, text: str) -> None:
-        """The final answer. Closes the request."""
-        self._tools.send(self.request_id, self.generation, text)
+    def reply(
+        self,
+        text: str,
+        also_answers: Iterable["RequestContext"] = (),
+        changes: Iterable[str] | None = None,
+        title: str | None = None,
+    ) -> str | None:
+        """The final answer. Closes the request, and the follow-ups it answers too. Gives the
+        message's id.
+
+        With ``changes``, a line for each thing that changed, it hands work in: whoever asked
+        gets a card with Approve and Send back, and what they say comes to you as their next
+        message. ``title`` names the work; left out, the answer's first words do."""
+        self._done()
+        others = [other.request_id for other in also_answers]
+        review: dict[str, Any] | None = None
+        if changes is not None:
+            review = {"changes": [str(change) for change in changes][:MAX_CHANGES]}
+            if title:
+                review["title"] = title
+        return self._tools.send(self.request_id, self.generation, text, also_answers=others, review=review).get("messageId")
+
+    def download(self, file_id: str) -> tuple[str, str, bytes]:
+        """A file sent with a message: ``(name, content type, bytes)``."""
+        return download(self._tools.mcp, file_id)
 
     def pass_(self, reason: str | None = None) -> None:
+        self._done()
         self._tools.pass_(self.request_id, self.generation, reason)
 
     def release(self, reason: str) -> None:
+        self._done()
         self._tools.release(self.request_id, reason, self.generation)
 
     def bind_session(self, external_ref: str, url: str | None = None, state: str | None = None) -> None:
@@ -437,6 +747,18 @@ class RequestContext:
                 self._queued.append(followup)
         for listener in listeners:
             listener(followup)
+
+
+def _keep_trying(call: Callable[[], Any], attempts: int = 3) -> Any:
+    """``call``, again after a moment when it got no answer (safe with a clientRequestId)."""
+    for attempt in range(attempts):
+        try:
+            return call()
+        except Exception as error:  # noqa: BLE001
+            refused = isinstance(error, (ToolError, McpError)) and not getattr(error, "retryable", False)
+            if refused or attempt + 1 == attempts:
+                raise
+            time.sleep(0.5 * (attempt + 1))
 
 
 def asked(event: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -500,6 +822,7 @@ class Runner:
             on_error=on_error,
         )
         self.channel.on("reply.*", self._on_reply_event)
+        self.channel.on("request.*", self._on_question_event)
         self._harness = harness
         self._on_request = on_request
         self._webhook_secret = webhook_secret
@@ -513,6 +836,13 @@ class Runner:
         if ask:
             # On its own thread: the work runs while the channel reads on.
             threading.Thread(target=self._dispatch_safely, args=(ask,), daemon=True).start()
+
+    def _on_question_event(self, event: dict[str, Any]) -> None:
+        """A question was answered or withdrawn: whoever waits for one looks again."""
+        with self._lock:
+            waiting = list(self._active.values())
+        for context in waiting:
+            context._answered.ring()
 
     def receive(self, headers: Mapping[str, Any], body: str | bytes) -> int:
         """Checks one push and handles it on a thread. Answer with the returned status right away."""
@@ -534,6 +864,7 @@ class Runner:
                 active = self._active.get(request_id)
             if active:
                 active.stopped.set()
+                active._answered.ring()
             return
         with self._lock:
             if request_id in self._active or request_id in self._handed_off or request_id in self._claiming:
@@ -580,6 +911,7 @@ class Runner:
                     pass
                 self._report(error)
         finally:
+            context._done()
             with self._lock:
                 self._active.pop(context.request_id, None)
 

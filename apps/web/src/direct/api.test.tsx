@@ -15,7 +15,7 @@ it('stops offering cached DMs to shared navigation when Messages switches off', 
   const setModules = (modulesOff: string[]) =>
     client.setQueryData(layoutKeys.workspace(workspace.id), { effective: normalizeEffective({ modulesOff }) })
   const direct: DirectOverview = {
-    projectId: 'direct', organizationId: workspace.id, workspaceSpaceId: 'home', conversations: [], people: [],
+    projectId: 'direct', organizationId: workspace.id, workspaceSpaceId: 'home', conversations: [], people: [], agents: {},
     capabilities: { startConversation: true, manageAgents: false },
   }
   client.setQueryData(queryKeys.directIn(workspace.id), direct)

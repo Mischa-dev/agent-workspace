@@ -182,6 +182,23 @@ export function unwrap<T>(payload: unknown): T {
   throw new ToolError(result?.outcome ?? 'invalid_response', result ?? {})
 }
 
+export type Downloaded = { name: string; contentType: string; bytes: Uint8Array }
+
+/** Fetches a file attached to a message or task, through a short-lived link. One over `maxBytes` is refused as it comes in. */
+export async function download(tools: ToolCaller, fileId: string, options: { maxBytes?: number; fetch?: typeof fetch } = {}): Promise<Downloaded> {
+  const link = unwrap<{ url: string; name: string; contentType: string }>(await tools.callTool('file_link_get', { fileId }))
+  const response = await (options.fetch ?? fetch)(link.url, { signal: AbortSignal.timeout(120_000) })
+  if (!response.ok) throw new Error(`the file answered ${response.status}`)
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of (response.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.length
+    if (size > (options.maxBytes ?? Infinity)) throw new Error(`the file is over ${options.maxBytes} bytes`)
+    chunks.push(chunk)
+  }
+  return { name: link.name, contentType: link.contentType, bytes: new Uint8Array(Buffer.concat(chunks)) }
+}
+
 // ---------------------------------------------------------------------------
 // Cursors
 
@@ -495,11 +512,8 @@ export class WorkspaceChannel {
   }
 
   /** Fetches a file attached to a message or task, through a short-lived link. */
-  async download(fileId: string): Promise<{ name: string; contentType: string; bytes: Uint8Array }> {
-    const link = unwrap<{ url: string; name: string; contentType: string }>(await this.tools.callTool('file_link_get', { fileId }))
-    const response = await this.fetchImpl(link.url)
-    if (!response.ok) throw new Error(`the file answered ${response.status}`)
-    return { name: link.name, contentType: link.contentType, bytes: new Uint8Array(await response.arrayBuffer()) }
+  async download(fileId: string): Promise<Downloaded> {
+    return download(this.tools, fileId, { fetch: this.fetchImpl })
   }
 
   /** Uploads a file to a conversation; pass its id in `attachmentIds`. */

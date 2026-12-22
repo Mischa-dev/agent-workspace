@@ -646,6 +646,30 @@ async fn an_agent_can_be_asked_by_exactly_who_was_chosen() {
     )
     .await;
     assert_eq!(waiting().await, 2);
+    // Neither manages it, and a claim says so: being allowed to ask is not
+    // being allowed to say what it may do on its computer.
+    ask(
+        &world,
+        &world.owner,
+        "conversation_start",
+        json!({ "people": ["@rook"], "text": "How is it going?" }),
+    )
+    .await;
+    let inbox = call(&world, rook, "inbox_list", json!({})).await;
+    let mut by_manager = 0;
+    for request in inbox["requests"].as_array().expect("requests") {
+        let claim = call(
+            &world,
+            rook,
+            "reply_claim",
+            json!({ "requestId": request["requestId"] }),
+        )
+        .await;
+        let asked_by_owner = request["messageExcerpt"] == "How is it going?";
+        assert_eq!(claim["askedByManager"], json!(asked_by_owner), "{claim}");
+        by_manager += usize::from(asked_by_owner);
+    }
+    assert_eq!(by_manager, 1, "{inbox}");
     world.finish().await;
 }
 

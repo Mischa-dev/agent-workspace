@@ -364,6 +364,15 @@ pub struct NotificationKeywordsChangedPayload {
     pub actor_id: Uuid,
 }
 
+/// Who looks at a new problem with the server first changed (AWD-301). The
+/// account that set it, delivered to it alone; its open Server page reads
+/// the list again.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ServerFirstLookChangedPayload {
+    pub actor_id: Uuid,
+}
+
 /// Someone's theme changed (made, changed, offered or deleted). Their id
 /// and the theme's only, delivered to them alone; their other devices read
 /// the theme again over HTTP.
@@ -497,6 +506,7 @@ pub enum Notice {
     BudgetsChanged(BudgetsChangedPayload),
     MessageDraftChanged(MessageDraftChangedPayload),
     NotificationKeywordsChanged(NotificationKeywordsChangedPayload),
+    ServerFirstLookChanged(ServerFirstLookChangedPayload),
     ThemeChanged(ThemeChangedPayload),
     WorkspaceThemesChanged(WorkspaceThemesChangedPayload),
     ModuleChanged(ModuleChangedPayload),
@@ -545,6 +555,7 @@ impl Notice {
             | Self::BudgetsChanged(_)
             | Self::MessageDraftChanged(_)
             | Self::NotificationKeywordsChanged(_)
+            | Self::ServerFirstLookChanged(_)
             | Self::ThemeChanged(_)
             | Self::WorkspaceThemesChanged(_)
             | Self::ModuleChanged(_)
@@ -568,6 +579,7 @@ impl Notice {
             Self::AccountManagersChanged(payload) => Some(payload.actor_id),
             Self::MessageDraftChanged(payload) => Some(payload.actor_id),
             Self::NotificationKeywordsChanged(payload) => Some(payload.actor_id),
+            Self::ServerFirstLookChanged(payload) => Some(payload.actor_id),
             Self::ThemeChanged(payload) => Some(payload.actor_id),
             Self::SidebarChanged(payload) => Some(payload.actor_id),
             Self::SavedSearchesChanged(payload) => Some(payload.actor_id),
@@ -615,6 +627,7 @@ impl Notice {
             // Keyed by its writer, like notifications.
             Self::MessageDraftChanged(payload) => payload.actor_id,
             Self::NotificationKeywordsChanged(payload) => payload.actor_id,
+            Self::ServerFirstLookChanged(payload) => payload.actor_id,
             Self::ThemeChanged(payload) => payload.actor_id,
             Self::WorkspaceThemesChanged(payload) => payload.project_id,
             Self::ModuleChanged(payload) => payload.project_id,
@@ -765,6 +778,7 @@ impl Notice {
             Self::BudgetsChanged(payload) => serde_json::to_value(payload),
             Self::MessageDraftChanged(payload) => serde_json::to_value(payload),
             Self::NotificationKeywordsChanged(payload) => serde_json::to_value(payload),
+            Self::ServerFirstLookChanged(payload) => serde_json::to_value(payload),
             Self::ThemeChanged(payload) => serde_json::to_value(payload),
             Self::WorkspaceThemesChanged(payload) => serde_json::to_value(payload),
             Self::ModuleChanged(payload) => serde_json::to_value(payload),
@@ -827,6 +841,7 @@ impl Notice {
             "budgets.changed" => Self::BudgetsChanged(typed(value)?),
             "message_draft.changed" => Self::MessageDraftChanged(typed(value)?),
             "notification_keywords.changed" => Self::NotificationKeywordsChanged(typed(value)?),
+            "server_first_look.changed" => Self::ServerFirstLookChanged(typed(value)?),
             "theme.changed" => Self::ThemeChanged(typed(value)?),
             "workspace_themes.changed" => Self::WorkspaceThemesChanged(typed(value)?),
             "module.created" | "module.updated" | "module.switched" | "module.removed"
@@ -1050,6 +1065,15 @@ impl Notice {
             ),
             Self::NotificationKeywordsChanged(p) => (
                 &catalog::NOTIFICATION_KEYWORDS_CHANGED,
+                "account",
+                p.actor_id,
+                None,
+                Audience::Account(p.actor_id),
+                None,
+                Some(p.actor_id),
+            ),
+            Self::ServerFirstLookChanged(p) => (
+                &catalog::SERVER_FIRST_LOOK_CHANGED,
                 "account",
                 p.actor_id,
                 None,
@@ -1937,6 +1961,10 @@ mod tests {
                 vec!["notification_keywords.changed"],
             ),
             (
+                Notice::ServerFirstLookChanged(ServerFirstLookChangedPayload { actor_id: id(4) }),
+                vec!["server_first_look.changed"],
+            ),
+            (
                 Notice::ThemeChanged(ThemeChangedPayload {
                     actor_id: id(4),
                     theme_id: id(18),
@@ -2015,7 +2043,7 @@ mod tests {
             .iter()
             .map(|(notice, _)| std::mem::discriminant(notice))
             .collect::<std::collections::HashSet<_>>();
-        assert_eq!(kinds.len(), 39);
+        assert_eq!(kinds.len(), 40);
         // And every name a notice goes by is in the catalogue.
         for name in samples.iter().flat_map(|(_, names)| names) {
             assert!(

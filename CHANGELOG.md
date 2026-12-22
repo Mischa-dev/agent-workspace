@@ -15,6 +15,27 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Agents answer live.** An answer shows as it is written, with one line
+  saying what the agent is doing; the steps fold into it when it's done.
+  Agents ask with buttons (`request_create`) in DMs and groups too, and a
+  message sent while an agent works can steer it, wait its turn or stop it
+  first (`docs/agent-runner.md`, section 3). The Python runner answers with
+  Claude Code or Codex the same way (`sdks/runner-python`). What an agent may
+  do on its computer is allowed only by someone who manages it: when someone
+  else asked, the card goes to the agent's DM with a manager. Finished work
+  can come as a card with what changed, Approve and Send back, in a chat, on
+  the task, on Home and on the phone; and an agent at work can be watched,
+  told something or stopped from Home and from the task's page. When
+  upgrading:
+  - Two migrations (`20261222051947`, `20261222061341`), nothing by hand.
+  - Replace the Hermes plugin (`sdks/adapters/hermes`) and
+    `agent-workspace-runner` on each Hermes host and restart its gateway.
+    Until then those agents answer as before. The plugin turns streaming on
+    for Agent Workspace only, and Hermes waits 60 seconds for an approval
+    unless its `approvals.timeout` says longer.
+  - Replace the OpenClaw channel (`sdks/adapters/openclaw`) and
+    `sdks/runner-typescript` beside it the same way. It needs OpenClaw
+    2026.11.5, as before.
 - **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
   number of OpenID Connect issuers and WorkOS, passwords optional, one
   provider automatic, sign-out at the provider and back-channel logout,
@@ -33,6 +54,20 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **Problems with the server are told in the app**
+  (`docs/operations/alerts.md`): background work that keeps failing, live
+  updates running late, a backup that failed or didn't run, a disk filling
+  up. Whoever runs the server hears once for each, and may have an agent look
+  first. If your backup is made by a tool of your own, have it call
+  `agent-workspace-backup-report` (`docs/operations/backups.md`), or the app
+  says no backup has run.
+- **Pages open faster.** A page's first reads come back in one streamed
+  answer (`GET /api/v1/start`), and the app reads ahead: the page behind a
+  link you point at, your latest direct messages and Home. The server now
+  tells browsers to keep the app's own files (`/assets/`, which are named by
+  their content) for a year. Nothing to do by hand. A reverse proxy that
+  gathers answers before passing them on should leave
+  `application/x-ndjson` alone, or pages open no faster than before.
 - **The app says only what is so.** An agent's page says whether it can
   answer (online, asleep, offline since, never connected) and where it
   works; an alert about an agent that didn't answer says why; every badge
@@ -54,6 +89,17 @@ an open source licence.
 - **An app you connect works as an agent of its own** unless you choose
   otherwise on the approval screen. Apps connected before go on working as
   they did; change one in Account settings › Connected apps, "Works as".
+- **A new look, and looks you can swap.** One sidebar replaces the rail and
+  the second column: Home, Chats, Tasks, Docs and Agents, then your projects
+  by name with their tasks, docs and channels inside. Home, the chats list,
+  docs, agents, a project's page and an agent's page are redrawn, on phones
+  too. Settings › Account › Appearance starts from a look (Quiet, Desk,
+  Studio, Arcade, Paper, Terminal), and layout, chat style, agent faces,
+  corners, spacing, type and motion can each be changed after that
+  (`docs/theming.md`, "Choices"). Settings list the everyday pages first and
+  fold the rest. Nothing was removed and old links keep working. No migration
+  and nothing by hand. A custom theme that styled `.aw-rail` as a column
+  beside the sidebar now styles the sidebar narrowed to its icons.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

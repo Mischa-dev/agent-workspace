@@ -45,7 +45,7 @@ from .adapter import register  # noqa: E402
 __all__ = ["register"]
 '''
 PLUGIN_FILES = ("adapter.py", "plugin.yaml")
-RUNNER_FILES = ("__init__.py", "channel.py")
+RUNNER_FILES = ("__init__.py", "channel.py", "reading.py")
 
 
 @dataclass

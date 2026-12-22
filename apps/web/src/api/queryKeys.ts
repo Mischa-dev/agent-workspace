@@ -13,6 +13,11 @@ export const queryKeys = {
   projectTree: (projectId: string) => ['project-tree', projectId] as const,
   /** A workspace's own emoji (`customEmojiKeys`); without a workspace, every workspace's. */
   customEmoji: ['custom-emoji'] as const,
+  /** The steps of an answer being written, read again as steps come and end. */
+  replyWorkLive: (workspaceId: string | null | undefined, requestId: string, steps: number, ended: number) =>
+    ['reply-work-live', workspaceId, requestId, steps, ended] as const,
+  /** An answer read where it was watched. */
+  finishedAnswer: (conversationId: string, messageId: string) => ['finished-answer', conversationId, messageId] as const,
   customEmojiOf: (workspaceId: string | null) => ['custom-emoji', workspaceId] as const,
   /** Everyone's statuses (`statusKeys`). */
   statuses: ['statuses'] as const,

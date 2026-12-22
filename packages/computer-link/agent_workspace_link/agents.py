@@ -88,6 +88,7 @@ class LinkedAgent:
             cursor_file=str(self.home.cursor),
         )
         self._runner.channel.on("reply.cancelled", self._cancelled)
+        self._runner.channel.on("request.*", self._settled)
         threading.Thread(target=self._listen, args=(self._runner, self._stop), daemon=True).start()
 
     def _listen(self, runner: Runner, stop: threading.Event) -> None:
@@ -173,6 +174,16 @@ class LinkedAgent:
             held = self._held.get(str(reply_request_id(event)))
         if held:
             held[0].stopped.set()
+            held[0].look_again()
+
+    def _settled(self, event: Mapping[str, Any]) -> None:
+        """A question was answered or withdrawn. The runner wakes the requests
+        it handed over last; one that waited its turn here is woken here, so a
+        pressed button never waits for the next look."""
+        with self._lock:
+            held = [context for context, _ in self._held.values()]
+        for context in held:
+            context.look_again()
 
     def _answer(self, conversation: Conversation, context: RequestContext) -> None:
         talk = Talk(context)

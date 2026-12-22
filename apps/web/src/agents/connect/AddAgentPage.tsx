@@ -12,7 +12,7 @@ import { AddAgent } from './AddAgent'
 
 /** Add an agent to the workspace, or with `?project=` to a project in it too. */
 export default function AddAgentPage() {
-  useShellPage({ direct: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const workspaceId = useWorkspaceId()
   const [params] = useSearchParams()
   const spaceId = params.get('project') ?? undefined

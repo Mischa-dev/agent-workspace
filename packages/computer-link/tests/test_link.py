@@ -2,6 +2,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -22,6 +23,7 @@ from agent_workspace_link.programs.base import CannotResume, Found, Program, Ses
 from agent_workspace_link.service import Launchd, Systemd, search_path
 from agent_workspace_link.state import AgentHome, LinkHome, slug
 from agent_workspace_link.talk import NOTHING, Talk, prompt_of, split_answer
+from agent_workspace_runner import HttpResponse, Runner
 
 FAKE = str(Path(__file__).with_name("fake_programs.py"))
 
@@ -48,6 +50,7 @@ class Context:
         }
         self.claim = {
             "request": self.request,
+            "askedByManager": True,
             "recentMessages": [{"id": f"m-{request_id}", "author": "Ana", "authorId": "ana", "text": text}],
         }
         self.request_id = request_id
@@ -56,6 +59,7 @@ class Context:
         self.allow = allow
         self.replies, self.interims, self.streams, self.steps, self.asks = [], [], [], [], []
         self.released, self.passed, self.lines = None, False, []
+        self.looks = 0
 
     def stream(self, text):
         self.streams.append(text)
@@ -66,7 +70,7 @@ class Context:
     def progress(self, status):
         self.lines.append(status)
 
-    def ask(self, title, detail=None, options=None, *, kind="approval", allow_text=False, timeout=None):
+    def ask(self, title, detail=None, options=None, *, kind="approval", allow_text=False, permission=False):
         self.asks.append((title, detail))
         return "allow" if self.allow else "deny"
 
@@ -87,6 +91,9 @@ class Context:
 
     def on_followup(self, listener):
         self.followup = listener
+
+    def look_again(self):
+        self.looks += 1
 
 
 def setup(folder, **more):
@@ -310,6 +317,9 @@ class Agents(unittest.TestCase):
         agent.take(first)
         self.assertEqual(second.replies, [])
         self.assertTrue(second.lines)
+        # A pressed button is heard at once by what waited its turn here too.
+        agent._settled({"type": "request.answered"})
+        self.assertEqual(second.looks, 1)
         other = threading.Thread(target=agent.take, args=(elsewhere,))
         other.start()
         go.set()
@@ -333,7 +343,7 @@ class Agents(unittest.TestCase):
         self.assertTrue(thread.is_alive())
         agent._cancelled({"type": "reply.cancelled", "data": {"replyRequestId": "r1"}})
         thread.join(5)
-        self.assertEqual((context.replies, context.released), ([], None))
+        self.assertEqual((context.replies, context.released, context.looks), ([], None, 1))
 
     def test_a_program_that_fails_says_why(self):
         def answer(prompt, talk):
@@ -743,7 +753,11 @@ class HermesFiles(unittest.TestCase):
         state = program.plugin(self.profile)
         self.assertEqual((state["state"], state["version"]), ("current", state["latest"]))
         folder = self.root / "plugins" / "agent-workspace"
-        self.assertTrue((folder / "vendor" / "agent_workspace_runner" / "__init__.py").is_file())
+        # Every part of the kit the plugin uses came with it.
+        uses = "from agent_workspace_runner import RequestContext, reading; print(reading.__file__)"
+        vendor = str(folder / "vendor")
+        ran = subprocess.run([sys.executable, "-c", uses], env={"PYTHONPATH": vendor}, capture_output=True, text=True)
+        self.assertTrue(ran.stdout.startswith(vendor), ran.stderr)
         (folder / "adapter.py").write_text("# mine")
         self.assertEqual(program.plugin(self.profile)["state"], "old")
         program.install_plugin(self.profile, self.root / "before")
@@ -821,6 +835,66 @@ class Keeping(unittest.TestCase):
     def test_two_names_never_share_a_folder(self):
         self.assertNotEqual(slug("a/b"), slug("a-b"))
         self.assertNotIn("/", slug("../../etc"))
+
+
+class AsksForReal(unittest.TestCase):
+    """The runner SDK that travels with the link, not a stand-in for it: a
+    program's permission prompt becomes a card, and its answer comes back."""
+
+    def turn(self, answer, question=False, manager=True, managers=None):
+        calls, given = [], []
+
+        def tools(name, arguments):
+            calls.append((name, arguments))
+            if name == "reply_claim":
+                request = {"requestId": "r1", "generation": 1, "messageId": "m1", "replyConversationId": "c1"}
+                asked = {"askedByManager": manager, "managerConversationId": managers}
+                return {"outcome": "ok", "value": {"request": request, "recentMessages": [], **asked}}
+            if name == "request_create":
+                return {"outcome": "ok", "value": {"id": "q1", "status": "answered", "answer": answer}}
+            return {"outcome": "ok", "value": {}}
+
+        def transport(url, headers, body):
+            message = json.loads(body)
+            if "id" not in message:
+                return HttpResponse(202, {}, b"")
+            if message["method"] == "initialize":
+                result = {"protocolVersion": "2025-06-18"}
+            else:
+                payload = tools(message["params"]["name"], message["params"]["arguments"])
+                result = {"content": [{"type": "text", "text": json.dumps(payload)}], "structuredContent": payload}
+            answered = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+            return HttpResponse(200, {"content-type": "application/json"}, answered)
+
+        def work(context):
+            talk = Talk(context)
+            given.append(talk.question("Which one?", ["Red", "Blue"]) if question else talk.allowed("Run a command?", "ls"))
+
+        Runner("https://example.test/mcp", "test-token", "scripted", work, transport=transport).dispatch({"requestId": "r1"})
+        return given[0], [arguments for name, arguments in calls if name == "request_create"]
+
+    def test_a_permission_prompt_is_a_card_with_two_buttons(self):
+        for option, allowed in (("allow", True), ("deny", False)):
+            with self.subTest(option):
+                given, cards = self.turn({"optionId": option})
+                self.assertIs(given, allowed)
+                self.assertEqual(len(cards), 1)
+                self.assertEqual((cards[0]["kind"], cards[0]["detail"]), ("approval", "ls"))
+                self.assertEqual([button["id"] for button in cards[0]["options"]], ["allow", "deny"])
+                self.assertFalse(cards[0]["allowText"])
+
+    def test_only_someone_who_manages_the_agent_can_allow_it(self):
+        # Whoever asked doesn't manage it: the card goes to someone who does.
+        given, cards = self.turn({"optionId": "allow"}, manager=False, managers="dm1")
+        self.assertEqual((given, cards[0]["conversationId"]), (True, "dm1"))
+        # With nobody to ask, the answer is no.
+        self.assertEqual(self.turn({"optionId": "allow"}, manager=False), (False, []))
+        # A question of the program's own is for whoever asked.
+        self.assertEqual(self.turn({"optionId": "o0"}, question=True, manager=False)[0], "Red")
+
+    def test_a_question_brings_back_the_words(self):
+        self.assertEqual(self.turn({"optionId": "o1"}, question=True)[0], "Blue")
+        self.assertEqual(self.turn({"text": "Green"}, question=True)[0], "Green")
 
 
 if __name__ == "__main__":

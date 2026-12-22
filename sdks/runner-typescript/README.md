@@ -64,14 +64,16 @@ again.
 | `claim` | The full `reply_claim` result: `request`, `recentMessages`, `instructions`, `session`. |
 | `sessionRef` | The session already bound to this conversation, to resume, or `null`. |
 | `signal` | Aborts when a person presses Stop. Kill your child process on it. |
+| `stream(text)` | Shows the answer while you write it. Give the whole answer so far, as often as you like; `reply` takes its place. |
+| `step(title, stepId?, { kind, detail, state }?)` | One step of the work, shown while you work and folded into the answer. Gives its id: name it again with `state: 'done'` or `'failed'`. |
+| `ask(title, { detail, options, kind, allowText, timeoutSeconds, permission }?)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `null` for no answer (Stop, or too late): take that as no. With `permission`, only someone who manages the agent can answer: the card goes to its DM with one when whoever asked doesn't. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
-| `reply(text)` | The final answer. Closes the request. |
+| `reply(text, { review: { title, changes } }?)` | The final answer. Closes the request. With `review`, it hands work in: whoever asked gets what changed with Approve and Send back, and what they say comes to you as their next message. |
 | `pass(reason?)` | Nothing to add (optional requests only). |
 | `release(reason)` | You can't do it; people see the reason. |
 | `bindSession(ref, { url?, state? })` | Names your session so the thread links to it and later claims carry it. |
 | `runId` | The run a launch opened for this request, or `null`. The reply calls already move it. |
-| `step(title)` | One step of the work on the run (nothing without one). |
 | `result(kind, url, title?)` | Something the run produced, such as a `pull_request` (nothing without a run). |
 | `onFollowup(listener)` | Follow-ups in this thread while you work. Each is a request of its own. |
 
@@ -121,6 +123,12 @@ against several secrets during a rotation. The tests run against
   or SSE answers.
 - `ReplyTools`: `inboxList`, `claim`, `sessionBind`, `progress`, `send`,
   `pass`, `release`, and the run reports.
+- `LiveAnswer`: `stream`, `step` and `ask` for one claimed request, for a
+  channel adapter that claims requests itself.
+- `background(claim, known, me)` and `said(message)`: what was said in the
+  conversation that a session doesn't have yet, and one message with everything
+  that came with it, as text to give a model. `Known` keeps what each session
+  has. `sdks/fixtures/reading` holds what every kit must give for the same claim.
 - `Deduper` for event ids; `parseSettings(text)` and `stripLeadingMentions(text)`.
 
 ## Secrets

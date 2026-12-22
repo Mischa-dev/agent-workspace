@@ -60,7 +60,7 @@ export default function SharedPageDetail({ level, page }: { level: ShareLevel; p
   const live = level === 'edit' && !page.archived && experience.shows('page.live_editing')
   return (
     <div className="aw-page aw-page--reading">
-      <PageHeader icon="list" title={page.title}>
+      <PageHeader icon="page" title={page.title}>
         Shared with you · {ALLOWS[level]} · edited{' '}
         <time dateTime={page.updatedAt} title={formatFullDate(page.updatedAt)}>
           {formatRelative(page.updatedAt)}

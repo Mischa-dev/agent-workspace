@@ -42,6 +42,8 @@ const PHRASES: Record<string, string> = {
   'workspace.invitation.issue': 'invited someone to the workspace',
   'workspace.invitation.revoke': 'revoked a workspace invitation',
   'workspace.mail.update': 'changed the workspace’s email settings',
+  server_problem_hide: 'hid or showed a problem with the server',
+  server_first_look_set: 'changed who looks at server problems first',
   'workspace.mail.remove': 'removed the workspace’s email settings',
   'workspace_membership.role_changed': 'changed a workspace role',
   'workspace_membership.agent_limit_changed': 'changed what someone’s apps can do',

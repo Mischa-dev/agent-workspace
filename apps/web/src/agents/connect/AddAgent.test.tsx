@@ -136,4 +136,21 @@ describe('adding an agent', () => {
     expect(screen.getByText(/Waiting for it to run/)).toBeVisible()
     expect(calls.filter((call) => call.op === 'host_enrolment_create')).toHaveLength(1)
   })
+
+  it('waits for a computer just linked to say which agents are on it', async () => {
+    let hosts: unknown[] = []
+    serve({
+      host_list: () => ({ hosts }),
+      host_enrolment_create: { enrolmentId: 'e1', code: 'AB', command: 'curl example.test/link.sh | sh', expiresAt: '2036-01-01T00:00:00Z' },
+      host_enrolment_get: { state: 'linked', host: { id: 'h1', name: 'Laptop' } },
+    })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Link a computer' }))
+    expect(await screen.findByText(/Laptop is linked\. Looking for agents on it/)).toBeVisible()
+    hosts = [{ ...computer, capabilities: {}, describedAgents: [] }]
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    expect(screen.getByText(/Looking for agents on it/)).toBeVisible()
+    hosts = [computer]
+    expect(await screen.findByRole('checkbox', { name: /Coder/ }, { timeout: 3000 })).toBeVisible()
+  })
 })

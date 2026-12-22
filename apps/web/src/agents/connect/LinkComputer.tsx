@@ -1,11 +1,15 @@
-import { useEffect, useRef } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useRef } from 'react'
+import { useQuery } from '@tanstack/react-query'
 
-import { invalidateOps, opQuery, useOp } from '../../api/ops'
+import { opQuery, useOp } from '../../api/ops'
 import { useWorkspaceId } from '../../app/workspace'
 import { Banner, Button, Dots, Icon, ListSkeleton, describeError, formatFullDate, formatTime } from '../../ui'
 import { CommandLine } from './CommandLine'
+import { computersOf } from './model'
 import './connect.css'
+
+/** How long a computer that is linked has to say which agents are on it. */
+const LOOKING_MS = 15_000
 
 /**
  * Link a computer with one pasted line (AWD-351), and watch it arrive. The
@@ -13,7 +17,6 @@ import './connect.css'
  */
 export function LinkComputer({ onLinked }: { onLinked: (hostId: string) => void }) {
   const workspaceId = useWorkspaceId() ?? undefined
-  const queryClient = useQueryClient()
   const make = useOp('host_enrolment_create', { workspaceId })
   const { mutate } = make
   useEffect(() => {
@@ -28,12 +31,20 @@ export function LinkComputer({ onLinked }: { onLinked: (hostId: string) => void 
     refetchInterval: ({ state: { data } }) => (data && data.state !== 'waiting' ? false : 2000),
   })
   const hostId = state.data?.state === 'linked' ? state.data.host?.id : undefined
+  // Linked comes first, what is on it a moment later: go on when both are in.
+  const hosts = useQuery({ ...opQuery('host_list', {}, { workspaceId }), enabled: Boolean(hostId), refetchInterval: 1000, staleTime: 0 })
+  const found = Boolean(hostId) && computersOf(hosts.data?.hosts ?? []).some((computer) => computer.id === hostId)
   const told = useRef<string | null>(null)
+  const go = useEffectEvent((id: string) => {
+    if (told.current === id) return
+    told.current = id
+    onLinked(id)
+  })
   useEffect(() => {
-    if (!hostId || told.current === hostId) return
-    told.current = hostId
-    void invalidateOps(queryClient, ['host_list'], workspaceId).then(() => onLinked(hostId))
-  }, [hostId, onLinked, queryClient, workspaceId])
+    if (!hostId) return
+    const timer = window.setTimeout(() => go(hostId), found ? 0 : LOOKING_MS)
+    return () => window.clearTimeout(timer)
+  }, [found, hostId])
 
   if (make.isError) {
     return (
@@ -60,7 +71,7 @@ export function LinkComputer({ onLinked }: { onLinked: (hostId: string) => void 
       <p className="aw-connect__wait" role="status">
         {hostId ? (
           <>
-            <Icon name="check" size={16} /> {state.data?.host?.name ?? 'Your computer'} is linked.
+            <Icon name="check" size={16} /> {state.data?.host?.name ?? 'Your computer'} is linked. Looking for agents on it <Dots />
           </>
         ) : (
           <>

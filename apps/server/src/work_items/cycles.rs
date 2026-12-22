@@ -773,7 +773,7 @@ pub async fn run_due(
             Ok::<_, AppError>(())
         };
         if let Err(error) = planned.await {
-            crate::jobs::row_failed(PLAN_KIND, *space_id, error)?;
+            crate::jobs::row_failed(pool, PLAN_KIND, *space_id, error).await?;
         }
     }
     Ok(due.len())

@@ -7,7 +7,7 @@ import { isWorkspacePath, workspaceRoutePath } from '../app/href'
 import { routePaths } from '../app/routes'
 import { MODULE_IDS } from './names'
 import { REGISTERED_FOLDERS, WEB_MODULES, paletteEntries, sidebarRows } from './registry'
-import { phoneTabs } from '../shell/phoneTabsModel'
+import { placesFor } from '../shell/places'
 
 // M1.4: the web registrations against the manifests (`modules/*.json` at the
 // root of the repository), which name each module's web folder.
@@ -81,12 +81,10 @@ describe('the web module registry', () => {
     expect(ids.indexOf('p:tasks')).toBeLessThan(ids.indexOf('p:pages'))
   })
 
-  it('draws the phone bar from the modules that are on, in order (W1.29)', () => {
-    const everything = { shows: () => true, moduleOn: () => true }
-    expect(phoneTabs(everything).map((tab) => tab.id)).toEqual(['inbox', 'chat', 'my-work', 'messages'])
-    const chatOnly = { shows: () => true, moduleOn: (module: string) => module !== 'tasks' }
-    expect(phoneTabs(chatOnly).map((tab) => tab.id)).not.toContain('my-work')
-    const noMyWork = { shows: (part: string) => part !== 'workspace.my_work', moduleOn: () => true }
-    expect(phoneTabs(noMyWork).map((tab) => tab.id)).not.toContain('my-work')
+  it('leads to the five places, without the ones whose module or part is off', () => {
+    const ids = (experience: Parameters<typeof placesFor>[0]) => placesFor(experience).map((place) => place.id)
+    expect(ids({ shows: () => true, moduleOn: () => true })).toEqual(['home', 'chats', 'tasks', 'docs', 'agents'])
+    expect(ids({ shows: () => true, moduleOn: (module) => module !== 'messages' })).not.toContain('chats')
+    expect(ids({ shows: (part) => part !== 'workspace.my_work', moduleOn: () => true })).not.toContain('tasks')
   })
 })

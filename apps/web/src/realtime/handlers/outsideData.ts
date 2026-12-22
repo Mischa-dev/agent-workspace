@@ -9,7 +9,7 @@ const queryChanged: Handler = () => [opAnswers('data_query_list'), opAnswers('da
 const connectionChanged: Handler = () => [opAnswers('data_connection_list'), opAnswers('data_query_list'), opAnswers('data_query_get')]
 
 /** The Docs tree changed: a folder, where something sits, or who can see it. */
-const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_access_get')]
+const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_recent_list'), opAnswers('doc_access_get')]
 
 /** An agent's setup in a space changed, or the agent reported what it reaches: that space's setups only. */
 const agentSetupChanged: Handler = (event) => [

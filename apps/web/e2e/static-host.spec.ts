@@ -32,8 +32,9 @@ test('the built app from a static host signs in and talks to the API on another 
   await page.getByRole('button', { name: 'Sign in' }).click()
 
   await expect(page).toHaveURL(new RegExp(`^${staticOrigin}/(?:w/[^/]+/)?home$`))
+  // Projects are listed; which ones depends on what other specs opened last.
   await expect(
-    page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName }),
+    page.getByRole('navigation', { name: 'Sidebar' }).locator('[data-project]').first(),
   ).toBeVisible()
   // Every call went to the API's origin, not the static host.
   expect(toApi.some((url) => url.includes('/api/v1/auth/login'))).toBe(true)

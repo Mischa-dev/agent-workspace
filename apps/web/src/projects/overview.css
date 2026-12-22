@@ -1,10 +1,94 @@
 /* Project overview. Loads with the overview page. */
 
+/* What is going on, then what the project is made of. One column once the
+   page itself is narrow, whatever the window is. */
+.aw-page--overview {
+  container-type: inline-size;
+}
+
+.aw-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 0 var(--space-10);
+  align-items: start;
+}
+
+@container (max-width: 760px) {
+  .aw-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.aw-overview__column {
+  display: grid;
+  min-width: 0;
+}
+
+.aw-overview .aw-pagesection {
+  min-width: 0;
+  padding: 0 0 var(--space-8);
+  border-top: 0;
+}
+
+.aw-overview .aw-row__link {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .aw-overview__actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+}
+
+/* Channels and documents: one line each, as the sidebar has them. */
+.aw-overview__lines {
+  display: grid;
+  gap: 1px;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0;
+  list-style: none;
+}
+
+.aw-overview__lines a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  font: var(--t-ui);
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+.aw-overview__lines a:hover {
+  background: var(--content-hover);
+}
+
+.aw-overview__lines a:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-overview__lines :is(svg, small) {
+  color: var(--content-fg-muted);
+}
+
+.aw-overview__lines small {
+  font: var(--t-small);
+  white-space: nowrap;
+}
+
+.aw-overview__lines span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-overview__lines .is-unread span {
+  font-weight: var(--weight-semibold);
 }
 
 /* "And 3 more in the inbox." under a list. */
@@ -12,4 +96,26 @@
   margin: var(--space-2) 0 0;
   font: var(--t-small);
   color: var(--content-fg-muted);
+}
+
+/* A phone's top bar already names the project. */
+@media (max-width: 860px) {
+  .aw-page--overview .aw-pagehead__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .aw-page--overview .aw-pagehead,
+  .aw-page--overview .aw-pagehead__text {
+    flex-wrap: nowrap;
+    flex-basis: auto;
+    align-items: center;
+  }
+
+  .aw-page--overview .aw-pagehead__lede {
+    margin: 0;
+  }
 }

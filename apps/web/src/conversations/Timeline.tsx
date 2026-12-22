@@ -1,11 +1,11 @@
-import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { currentWorkspaceSlug } from '../app/href'
 import { WorkspaceContext } from '../app/workspace'
 import { ThingDetail } from '../pieces/ThingDetail'
 import BackCloses from '../shell/BackCloses'
-import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
+import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, faceColor, type IconName } from '../ui'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
@@ -20,6 +20,7 @@ import { useLongPress } from './useLongPress'
 import { taskTarget, type TaskTarget } from './inspectTask'
 import { TaskJump } from './TaskJump'
 import { useTyping } from '../realtime/realtimeContext'
+import { WorkedLine } from './AnswerSteps'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
 import { ReferenceModules, type ReferenceLayout } from '../modules/references/referenceModules'
@@ -36,6 +37,7 @@ import type {
   MessageContentV1,
   ReplyTarget,
 } from './types'
+import type { TimelineNote } from './useAgentTalk'
 import '../styles/conversation.css'
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000
@@ -479,6 +481,7 @@ export function MessageRow({
   highlighted = false,
   onOpenHistory,
   reactions,
+  showWork = true,
   toolbar,
   viewerId,
 }: {
@@ -496,6 +499,8 @@ export function MessageRow({
   onOpenHistory?: (message: ConversationMessage) => void
   /** The reaction chips, shown under the body (never for a removed message). */
   reactions?: ReactNode
+  /** Say how long an agent worked on it, with its steps (layout part `talk.agent_work`). */
+  showWork?: boolean
   /** The hover actions; none for a message shown read-only. */
   toolbar?: ReactNode
   viewerId?: string
@@ -518,6 +523,8 @@ export function MessageRow({
       className={[
         'aw-msg',
         continued ? 'is-continued' : '',
+        message.author.id === viewerId ? 'is-mine' : '',
+        kind === 'agent' ? 'is-agent' : '',
         highlighted && !removed ? 'is-highlighted' : '',
         removed ? 'is-removed' : '',
         editor ? 'is-editing' : '',
@@ -525,6 +532,7 @@ export function MessageRow({
         .filter(Boolean)
         .join(' ')}
       id={anchor ? `message-${message.id}` : undefined}
+      style={kind === 'agent' ? ({ '--msg-who': faceColor(message.author.id) } as CSSProperties) : undefined}
       // Focusable by tap, not Tab: touch screens have no hover, so tapping a
       // message is how its toolbar appears (see .aw-msg:focus-within).
       tabIndex={-1}
@@ -570,6 +578,7 @@ export function MessageRow({
         ) : (
           <div className="aw-msg__body">
             {message.replyTo ? <ReplyQuote value={message.replyTo} /> : null}
+            {message.work && showWork ? <WorkedLine work={message.work} /> : null}
             <MessageContent
               actors={message.mentionedActors ?? []}
               content={message.content}
@@ -816,6 +825,7 @@ export function TimelineEntries({
   firstUnreadSequence,
   foldNotes = true,
   foldWork = true,
+  notes,
   onOpenHistory,
   renderEditor,
   renderExtras,
@@ -840,6 +850,8 @@ export function TimelineEntries({
   foldNotes?: boolean
   /** Fold an agent's interim messages and run steps into one box (layout part `talk.agent_work`). */
   foldWork?: boolean
+  /** Lines that stand among the messages by when they happened, oldest first. */
+  notes?: readonly TimelineNote[]
   onOpenHistory?: (message: ConversationMessage) => void
   /** The inline editor for the message being edited, if any. */
   renderEditor?: (entry: ConversationTimelineEntry) => ReactNode
@@ -877,7 +889,20 @@ export function TimelineEntries({
     }
     run = null
   }
+  // Notes from before the first message shown belong with what isn't loaded.
+  const started = entries.length ? Date.parse(entries[0].createdAt) : 0
+  const waiting = (notes ?? []).filter((note) => Date.parse(note.at) >= started)
+  let noted = false
+  const placeNotes = (before: number) => {
+    while (waiting.length && Date.parse(waiting[0].at) < before) {
+      const note = waiting.shift()!
+      closeRun()
+      rows.push(<Fragment key={`note-${note.id}`}>{note.node}</Fragment>)
+      noted = true
+    }
+  }
   for (const entry of entries) {
+    placeNotes(Date.parse(entry.createdAt))
     const dividers: ReactNode[] = []
     if (!previous || dayKey(previous.createdAt) !== dayKey(entry.createdAt)) {
       dividers.push(<DayDivider key="day" label={dayLabel(entry.createdAt)} />)
@@ -902,12 +927,14 @@ export function TimelineEntries({
       entry.message &&
         previous?.message &&
         dividers.length === 0 &&
+        !noted &&
         previousFolded === folded &&
         previous.message.author.id === entry.message.author.id &&
         previous.message.via === entry.message.via &&
         Date.parse(entry.createdAt) - Date.parse(previous.createdAt) < GROUP_WINDOW_MS,
     )
     previous = entry
+    noted = false
     previousFolded = folded
     let row: ReactNode
     if (entry.message) {
@@ -922,6 +949,7 @@ export function TimelineEntries({
           highlighted={highlighted}
           onOpenHistory={onOpenHistory}
           reactions={renderReactions?.(entry)}
+          showWork={foldWork}
           toolbar={renderToolbar?.(entry)}
           viewerId={viewerId}
         />
@@ -952,6 +980,7 @@ export function TimelineEntries({
       </Fragment>,
     )
   }
+  placeNotes(Number.POSITIVE_INFINITY)
   // Work still going on is the newest thing here: it stays open to watch.
   closeRun(stillWorking(run, activeRunId))
   return <>{rows}</>

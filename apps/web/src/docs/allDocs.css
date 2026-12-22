@@ -1,0 +1,314 @@
+/* Docs across the workspace: cards with a small picture, or a plain list. */
+.aw-alldocs__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+
+.aw-alldocs__tools .aw-field:first-child {
+  flex: 1 1 240px;
+}
+
+.aw-alldocs__tools .aw-field:has(select) {
+  max-width: 200px;
+}
+
+.aw-alldocs__tools .aw-seg {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 640px) {
+  .aw-alldocs__tools .aw-field:first-child {
+    flex-basis: 160px;
+  }
+
+  .aw-alldocs__tools .aw-seg {
+    order: 1;
+  }
+
+  .aw-alldocs__tools .aw-field:has(select) {
+    order: 2;
+    flex: 1 1 40%;
+    max-width: none;
+  }
+}
+
+.aw-alldocs__group {
+  margin-bottom: var(--space-6);
+}
+
+.aw-alldocs__group > h2 {
+  margin: 0 0 var(--space-2);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-alldocs__group > ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-alldocs[data-view='cards'] .aw-alldocs__group > ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-4);
+}
+
+.aw-doccard {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: 48px;
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+.aw-doccard:hover {
+  background: var(--content-hover);
+}
+
+.aw-doccard:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.aw-doccard__kind {
+  display: grid;
+  color: var(--content-fg-muted);
+}
+
+.aw-doccard__words {
+  display: grid;
+  min-width: 0;
+}
+
+.aw-doccard__words > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-doccard__words strong {
+  font: var(--t-ui-strong);
+}
+
+.aw-doccard__words strong svg {
+  margin-inline-start: var(--space-1-5);
+  vertical-align: -2px;
+  color: var(--content-fg-muted);
+}
+
+.aw-doccard__words > span,
+.aw-doccard__when {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-doccard__when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* As a card: the picture on top, the words under it. */
+[data-view='cards'] .aw-doccard {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  align-items: start;
+  height: 100%;
+  padding: 0 0 var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  overflow: hidden;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+[data-view='cards'] .aw-doccard:hover {
+  border-color: var(--control-border);
+}
+
+[data-view='cards'] .aw-doccard .aw-thumb {
+  grid-column: 1 / -1;
+  margin-bottom: var(--space-3);
+}
+
+[data-view='cards'] .aw-doccard__kind {
+  margin: 2px 0 0 var(--space-3);
+}
+
+[data-view='cards'] .aw-doccard__words {
+  padding-inline-end: var(--space-3);
+}
+
+[data-view='cards'] .aw-doccard__when {
+  grid-column: 2;
+  padding-inline-end: var(--space-3);
+}
+
+[data-view='cards'] .aw-doccard__words strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+/* The picture. */
+.aw-thumb {
+  display: block;
+  height: 124px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--content-border);
+  background: var(--surface-sunken);
+}
+
+.aw-thumb__paper {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  height: 100%;
+  margin: var(--space-4) var(--space-5) 0;
+  padding: var(--space-3) var(--space-3) 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--content-bg);
+  box-shadow: var(--shadow-card);
+  color: var(--content-fg-muted);
+  font: 400 8px/11px var(--font-sans); /* design-exception: a drawing of a page, a tenth of its size */
+}
+
+.aw-thumb__paper > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-thumb__paper > .is-head {
+  color: var(--content-fg);
+  font-weight: var(--weight-bold);
+  font-size: 9px; /* design-exception: a drawing of a page, a tenth of its size */
+}
+
+.aw-thumb__paper > .is-item {
+  padding-inline-start: var(--space-2);
+}
+
+.aw-thumb__paper > .is-item::before {
+  content: '';
+  float: left;
+  width: 3px;
+  height: 3px;
+  margin: 4px 4px 0 -7px; /* design-exception: a drawing of a page, a tenth of its size */
+  border-radius: var(--radius-full);
+  background: currentcolor;
+}
+
+.aw-thumb__grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 20px;
+  gap: 1px;
+  margin: var(--space-4) var(--space-5) 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: var(--content-border);
+  overflow: hidden;
+}
+
+.aw-thumb__grid > i {
+  /* A cell, and a bar for what it says. */
+  background:
+    linear-gradient(var(--content-border) 0 0) 6px 8px / 55% 4px no-repeat,
+    var(--content-bg);
+}
+
+.aw-thumb__grid > i:nth-child(3n) {
+  background-size: 34% 4px, auto;
+}
+
+.aw-thumb__grid > i:nth-child(-n + 4) {
+  background-color: var(--accent-soft);
+}
+
+.aw-thumb svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  fill: var(--content-bg);
+  stroke: var(--control-border);
+  stroke-width: 1.5;
+}
+
+.aw-thumb svg path {
+  fill: none;
+}
+
+.aw-thumb svg .is-lit {
+  fill: var(--accent-soft);
+}
+
+.aw-thumb__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-5) var(--space-8) 0;
+}
+
+.aw-thumb__bars > i {
+  flex: 1;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: color-mix(in oklab, var(--accent) 34%, var(--content-bg));
+}
+
+.aw-thumb__cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+}
+
+.aw-thumb__cards > i {
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--content-bg);
+  box-shadow: var(--shadow-card);
+}
+
+.aw-alldocs__end {
+  margin: var(--space-4) 0 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+@media (max-width: 860px) {
+  .aw-alldocs[data-view='cards'] .aw-alldocs__group > ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .aw-alldocs__tools .aw-field:has(select) {
+    max-width: 200px;
+  }
+
+  .aw-alldocs__tools .aw-seg {
+    margin-inline-start: 0;
+  }
+
+  .aw-doccard {
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: 56px;
+    padding-inline: 0;
+  }
+
+  .aw-doccard__when {
+    grid-column: 2;
+  }
+}

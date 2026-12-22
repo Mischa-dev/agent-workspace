@@ -77,11 +77,13 @@ pub enum Group {
     Agents,
     /// Things you follow changing (A2's follows).
     Following,
+    /// Something wrong with the server, for whoever runs it (AWD-301).
+    Server,
     Other,
 }
 
 impl Group {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Mentions,
         Self::DirectMessages,
         Self::Threads,
@@ -93,6 +95,7 @@ impl Group {
         Self::Reminders,
         Self::Agents,
         Self::Following,
+        Self::Server,
         Self::Other,
     ];
 
@@ -108,6 +111,7 @@ impl Group {
             | kind::BUDGET_WARNING
             | kind::ACCOUNT_RETIRED => Self::Agents,
             kind::THING_UPDATE => Self::Following,
+            kind::SERVER_PROBLEM => Self::Server,
             kind::REMINDER | kind::SCHEDULED_SEND_FAILED => Self::Reminders,
             kind::RUN_WAITING | kind::REQUEST_RAISED | kind::REQUEST_ANSWERED => Self::Approvals,
             kind::RUN_COMPLETED | kind::RUN_FAILED => Self::Runs,
@@ -131,6 +135,7 @@ impl Group {
             Self::Reminders => "reminders",
             Self::Agents => "agents",
             Self::Following => "following",
+            Self::Server => "server",
             Self::Other => "other",
         }
     }
@@ -152,6 +157,7 @@ impl Group {
             Self::Reminders => "Reminders and scheduled messages",
             Self::Agents => "Agents and apps you manage",
             Self::Following => "Things you follow",
+            Self::Server => "Problems with the server",
             Self::Other => "Everything else",
         }
     }
@@ -170,6 +176,7 @@ impl Group {
                     | Self::Usage
                     | Self::Reminders
                     | Self::Agents
+                    | Self::Server
             ),
             Channel::Email => false,
         }
@@ -570,8 +577,11 @@ pub async fn read(
             })
             .map_or_else(|| group.default_for(channel), |(_, _, enabled)| *enabled)
     };
+    let operator = crate::server_status::runs_the_server(state, actor_id).await?;
     let groups = Group::ALL
         .into_iter()
+        // Only whoever runs the server is ever told about it.
+        .filter(|group| operator || *group != Group::Server)
         .map(|group| GroupView {
             group,
             label: group.label(),

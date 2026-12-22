@@ -18,42 +18,6 @@
   opacity: 1;
 }
 
-/* Sidebar rows */
-
-/* Two lines only while there is something to say: an idle agent is a plain row. */
-.aw-sideagent.is-busy {
-  min-height: 44px;
-}
-
-.aw-sideagent__lead {
-  position: relative;
-}
-
-.aw-sideagent__dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  box-shadow: 0 0 0 2px var(--sidebar-bg);
-}
-
-.aw-sideagent__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.aw-sideagent__name,
-.aw-sideagent__state {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-sideagent__state {
-  font: var(--t-caption);
-  color: var(--sidebar-fg-muted);
-}
-
 /* Settings cards */
 
 .aw-agentprofiles__templates {
@@ -187,7 +151,41 @@
 /* One page per agent (AWD-338) */
 
 .aw-agentpage {
-  max-width: var(--size-measure);
+  container-type: inline-size;
+}
+
+.aw-agentpage__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  text-decoration: none;
+}
+
+.aw-agentpage__back:hover {
+  color: var(--content-fg);
+}
+
+.aw-agentpage__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 0 var(--space-10);
+  align-items: start;
+}
+
+@container (max-width: 760px) {
+  .aw-agentpage__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The first group of each column starts right under the name. */
+.aw-agentpage__columns > div > .aw-pagesection:first-child,
+.aw-agentpage__columns > div > .aw-agentpage__form:first-child > .aw-pagesection:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .aw-agentpage__sub {

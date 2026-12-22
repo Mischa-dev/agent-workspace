@@ -216,6 +216,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/search",
     "/api/v1/settings/effective",
     "/api/v1/settings/registry",
+    "/api/v1/start",
     "/api/v1/things/{id}",
     "/api/v1/things/{kind}/{id}",
     "/api/v1/usage",
@@ -247,6 +248,12 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
         "/api/v1/setup/import/{transfer}",
         "first run (H1.14): the requester's own import, by its id and their account alone; \
          covered in first_run",
+    ),
+    (
+        "/api/v1/host/agents",
+        "the agents a linked computer was given (AWD-351), signed in with the host's key, \
+         never a person's session; it lists only that computer's agents; covered in \
+         awd351_connect_agents",
     ),
     (
         "/api/v1/host/commands",
@@ -805,6 +812,21 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec!["/api/v1/home".to_owned()],
             vec![],
             vec![],
+        ),
+        // AWD-348: a page's reads, each through its own route or operation;
+        // naming another workspace opens none of it (awd348_start).
+        case(
+            "/api/v1/start",
+            vec![
+                "/api/v1/start?path=/".to_owned(),
+                format!("/api/v1/start?path=/projects/{}/work-items", a.project),
+            ],
+            vec![],
+            vec![
+                format!("/api/v1/start?path=/w/{}/home", b.organization),
+                format!("/api/v1/start?path=/projects/{}/work-items", b.project),
+                format!("/api/v1/start?path=/dm/{}", b.dm),
+            ],
         ),
         // A2: what the caller hears, across its own workspaces only.
         case(
