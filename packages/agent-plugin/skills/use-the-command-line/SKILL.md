@@ -11,6 +11,7 @@ from the same shell inherits both, so a helper or a script can post, claim
 and read like you do.
 
 ```
+python3 bin/aw doctor                # check your token, connection and answers
 python3 bin/aw ops task              # find operations by word
 python3 bin/aw help task_claim_next  # what one takes
 python3 bin/aw task_claim_next --space-id AWD --wait-seconds 30

@@ -47,6 +47,7 @@ export const PART_IDS = [
   'talk.slash_commands',
   'talk.scheduling',
   'talk.agent_mentions',
+  'talk.plan_with',
   'talk.task_preview',
   'talk.agent_work',
   'talk.live_answers',
@@ -109,6 +110,7 @@ export const PART_IDS = [
   'workspace.agent_controls',
   'workspace.budgets',
   'workspace.start_calls',
+  'workspace.agent_connection',
   'workspace.spend_limits',
 ] as const
 

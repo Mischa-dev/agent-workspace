@@ -18,10 +18,16 @@ export type AddAgentProps = {
   /** A project the agent joins, beside the workspace. */
   spaceId?: string
   /** A name and what to tell it, when it's already known who it will be. */
-  preset?: { name: string; handle?: string; instructions?: string }
+  preset?: { name: string; handle?: string; instructions?: string; teammate?: string }
   /** The agent said hello. Called once. */
   onConnected?: (accountId: string) => void
-  onCancel?: () => void
+  /**
+   * The first agent is made: whoever passes this goes on with it from here,
+   * its message to paste and its hello included, and nothing is said to it.
+   */
+  onMade?: (agent: Added) => void
+  /** To what came before this, when something did. */
+  onBack?: () => void
   /** Other ways to add one, under the first question and gone once one is being added. */
   others?: ReactNode
 }
@@ -35,7 +41,7 @@ const BY_HAND = ''
  * done when the agent has said hello. Only the body: the page or dialog
  * around it has the heading.
  */
-export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: AddAgentProps) {
+export function AddAgent({ onBack, onConnected, onMade, others, preset, spaceId }: AddAgentProps) {
   const workspaceId = useWorkspaceId() ?? undefined
   const queryClient = useQueryClient()
   const [stage, setStage] = useState<Stage>('pick')
@@ -91,6 +97,8 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
     if (spaceId) void queryClient.invalidateQueries({ queryKey: queryKeys.externalAgents(spaceId) })
   }
 
+  const goOn = (agents: Added[]) => (onMade ? onMade(agents[0]) : setStage('hello'))
+
   const addPicks = async (event: FormEvent) => {
     event.preventDefault()
     if (!picks.length || busy) return
@@ -101,14 +109,15 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
     for (const pick of picks) {
       try {
         const { hostAgentRef, hostId } = pick.place
+        const first = pick === picks[0] && added.length === 0
         const agent = {
           name: pick.name,
           handle: pick.handle,
           setup: { computer: { hostId, hostAgentRef } },
-          ...(pick === picks[0] && added.length === 0 ? { instructions: preset?.instructions } : {}),
+          ...(first ? { instructions: preset?.instructions, teammate: preset?.teammate } : {}),
           spaceId,
         }
-        made.push(await addAgent(agent, workspaceId, requestFor(`${placeKey(pick.place)}:${pick.name}:${pick.handle}`)))
+        made.push(await addAgent(agent, workspaceId, requestFor(`${placeKey(pick.place)}:${pick.name}:${pick.handle}`), !(first && onMade)))
       } catch (error) {
         const { message } = describeError(error)
         if (aboutHandle(error)) left.push({ ...pick, error: message })
@@ -122,7 +131,7 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
     setPicks(left)
     setBusy(false)
     refresh()
-    if (!left.length) setStage('hello')
+    if (!left.length) goOn([...added, ...made])
   }
 
   const done = useCallback(
@@ -147,9 +156,9 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
       Back
     </Button>
   )
-  const cancel = onCancel ? (
-    <Button disabled={busy} onClick={onCancel} variant="ghost">
-      Cancel
+  const leave = onBack ? (
+    <Button disabled={busy} icon="arrow-left" onClick={onBack} variant="ghost">
+      Back
     </Button>
   ) : null
 
@@ -192,10 +201,11 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
       <div className="aw-connect" data-part="add-agent" data-stage="app">
         <InAnApp
           back={back}
+          hello={!onMade}
           onAdded={(agent) => {
             setAdded((current) => [...current, agent])
-            setStage('hello')
             refresh()
+            goOn([...added, agent])
           }}
           preset={preset}
           spaceId={spaceId}
@@ -219,12 +229,12 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
             <Button busy={busy} type="submit" variant="primary">
               {picks.length === 1 ? `Add ${picks[0].name.trim() || 'it'}` : `Add ${picks.length} agents`}
             </Button>
-            {cancel}
+            {leave}
           </div>
         ) : hosts.data ? (
           <>
             <OtherWays first={!computers.length} onApp={() => setStage('app')} onLink={() => setStage('link')} />
-            {cancel ? <div className="aw-card__actions">{cancel}</div> : null}
+            {leave ? <div className="aw-card__actions">{leave}</div> : null}
           </>
         ) : null}
       </form>
@@ -236,12 +246,14 @@ export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: Add
 /** Name it, say which app it is in, and get the message to paste there. */
 function InAnApp({
   back,
+  hello,
   onAdded,
   preset,
   spaceId,
   taken,
 }: {
   back: ReactNode
+  hello: boolean
   onAdded: (agent: Added) => void
   preset: AddAgentProps['preset']
   spaceId?: string
@@ -266,9 +278,17 @@ function InAnApp({
     setBusy(true)
     setError(null)
     addAgent(
-      { name, handle: shownHandle, setup: chosen === BY_HAND ? null : { app: chosen }, instructions: preset?.instructions, spaceId },
+      {
+        name,
+        handle: shownHandle,
+        setup: chosen === BY_HAND ? null : { app: chosen },
+        instructions: preset?.instructions,
+        teammate: preset?.teammate,
+        spaceId,
+      },
       workspaceId,
       request.current.id,
+      hello,
     )
       .then(onAdded, setError)
       .finally(() => setBusy(false))

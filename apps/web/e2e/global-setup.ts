@@ -209,7 +209,7 @@ async function seed(password: string, databaseUrl: string) {
     const project = (
       await write(
         `/api/v2/w/${organizationId}/ops/space_create`,
-        { key: seeded.projectKey, name: seeded.projectName },
+        { key: seeded.projectKey, name: seeded.projectName, shape: {} },
         'create the Project',
       )
     ).value ?? {}

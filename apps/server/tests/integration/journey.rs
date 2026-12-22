@@ -232,7 +232,7 @@ async fn the_journey_across_two_workspaces() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", b),
             Some("journey-b-project"),
-            json!({"key": "SIDE", "name": "Side"}),
+            json!({"key": "SIDE", "name": "Side", "shape": {}}),
         ),
     )
     .await;

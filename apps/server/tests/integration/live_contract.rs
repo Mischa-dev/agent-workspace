@@ -139,7 +139,7 @@ async fn channel(world: &World, browser: &Browser, workspace: Uuid, key: &str) -
         "POST",
         &format!("/api/v2/w/{}/ops/space_create", workspace),
         Some(&format!("{key}-project")),
-        json!({"key": key.to_ascii_uppercase(), "name": key}),
+        json!({"key": key.to_ascii_uppercase(), "name": key, "shape": {}}),
     )
     .await;
     let project: Uuid = project["value"]["id"]

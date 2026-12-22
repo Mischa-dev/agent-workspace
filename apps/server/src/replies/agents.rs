@@ -37,7 +37,7 @@ pub fn register_ops(registry: &mut Registry) {
 }
 
 /// The most instructions an account keeps for itself, in characters.
-const MAX_INSTRUCTIONS: usize = 1500;
+pub(crate) const MAX_INSTRUCTIONS: usize = 1500;
 /// The most accounts chosen to ask one agent.
 const MAX_ASKERS: usize = 200;
 /// How many recent requests the settings show.

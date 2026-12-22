@@ -5,7 +5,7 @@ import { can } from '../../auth/can'
 import { requestJson } from '../../api/client'
 import { queryKeys } from '../../api/queryKeys'
 import { describeError } from '../../app/mutations'
-import { accountKeys } from './api'
+import { accountKeys, saveDisplayName } from './api'
 import { Avatar, Banner, Button, PageHeader, Section, TextField, showToast } from '../../ui'
 import type { SettingsPageProps } from '../types'
 import { EmailSection } from './EmailSection'
@@ -35,7 +35,7 @@ export default function ProfilePage({ session, workspace }: SettingsPageProps) {
     onError: (reason) => setError(`Your GitHub username wasn’t saved. ${describeError(reason).message}`),
   })
   const save = useMutation({
-    mutationFn: () => requestJson('/api/v1/account/profile', { method: 'PATCH', json: { displayName: name.trim() } }),
+    mutationFn: () => saveDisplayName(name),
     onSuccess: async () => {
       setError(null)
       showToast({ tone: 'success', title: 'Display name saved' })

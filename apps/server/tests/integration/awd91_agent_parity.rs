@@ -1465,7 +1465,7 @@ async fn people_save_project_templates_and_start_projects_from_them() {
     // An archived template starts nothing, and no space is made.
     let blocked = person(
         "space_create",
-        json!({"key": "SHIP", "name": "Ship", "templateId": template_id}),
+        json!({"key": "SHIP", "name": "Ship", "templateId": template_id, "shape": {}}),
     )
     .await;
     assert_eq!(blocked["outcome"], "not_found", "{blocked}");
@@ -1489,7 +1489,7 @@ async fn people_save_project_templates_and_start_projects_from_them() {
     // A project started from it gets its workflow.
     let created = person(
         "space_create",
-        json!({"key": "SHIP", "name": "Ship", "templateId": template_id}),
+        json!({"key": "SHIP", "name": "Ship", "templateId": template_id, "shape": {}}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");

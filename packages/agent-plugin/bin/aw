@@ -9,6 +9,7 @@ It needs only Python 3 and a token in AGENT_WORKSPACE_TOKEN.
     aw help <operation>       what one does and the arguments it takes
     aw <operation> [--some-argument value ...] [--json '{...}']
     aw wait [--kind task.* ...] [--seconds 600]
+    aw doctor                 what stands between you and answering here
 
 Arguments are the operation's own, written --like-this for likeThis. A
 value of - reads standard input and @path reads a file, so long text never
@@ -337,6 +338,65 @@ def wait_for(words):
             sys.exit(3)
 
 
+def doctor():
+    """Say how each step to the workspace stands, and stop at the first broken one."""
+    marks = {"ok": "ok  ", "waiting": "wait", "problem": "fix "}
+
+    def say(state, text, fix=None):
+        sys.stdout.write("[" + marks.get(state, "fix ") + "] " + text + "\n")
+        if fix:
+            sys.stdout.write("       " + fix + "\n")
+
+    held = os.environ.get("AGENT_WORKSPACE_TOKEN", "").strip()
+    if held:
+        say("ok", "AGENT_WORKSPACE_TOKEN is set.")
+    else:
+        say(
+            "problem",
+            "AGENT_WORKSPACE_TOKEN isn't set in this shell.",
+            "Set it to your token. Lost it? Ask your person for a new setup message.",
+        )
+        sys.exit(1)
+    try:
+        urllib.request.urlopen(
+            urllib.request.Request(
+                SERVER.rstrip("/") + "/health/version", headers={"User-Agent": AGENT}
+            ),
+            timeout=15,
+        ).close()
+    except urllib.error.HTTPError as error:
+        say(
+            "problem",
+            SERVER + " answered " + str(error.code) + ", so it may not be your workspace.",
+            "Check AGENT_WORKSPACE_URL.",
+        )
+        sys.exit(1)
+    except OSError as error:
+        say(
+            "problem",
+            SERVER + " can't be reached from here: " + str(error),
+            "Check AGENT_WORKSPACE_URL, and that this machine may open that address.",
+        )
+        sys.exit(3)
+    say("ok", SERVER + " answers.")
+    status, answer = call("agent_connection_get", {})
+    if status == 401:
+        say(
+            "problem",
+            "The workspace doesn't take this token.",
+            "It was replaced or ran out. Ask your person for a new setup message.",
+        )
+        sys.exit(1)
+    found = answer.get("value", answer)
+    if not 200 <= status < 300 or "checks" not in found:
+        say("problem", str(answer.get("message") or "The check didn't run."))
+        sys.exit(1)
+    say("ok", "You are " + found["displayName"] + " (@" + found["handle"] + ").")
+    for step in found["checks"]:
+        say(step["state"], step["says"], step.get("fix"))
+    sys.exit(1 if found["state"] == "problem" else 0)
+
+
 def main():
     words = sys.argv[1:]
     if not words or words[0] in ("-h", "--help"):
@@ -352,6 +412,8 @@ def main():
         return describe(rest[0].replace("-", "_"))
     if name == "wait":
         return wait_for(rest)
+    if name == "doctor":
+        return doctor()
     name = name.replace("-", "_")
     doc = document()
     _, schema = operation(doc, name)

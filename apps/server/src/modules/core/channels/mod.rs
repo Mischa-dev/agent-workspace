@@ -17,6 +17,7 @@ impl CoreModule for Module {
         module.operations(crate::conversations::thread_ops::register_channel_ops);
         module.operations(crate::conversations::channel_ops::register_ops);
         module.operations(crate::follows::ambient::register_ops);
+        module.operations(crate::spaces::planning::register_ops);
         module.filter(ModuleFilter::Conversations { direct: false });
         module.export(ExportPart {
             name: "channels",

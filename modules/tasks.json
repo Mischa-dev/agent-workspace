@@ -240,7 +240,7 @@
         "where": "space"
       }
     ],
-    "setup": ["tasks"]
+    "setup": []
   },
   "settings": [],
   "nouns": ["task", "milestone"]

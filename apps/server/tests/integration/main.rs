@@ -109,6 +109,7 @@ mod event_log;
 mod export_declarations;
 mod export_round_trip;
 mod files_links;
+mod first_five_minutes;
 mod first_run;
 mod followed_threads;
 mod github_task_keys;

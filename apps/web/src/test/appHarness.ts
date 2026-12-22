@@ -272,12 +272,12 @@ export function installStandardApi(
         return jsonResponse({
           organizationId: organization.id,
           organizationName: organization.name,
-          projectId: projectAId,
-          projectName: 'Project A',
           steps: [],
           nextStep: null,
           complete: true,
           dismissed: false,
+          agent: null,
+          canAddAgents: true,
           canManageWorkspace: true,
         })
       }

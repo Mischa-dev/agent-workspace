@@ -839,7 +839,7 @@ async fn a_new_project_starts_from_a_saved_setup() {
         .owner
         .post(
             &format!("/api/v2/w/{}/ops/space_create", fixture.organization_id),
-            json!({"key": "NEXT", "name": "Next product", "templateId": template_id}),
+            json!({"key": "NEXT", "name": "Next product", "templateId": template_id, "shape": {}}),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -893,7 +893,7 @@ async fn a_new_project_starts_from_a_saved_setup() {
         .owner
         .post(
             &format!("/api/v2/w/{}/ops/space_create", fixture.organization_id),
-            json!({"key": "LATER", "name": "Later", "templateId": template_id}),
+            json!({"key": "LATER", "name": "Later", "templateId": template_id, "shape": {}}),
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
