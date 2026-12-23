@@ -52,7 +52,7 @@ async fn write_on_one_read_on_the_other() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("cluster-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -482,7 +482,7 @@ async fn log_project(cluster: &crate::cluster_support::Cluster) -> Uuid {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("cluster-log"),
-            json!({"key": "LOG", "name": "Log"}),
+            json!({"key": "LOG", "name": "Log", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -840,7 +840,7 @@ async fn work_channel(
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("k5-5-project"),
-            json!({"key": "WORK", "name": "Work"}),
+            json!({"key": "WORK", "name": "Work", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -1689,7 +1689,7 @@ async fn side_channel(
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
             Some("k5-8-side"),
-            json!({"key": "SIDE", "name": "Side"}),
+            json!({"key": "SIDE", "name": "Side", "shape": {}}),
         ))
         .await;
     assert_eq!(status, StatusCode::OK, "{project}");

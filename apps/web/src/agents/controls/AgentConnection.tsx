@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { callOp, invalidateOps, opQuery, useOp, type OpInput, type OpOutput } from '../../api/ops'
@@ -17,7 +17,7 @@ type Settings = OpOutput<'agent_settings_get'>
  * Where an agent runs (AWD-351), in one sentence, with what is wrong there
  * when something is, and moving it somewhere else. Only for whoever manages it.
  */
-export function AgentConnection({ settings }: { settings: Settings }) {
+export function AgentConnection({ check, settings }: { /** The steps to its first answer, which say when its computer is away. */ check?: ReactNode; settings: Settings }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const [moving, setMoving] = useState(false)
   const [waiting, setWaiting] = useState<Added | null>(null)
@@ -36,7 +36,8 @@ export function AgentConnection({ settings }: { settings: Settings }) {
     <Section title="Where it runs">
       <div className="aw-runson" data-part="agent-connection" data-kind={on.kind}>
         <p title={settings.lastSeenAt ? `Last in touch ${formatFullDate(settings.lastSeenAt)}` : undefined}>{words}</p>
-        {trouble ? <Banner tone="warning">{trouble}</Banner> : null}
+        {trouble && (on.problem || !check) ? <Banner tone="warning">{trouble}</Banner> : null}
+        {waiting ? null : check}
         {waiting ? (
           <ul className="aw-connect__added">
             <Hello added={waiting} onDone={() => undefined} />

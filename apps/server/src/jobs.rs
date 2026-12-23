@@ -435,6 +435,8 @@ pub fn default_registry() -> JobRegistry {
     crate::whiteboards::store::register_compaction(&mut registry);
     crate::link_previews::register_jobs(&mut registry);
     crate::repositories::register_jobs(&mut registry);
+    crate::code_host::releases::register_jobs(&mut registry);
+    crate::docs::upkeep::register_jobs(&mut registry);
     crate::workspace::lifecycle::register_jobs(&mut registry);
     crate::tenancy::backfill::register_jobs(&mut registry);
     registry

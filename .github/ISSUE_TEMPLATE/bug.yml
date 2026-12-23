@@ -40,4 +40,4 @@ body:
     id: more
     attributes:
       label: Anything else
-      description: The browser, the agent or MCP client and how it connects, or the server's log lines around the time.
+      description: The browser, the agent or MCP client and how it connects, the server's log lines around the time, or what `agent-workspace-server doctor` says.

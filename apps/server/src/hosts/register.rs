@@ -762,6 +762,11 @@ pub struct AgentOfferStartInput {
     /// the workspace's role for new agents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role_id: Option<IdRef>,
+    /// For an offer that adds the agent at once: make it one of the
+    /// ready-made teammates (teammate_list), by id. It starts with that
+    /// one's name, job and the line on its profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teammate: Option<String>,
 }
 
 impl Targeted for AgentOfferStartInput {
@@ -874,6 +879,7 @@ async fn add_assistant(
     input: AgentOfferStartInput,
 ) -> Result<OfferStarted, OpError> {
     use super::builtin::assistant;
+    use crate::external_agents::teammates;
     let workspace_id = call.ctx.workspace_id;
     if let Some(message) = assistant::unavailable(call.state, workspace_id).await? {
         return Err(OpError::Invalid {
@@ -881,19 +887,25 @@ async fn add_assistant(
             message: message.into(),
         });
     }
-    let name = match input.name.as_deref() {
-        Some(name) => one_line(name, 80).ok_or_else(|| {
+    let start = teammates::start(input.teammate.as_deref(), None)?;
+    let teammate = input.teammate.as_deref().and_then(teammates::find);
+    let name = match (input.name.as_deref(), teammate) {
+        (Some(name), _) => one_line(name, 80).ok_or_else(|| {
             OpError::invalid("name", "Give it a name: one line of at most 80 characters.")
         })?,
-        None => assistant::DEFAULT_NAME.to_owned(),
+        (None, Some(teammate)) => teammate.name.clone(),
+        (None, None) => assistant::DEFAULT_NAME.to_owned(),
     };
     let caller = call.ctx.caller.clone();
     let tx = call.tx().await?;
     let host_id = assistant::builtin_host_id(tx, workspace_id)
         .await?
         .ok_or_else(|| OpError::not_found("That host"))?;
-    let wanted =
-        crate::workspace::normalize_handle(&name).unwrap_or_else(|_| "assistant".to_owned());
+    let wanted = match teammate {
+        // Its own handle while it keeps its own name.
+        Some(teammate) if name == teammate.name => teammate.handle.clone(),
+        _ => crate::workspace::normalize_handle(&name).unwrap_or_else(|_| "assistant".to_owned()),
+    };
     let handle = assistant::free_handle(tx, workspace_id, &wanted).await?;
     let proposal_id = Uuid::now_v7();
     sqlx::query(
@@ -924,10 +936,17 @@ async fn add_assistant(
         None => crate::roles::assistant_role(tx, workspace_id, caller.account_id).await?,
     };
     let proposal = decide(tx, &caller, proposal_id, workspace_id, true, Some(role_id)).await?;
+    if let Some(account_id) = proposal.account_id {
+        teammates::give(tx, account_id, &start).await?;
+    }
     call.audit_target(
         "agent_proposal",
         proposal.id,
-        json!({"status": proposal.status, "offer": assistant::OFFER_ID}),
+        json!({
+            "status": proposal.status,
+            "offer": assistant::OFFER_ID,
+            "teammate": input.teammate,
+        }),
     );
     Ok(OfferStarted {
         command_id: None,

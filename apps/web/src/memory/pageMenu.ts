@@ -10,6 +10,7 @@ import { pageDownloadItems } from './pageDownloads'
 export function pageMenu({
   pageId,
   details,
+  outdated,
   copy,
   template,
   move,
@@ -19,6 +20,8 @@ export function pageMenu({
 }: {
   pageId: string
   details: (() => void) | null
+  /** Says the page is no longer right, where nobody has yet. */
+  outdated: (() => void) | null
   copy: (() => void) | null
   template: (() => void) | null
   move: (() => void) | null
@@ -30,7 +33,7 @@ export function pageMenu({
 }): MenuEntry[] {
   return resourceMenu({
     link: [resourceItem.copyLink('page', pageId)],
-    about: [details && resourceItem.rename(details, 'Edit details'), code && resourceItem.code(code)],
+    about: [details && resourceItem.rename(details, 'Edit details'), code && resourceItem.code(code), outdated && resourceItem.outdated(outdated)],
     place: [copy && resourceItem.copy(copy), template && resourceItem.template(template), move && resourceItem.moveSpace(move)],
     out: [...(downloads ? pageDownloadItems(pageId) : []), send && resourceItem.sendCopy(send)],
   })

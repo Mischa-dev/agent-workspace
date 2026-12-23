@@ -17,6 +17,7 @@
     "automation_run_start": "create",
     "automation_preview": "query",
     "automation_history": "query",
+    "automation_job_list": "query",
     "incoming_hook_create": "create",
     "incoming_hook_list": "query",
     "incoming_hook_delete": "change"
@@ -58,13 +59,14 @@
   ],
   "links": [],
   "embeds": [],
+  "web": { "folder": "automations" },
   "slots": {
-    "pages": [],
-    "parts": ["area.automations"],
+    "pages": ["/jobs"],
+    "parts": ["area.automations", "workspace.jobs"],
     "sidebar": [],
     "home": [],
     "settings": ["project/automations"],
-    "palette": [],
+    "palette": ["g:jobs"],
     "shortcuts": [],
     "slash": [],
     "setup": []

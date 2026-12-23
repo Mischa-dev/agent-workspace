@@ -301,6 +301,13 @@
       "default": true
     },
     {
+      "id": "task.waiting",
+      "group": "task",
+      "label": "What a task waits on",
+      "description": "On a task in review: who or what it waits on, and since when its work is live.",
+      "default": true
+    },
+    {
       "id": "task.runs",
       "group": "task",
       "label": "Runs",
@@ -333,6 +340,14 @@
       "group": "talk",
       "label": "Agent mentions",
       "description": "Agents among the suggestions when you type @.",
+      "default": true
+    },
+    {
+      "id": "talk.plan_with",
+      "group": "talk",
+      "label": "Plan it with an agent",
+      "description": "Asking an agent to plan a new project, when you make it and in its chat before anyone has written.",
+      "within": ["area.chat"],
       "default": true
     },
     {
@@ -505,6 +520,14 @@
       "group": "pages",
       "label": "Moving pages",
       "description": "Moving a page, with the pages inside it, to another space.",
+      "default": true,
+      "within": ["area.pages", "area.docs"]
+    },
+    {
+      "id": "page.freshness",
+      "group": "pages",
+      "label": "Documents out of date",
+      "description": "Says when a page or another document may no longer be right, files reports and archives the ones nobody touches.",
       "default": true,
       "within": ["area.pages", "area.docs"]
     },
@@ -692,6 +715,13 @@
       "default": true
     },
     {
+      "id": "workspace.jobs",
+      "group": "workspace",
+      "label": "Standing jobs",
+      "description": "What agents do on a schedule, in one place, with how each one last went.",
+      "default": true
+    },
+    {
       "id": "workspace.my_space",
       "group": "workspace",
       "label": "My space",
@@ -776,6 +806,13 @@
       "default": true
     },
     {
+      "id": "workspace.agent_connection",
+      "group": "workspace",
+      "label": "Agent connection",
+      "description": "Whether an agent is connected, step by step and with what to do about it, on its page.",
+      "default": true
+    },
+    {
       "id": "workspace.spend_limits",
       "group": "workspace",
       "label": "Spending limits",
@@ -831,6 +868,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.agent_work",
         "home.handover",
@@ -871,8 +909,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -904,6 +944,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -941,8 +982,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -984,10 +1027,12 @@
         "area.files",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.dates",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1003,7 +1048,9 @@
         "talk.channel_memory",
         "thing.comments",
         "thing.proposals",
-        "workspace.my_work"
+        "workspace.my_work",
+        "workspace.jobs",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "card", "many": "cards" }
@@ -1033,6 +1080,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1055,6 +1103,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1070,8 +1119,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" },
@@ -1109,6 +1160,7 @@
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1131,6 +1183,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1147,9 +1200,11 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
-        "workspace.runs"
+        "workspace.runs",
+        "workspace.agent_connection"
       ],
       "words": {
         "page": { "one": "note", "many": "notes" }
@@ -1200,6 +1255,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1247,6 +1303,7 @@
         "area.files",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.milestone",
@@ -1254,6 +1311,7 @@
         "task.dependencies",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1276,6 +1334,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1291,8 +1350,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "to-do", "many": "to-dos" }
@@ -1321,6 +1382,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1343,6 +1405,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1358,8 +1421,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "post", "many": "posts" },
@@ -1392,12 +1457,14 @@
         "task.type",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.dates",
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.plan_with",
         "talk.task_preview",
         "talk.threads",
         "channel.browse",
@@ -1420,6 +1487,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1436,8 +1504,10 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
-        "workspace.inbox_views"
+        "workspace.inbox_views",
+        "workspace.agent_connection"
       ],
       "words": {
         "task": { "one": "ticket", "many": "tickets" }
@@ -1479,6 +1549,7 @@
         "task.dates",
         "task.dependencies",
         "task.criteria",
+        "task.waiting",
         "task.suggestions",
         "talk.task_preview",
         "talk.threads",
@@ -1498,6 +1569,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1532,6 +1604,7 @@
         "area.decisions",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.milestone",
         "task.dates",
         "talk.task_preview",
@@ -1556,6 +1629,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",

@@ -9,7 +9,7 @@ import { RequestAsker, RequestCard, type RequestCardData } from './RequestCard'
 
 type ReviewProps = {
   summary: Pick<RequestCardData, 'id' | 'title'> | RequestCardData
-  /** Who asks and what for; left out, whoever raised it is named. */
+  /** Who asks and what for; left out, whoever raised it is named. Null where that is already said right above. */
   heading?: ReactNode
   titleAs?: 'h2' | 'h3'
   /** The words right above, which a title should not repeat. */
@@ -50,7 +50,7 @@ function ResolvedRequest({ summary, heading, titleAs, said, onAnswered, variant 
     return (
       <RequestCard
         canAnswer={data.mayAnswer}
-        heading={heading ?? (data.raiser ? <RequestAsker actor={{ kind: actorKind(data.raiser.kind), name: data.raiser.name, seed: data.raiser.id }} kind={data.request.kind} /> : undefined)}
+        heading={heading !== undefined ? heading : (data.raiser ? <RequestAsker actor={{ kind: actorKind(data.raiser.kind), name: data.raiser.name, seed: data.raiser.id }} kind={data.request.kind} /> : undefined)}
         key={summary.id}
         onAnswered={(answer) => {
           client.setQueryData(options.queryKey, { ...data, request: answer, mayAnswer: false })

@@ -147,6 +147,7 @@ export function NotificationDetail({
       {item.request ? null : <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2>}
       {item.request ? (
         <RequestReview
+          heading={item.actor ? null : undefined}
           key={item.request.id}
           onAnswered={onAnswered}
           summary={item.request}

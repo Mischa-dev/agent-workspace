@@ -162,6 +162,17 @@ async fn the_assistant_is_offered_with_a_model_and_answers_a_dm_with_its_tools()
     .expect("bound to the built-in host");
     assert!(reference.starts_with("assistant:"), "{reference}");
 
+    // It is one of the workspace's agents, with no connection to show.
+    let (_, listed) = op(&app, &world, owner, "agent_list", json!({})).await;
+    let agents = listed["value"]["agents"].as_array().expect("agents");
+    let line = agents
+        .iter()
+        .find(|agent| agent["actorId"] == assistant.to_string())
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert_eq!(line["name"], "Helper", "{line}");
+    assert_eq!(line["status"], "active", "{line}");
+    assert!(line.get("connection").is_none(), "{line}");
+
     // A DM to it is answered there, after it used a tool as itself.
     let (status, dm) = send(
         &app,

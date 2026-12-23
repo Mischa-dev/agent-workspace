@@ -973,20 +973,6 @@ pub(crate) async fn apply(
                 )
                 .await?,
             );
-            // The setup path carries on in the project it made.
-            sqlx::query(
-                r#"
-                INSERT INTO onboarding_progress (organization_id, actor_id, project_id)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (organization_id, actor_id) DO UPDATE SET
-                    project_id = EXCLUDED.project_id, updated_at = now()
-                "#,
-            )
-            .bind(organization_id)
-            .bind(caller.actor_id)
-            .bind(id)
-            .execute(&mut **transaction)
-            .await?;
         }
     }
 
@@ -1702,7 +1688,13 @@ mod tests {
     #[test]
     fn plain_words_name_what_changes() {
         let everything = &builtins()[0].definition;
-        assert_eq!(describe(everything), ["Turns every module on."]);
+        assert_eq!(
+            describe(everything),
+            [
+                "Turns every module on.",
+                "Makes a project called General with #general."
+            ]
+        );
         let chat = builtins()
             .iter()
             .find(|file| file.id == "chat_with_agents")

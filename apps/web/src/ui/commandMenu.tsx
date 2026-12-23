@@ -163,7 +163,7 @@ export function CommandMenu({
                 return (
                   <div
                     aria-selected={selected}
-                    className={`aw-cmdk__item${selected ? ' is-active' : ''}`}
+                    className={`aw-cmdk__item${item.line === undefined ? '' : ' aw-cmdk__item--two'}${selected ? ' is-active' : ''}`}
                     data-command-id={item.id}
                     id={optionId(item)}
                     key={item.id}
@@ -178,7 +178,14 @@ export function CommandMenu({
                     <span aria-hidden="true" className="aw-cmdk__mark">
                       {item.mark ?? (item.icon ? <Icon name={item.icon} size={16} /> : null)}
                     </span>
-                    <span className="aw-cmdk__label">{item.label}</span>
+                    {item.line === undefined ? (
+                      <span className="aw-cmdk__label">{item.label}</span>
+                    ) : (
+                      <span className="aw-cmdk__lines">
+                        <span className="aw-cmdk__label">{item.label}</span>
+                        <span className="aw-cmdk__line">{item.line}</span>
+                      </span>
+                    )}
                     {item.hint ? <span className="aw-cmdk__hint">{item.hint}</span> : null}
                     {item.shortcut ? <kbd className="aw-cmdk__kbd">{item.shortcut}</kbd> : null}
                   </div>

@@ -1179,7 +1179,7 @@ async fn task_lists_count_and_page_only_workspaces_with_tasks_on() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", second),
             Some("create-BBB"),
-            json!({"key": "BBB", "name": "B work"}),
+            json!({"key": "BBB", "name": "B work", "shape": {}}),
         ),
     )
     .await;
