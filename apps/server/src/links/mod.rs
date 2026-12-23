@@ -30,6 +30,16 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 
+/// SQL: whether the page `page` (an alias in the query around it) links to
+/// a task that is still open.
+pub const PAGE_ABOUT_OPEN_WORK: &str = "EXISTS ( \
+    SELECT 1 FROM links link \
+    JOIN task_rows task ON task.id = link.to_thing_id \
+    JOIN work_item_statuses status \
+      ON status.project_id = task.project_id AND status.id = task.status_id \
+    WHERE link.from_thing_id = page.id AND task.archived_at IS NULL \
+      AND status.semantic_category NOT IN ('completed', 'canceled'))";
+
 /// One link of a thing, before the other end is checked for the reader.
 #[derive(Clone, Debug, FromRow, PartialEq, Eq)]
 pub struct StoredLink {

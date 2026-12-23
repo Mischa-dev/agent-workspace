@@ -58,8 +58,16 @@ impl SpaceKind {
                 "runs",
             ]),
             // Drafts and notes: pages, boards, sheets, collections and
-            // artifacts; no chat, since nobody else is there.
-            Self::Personal => Some(&["pages", "whiteboards", "sheets", "collections", "artifacts"]),
+            // artifacts; no chat, since nobody else is there. Automations:
+            // standing jobs that answer in a DM live here (AWD-353).
+            Self::Personal => Some(&[
+                "pages",
+                "whiteboards",
+                "sheets",
+                "collections",
+                "artifacts",
+                "automations",
+            ]),
             Self::Project | Self::Team => None,
         }
     }

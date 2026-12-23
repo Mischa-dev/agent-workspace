@@ -111,6 +111,7 @@ html[data-faces='characters'] .aw-agenttile :is(.aw-agenttile__name span, .aw-ag
 
   html[data-faces='characters'] .aw-agenttile > * {
     grid-column: 1;
+    max-width: 100%;
   }
 }
 

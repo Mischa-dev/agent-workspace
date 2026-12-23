@@ -1028,11 +1028,17 @@
   }
 }
 
+/* The dots sit in the gaps: the one a wrapped line would start with falls outside, and is cut. */
 .aw-search__meta {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1) var(--space-4);
+  overflow: hidden;
+}
+
+.aw-search__meta > * {
+  position: relative;
 }
 
 .aw-search__meta time {
@@ -1093,6 +1099,16 @@
   margin: 0;
   padding-left: var(--space-5);
   font: var(--t-small);
+}
+
+.aw-search__related summary {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  cursor: pointer;
+}
+
+.aw-search__related .aw-search__sources {
+  margin-top: var(--space-2);
 }
 
 .aw-search__sourcemeta,
@@ -1469,9 +1485,12 @@
   font: var(--t-small);
 }
 
-.aw-search__meta > span + span:not(.aw-chip)::before {
+.aw-search__meta > * + *::before {
   content: '·';
-  margin-inline-end: var(--space-2);
+  position: absolute;
+  inset-inline-start: calc(var(--space-4) * -1);
+  width: var(--space-4);
+  text-align: center;
 }
 
 /* A sign-in provider's own image, leading its row in Account › Profile. */

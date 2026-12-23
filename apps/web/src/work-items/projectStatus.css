@@ -35,3 +35,28 @@
 .aw-project-status__facts:empty {
   display: none;
 }
+
+/* An update an agent offers, waiting to be posted or turned down. */
+.aw-project-offer {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 560px;
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+}
+
+.aw-project-offer__head,
+.aw-project-offer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aw-project-offer__text {
+  max-height: 16rem;
+  overflow-y: auto;
+  font: var(--t-body);
+}
