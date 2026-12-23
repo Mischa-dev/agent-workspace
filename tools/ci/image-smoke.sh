@@ -7,6 +7,12 @@ set -eu
 image=${1:?image}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+# Both licence texts ship in the image: the AGPL for the server and the
+# Apache-2.0 for the host protocol and TLS crates built into it.
+docker run --rm --entrypoint sh "$image" -c \
+  'grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" /app/LICENSE &&
+   grep -q "Apache License" /app/LICENSE-APACHE-2.0 &&
+   grep -q "LICENSE-APACHE-2.0" /app/NOTICE'
 
 # The installer names a release; this one is the checkout, under a tag of
 # the local image.
