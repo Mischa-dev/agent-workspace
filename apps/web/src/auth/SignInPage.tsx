@@ -401,6 +401,35 @@ export function SignInPage() {
           <div className="aw-auth__form">{providerButtons}</div>
         )
       ) : null}
+      {/* Without passwords there's no form above: someone new still picks the
+          username WorkOS makes their account with (AWD-336 review). */}
+      {!passwordOffered && workosProvider?.signup ? (
+        <form
+          className="aw-auth__form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void workOsSignIn('signup', { username: loginName.trim() })
+          }}
+        >
+          <TextField
+            autoComplete="username"
+            disabled={submitting}
+            hint="New here? Pick a username, then sign in with WorkOS."
+            id="signup-name"
+            label="New username"
+            maxLength={64}
+            onChange={(event) => setLoginName(event.target.value)}
+            value={loginName}
+          />
+          <Button
+            busy={busy === 'signup'}
+            disabled={(submitting && busy !== 'signup') || loginName.trim().length < 3}
+            type="submit"
+          >
+            Create account with this username
+          </Button>
+        </form>
+      ) : null}
     </AuthLayout>
   )
 }
