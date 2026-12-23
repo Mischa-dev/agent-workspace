@@ -244,16 +244,54 @@ async fn other_ways_in(state: &AppState, user_id: Uuid, issuer: &str) -> Result<
     Ok(others + usize::from(password))
 }
 
+fn only_way_in() -> AppError {
+    AppError::Refused {
+        field: "issuer",
+        message: "That's your only way to sign in. Link another one first.",
+    }
+}
+
 /// Takes the identity off the account and ends the sessions it started.
+/// With `keep_a_way_in`, only while the account keeps another way in,
+/// counted under the same lock every removal takes: two removals at once
+/// can't each count the other's identity as the one left.
 async fn remove(
     state: &AppState,
     actor: &AuthenticatedActor,
     user_id: Uuid,
     issuer: &str,
     action: &'static str,
+    keep_a_way_in: bool,
 ) -> Result<(), AppError> {
     let ended = crate::tenancy::system("auth.identity", async {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("sign-in-ways:{user_id}"))
+            .execute(&mut *transaction)
+            .await?;
+        if keep_a_way_in {
+            let issuers = sqlx::query_scalar::<_, String>(
+                "SELECT issuer FROM sign_in_identities WHERE user_id = $1 AND issuer <> $2",
+            )
+            .bind(user_id)
+            .bind(issuer)
+            .fetch_all(&mut *transaction)
+            .await?;
+            let others = issuers
+                .iter()
+                .filter(|other| state.config.sign_in.by_issuer(other).is_some())
+                .count();
+            let password = state.config.sign_in.password
+                && sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS (SELECT 1 FROM user_password_credentials WHERE user_id = $1)",
+                )
+                .bind(user_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+            if !agent_workspace_kernel::sign_in::may_unlink(false, others + usize::from(password)) {
+                return Err(only_way_in());
+            }
+        }
         let provider_id = sqlx::query_scalar::<_, String>(
             "DELETE FROM sign_in_identities WHERE issuer = $1 AND user_id = $2 \
              RETURNING provider_id",
@@ -294,10 +332,7 @@ async fn unlink_mine(
     require_authenticated_write(&state, &headers, &principal).await?;
     let others = other_ways_in(&state, principal.user_id, &request.issuer).await?;
     if !agent_workspace_kernel::sign_in::may_unlink(false, others) {
-        return Err(AppError::Refused {
-            field: "issuer",
-            message: "That's your only way to sign in. Link another one first.",
-        });
+        return Err(only_way_in());
     }
     remove(
         &state,
@@ -305,6 +340,7 @@ async fn unlink_mine(
         principal.user_id,
         &request.issuer,
         "authentication.unlink",
+        true,
     )
     .await?;
     Ok(Json(serde_json::json!({ "unlinked": true })))
@@ -351,7 +387,8 @@ async fn operator_over(
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS (SELECT 1 FROM organization_memberships membership \
                      JOIN users person ON person.actor_id = membership.actor_id \
-                     WHERE membership.organization_id = $1 AND person.id = $2)",
+                     WHERE membership.organization_id = $1 AND person.id = $2 \
+                       AND membership.enabled)",
             )
             .bind(organization_id)
             .bind(user_id)
@@ -443,6 +480,15 @@ struct PersonRow {
 
 const PEOPLE_SHOWN: i64 = 500;
 
+/// `words` matched as they are by `ILIKE`: its wildcards and its escape
+/// taken literally, so a username with `_` in it finds that username.
+fn like_literal(words: &str) -> String {
+    words
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 /// `GET …/server/sign-in`: the providers as configured, and every person's
 /// ways in.
 async fn server_view(
@@ -472,7 +518,7 @@ async fn server_view(
         .as_deref()
         .map(str::trim)
         .filter(|words| !words.is_empty())
-        .map(|words| format!("%{}%", words.replace(['%', '_', '\\'], "")));
+        .map(|words| format!("%{}%", like_literal(words)));
     // Accounts are server-wide, but this page is one workspace's: its
     // people, so another workspace's never show here.
     let rows = crate::tenancy::system("auth.identity", async {
@@ -490,7 +536,7 @@ async fn server_view(
                  WHERE account.kind = 'human' -- // kind-check: mechanical (people's sign-in, not agents' credentials)
                    AND EXISTS (SELECT 1 FROM organization_memberships membership \
                        WHERE membership.organization_id = $4 \
-                         AND membership.actor_id = person.actor_id) \
+                         AND membership.actor_id = person.actor_id AND membership.enabled) \
                    AND ($1::text IS NULL OR NOT EXISTS ( \
                        SELECT 1 FROM sign_in_identities identity \
                        WHERE identity.user_id = person.id AND identity.issuer = $1)) \
@@ -744,7 +790,21 @@ async fn unlink_by_operator(
         request.user_id,
         &request.issuer,
         "authentication.operator_unlink",
+        false,
     )
     .await?;
     Ok(Json(serde_json::json!({ "unlinked": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::like_literal;
+
+    #[test]
+    fn a_search_keeps_underscores_and_wildcards_literal() {
+        assert_eq!(like_literal("sam_lee"), "sam\\_lee");
+        assert_eq!(like_literal("50%"), "50\\%");
+        assert_eq!(like_literal("a\\b"), "a\\\\b");
+        assert_eq!(like_literal("Sam Lee"), "Sam Lee");
+    }
 }

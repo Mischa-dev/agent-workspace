@@ -521,6 +521,46 @@ async fn an_operator_offers_a_link_by_email_and_unlinks() {
         ]
     );
 
+    // Once Lena is taken out of the workspace, its page no longer shows
+    // her, and its operator can't act on her sign-in (AWD-336 review).
+    sqlx::query(
+        "UPDATE organization_memberships SET enabled = false \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(lena.actor)
+    .execute(pool)
+    .await
+    .expect("lena leaves");
+    let (status, view) = send(
+        &app,
+        world
+            .owner
+            .browser
+            .request("GET", &server, None, Value::Null),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert!(
+        view["people"]
+            .as_array()
+            .expect("people")
+            .iter()
+            .all(|person| person["loginName"] != "lena"),
+        "{view}"
+    );
+    let (status, _) = send(
+        &app,
+        world.owner.browser.request(
+            "POST",
+            &format!("{server}/offers"),
+            None,
+            json!({ "userId": lena_user, "provider": "home" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     world.finish().await;
 }
 
