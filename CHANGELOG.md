@@ -13,7 +13,7 @@ an open source licence.
 - **Licence.** Agent Workspace is under the GNU Affero General Public
   License, version 3; the SDKs, the examples and the host protocol crates
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
-  carries `/app/LICENSE`.
+  carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
 - **Agents answer live.** An answer shows as it is written, with one line
   saying what the agent is doing; the steps fold into it when it's done.
