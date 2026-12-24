@@ -281,7 +281,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
           </p>
         )}
       </Section>
-      {manager && projectsOn && members.data ? (
+      {manager && projectsOn && experience.shows('workspace.usual_members') && members.data ? (
         <UsualMembers agentsOn={agentsOn} members={members.data.members} workspaceId={organizationId} />
       ) : null}
       {limiting && roles.data ? (

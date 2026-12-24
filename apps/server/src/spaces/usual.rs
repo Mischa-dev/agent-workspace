@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    events::{Audience, NewEvent, catalog::SETTING_CHANGED},
+    events::{NewEvent, catalog::USUAL_MEMBERS_CHANGED},
     memberships,
     ops::{Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted},
 };
@@ -179,19 +179,18 @@ pub(super) async fn welcome(
     Ok(added)
 }
 
-/// Tells the workspace its list changed; who is on it is read, not sent.
+/// Tells the workspace its list changed, so open screens read it again; who
+/// is on it isn't sent.
 async fn changed(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     caller: Uuid,
 ) -> Result<(), AppError> {
-    let mut event = NewEvent::thing(&SETTING_CHANGED, workspace, "", Uuid::nil())
-        .audience(Audience::Workspace)
-        .workspace(workspace)
+    let space = super::workspace::ensure(tx, workspace).await?;
+    let mut event = NewEvent::thing(&USUAL_MEMBERS_CHANGED, space, "", Uuid::nil())
         .actor(caller)
-        .payload(json!({ "key": "usual_members", "scope": "workspace" }));
+        .payload(json!({ "workspaceId": workspace }));
     event.thing = None;
-    event.space_id = None;
     crate::events::emit(tx, event).await?;
     Ok(())
 }
@@ -263,7 +262,7 @@ impl Operation for UsualMemberSet {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = Some(Perm::MembersManage);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
-    const EMITS: &'static [&'static str] = &["setting.changed"];
+    const EMITS: &'static [&'static str] = &["usual_members.changed"];
     const TITLE: &'static str = "Add an account to every new project";
     const DESCRIPTION: &'static str = "Have every project made from now on start with this \
         account, as a member or a viewer; call it again to change the role. Whoever makes a \
@@ -335,7 +334,7 @@ impl Operation for UsualMemberRemove {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = Some(Perm::MembersManage);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
-    const EMITS: &'static [&'static str] = &["setting.changed"];
+    const EMITS: &'static [&'static str] = &["usual_members.changed"];
     const TITLE: &'static str = "Stop adding an account to new projects";
     const DESCRIPTION: &'static str = "Projects made from now on no longer start with this \
         account. It stays in the projects it is in. Returns the whole list.";

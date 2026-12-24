@@ -62,6 +62,16 @@ function page(workspace: OrganizationSummary, client: QueryClient, at = '/projec
   )
 }
 
+type Usual = { accountId: string; name: string; handle: string; kind: string; role: string }
+
+/** A client that has read who org-a's new projects start with. */
+function readClient(members: Usual[] = []) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryDefaults(['op'], { staleTime: Infinity })
+  client.setQueryData(opKey('usual_member_list', {}, 'org-a'), { members })
+  return client
+}
+
 describe('CreateProjectPage', () => {
   it('creates in the workspace in the address, and follows a switch', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -73,7 +83,7 @@ describe('CreateProjectPage', () => {
 
   it('makes a project inside the one in the address, with its people unless told otherwise', async () => {
     created.mutateAsync.mockRejectedValue(new Error('stop here'))
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = readClient()
     render(page(workspaces[0] as OrganizationSummary, client, '/projects/new?inside=site'))
     expect(screen.getByLabelText('Inside')).toHaveValue('site')
     // Only projects you manage can hold a new one.
@@ -90,7 +100,7 @@ describe('CreateProjectPage', () => {
     asked.askToPlan.mockResolvedValue('chat')
     created.mutateAsync.mockReset()
     created.mutateAsync.mockResolvedValue({ id: 'new', navigation: { version: 1 } })
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = readClient()
     const view = render(page(workspaces[0] as OrganizationSummary, client))
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Launch' } })
     fireEvent.change(screen.getByLabelText('What it’s about (optional)'), { target: { value: ' A launch in May.\n\nFor two people. ' } })
@@ -112,14 +122,10 @@ describe('CreateProjectPage', () => {
     asked.planners = []
     created.mutateAsync.mockReset()
     created.mutateAsync.mockRejectedValue(new Error('stop here'))
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    client.setQueryData(opKey('usual_member_list', {}, 'org-a'), {
-      members: [
-        { accountId: 'rook', name: 'Rook', handle: 'rook', kind: 'external_agent', role: 'member' },
-        { accountId: 'cy', name: 'Cy', handle: 'cy', kind: 'human', role: 'viewer' },
-      ],
-    })
-    client.setQueryDefaults(['op'], { staleTime: Infinity })
+    const client = readClient([
+      { accountId: 'rook', name: 'Rook', handle: 'rook', kind: 'external_agent', role: 'member' },
+      { accountId: 'cy', name: 'Cy', handle: 'cy', kind: 'human', role: 'viewer' },
+    ])
     render(page(workspaces[0] as OrganizationSummary, client, '/projects/new?inside=site'))
     // One inside another has that one's people, so nobody else is offered.
     expect(screen.queryByLabelText('Rook')).toBeNull()
@@ -131,13 +137,33 @@ describe('CreateProjectPage', () => {
     await waitFor(() => expect(created.mutateAsync).toHaveBeenCalled())
     expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ people: 'own', usualMembers: ['rook'] })
   })
+  it('makes no project before the list of who it starts with is here, and reads it again on request', async () => {
+    asked.planners = []
+    created.mutateAsync.mockReset()
+    created.mutateAsync.mockRejectedValue(new Error('stop here'))
+    const read = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(
+      new Response(JSON.stringify({ outcome: 'ok', value: { members: [] } }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    )
+    vi.stubGlobal('fetch', read)
+    render(page(workspaces[0] as OrganizationSummary, new QueryClient({ defaultOptions: { queries: { retry: false } } })))
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Launch' } })
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled()
+    expect(await screen.findByText('Who new projects start with didn’t load.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText('Who new projects start with didn’t load.')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(created.mutateAsync).toHaveBeenCalled())
+    expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ usualMembers: [] })
+    vi.unstubAllGlobals()
+  })
   it('asks nobody to plan it where the layout hides that', async () => {
     asked.planners = [{ id: 'pam', name: 'Project manager' }]
     asked.askToPlan.mockReset()
     created.mutateAsync.mockReset()
     created.mutateAsync.mockResolvedValue({ id: 'new', navigation: { version: 1 } })
     layout.hides = ['talk.plan_with']
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = readClient()
     render(page(workspaces[0] as OrganizationSummary, client))
     expect(screen.queryByLabelText('Plan it with')).toBeNull()
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Quiet' } })

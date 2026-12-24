@@ -7956,7 +7956,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "setting.changed"
+      "usual_members.changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -7972,7 +7972,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "setting.changed"
+      "usual_members.changed"
     ],
     "idempotent": true,
     "kind": "change",

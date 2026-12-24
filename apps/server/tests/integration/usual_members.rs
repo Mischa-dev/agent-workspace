@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::{send, tool},
+    callers::drain_events,
     world::{Workspace, WorldBuilder},
 };
 
@@ -131,6 +132,19 @@ async fn new_projects_start_with_the_usual_accounts_unless_left_out() {
     )
     .await;
     assert_eq!(listed["members"].as_array().expect("list").len(), 2);
+    drain_events(&world.state).await;
+    let said = sqlx::query_scalar::<_, Value>(
+        "SELECT payload FROM events WHERE type = 'usual_members.changed' AND audience = 'space'",
+    )
+    .fetch_all(world.pool())
+    .await
+    .expect("events");
+    assert_eq!(said.len(), 3, "one for each change: {said:?}");
+    assert_eq!(
+        said[0],
+        json!({"workspaceId": world.organization}),
+        "which workspace's, not whose"
+    );
     let read = done(&world, "lena", "usual_member_list", json!({})).await;
     assert_eq!(read, listed, "everyone in the workspace sees who joins");
 

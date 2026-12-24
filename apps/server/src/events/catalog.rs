@@ -1009,6 +1009,12 @@ pub static BUDGETS_CHANGED: EventType = signal(
     None,
     "A workspace's budgets changed",
 );
+pub static USUAL_MEMBERS_CHANGED: EventType = signal(
+    "usual_members.changed",
+    "workspace",
+    None,
+    "Who a workspace's new projects start with changed",
+);
 
 // --- inbox -----------------------------------------------------------------
 pub static NOTIFICATION_CHANGED: EventType = signal(
@@ -1275,6 +1281,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WORKSPACE_THEMES_CHANGED,
         &GUARDS_CHANGED,
         &BUDGETS_CHANGED,
+        &USUAL_MEMBERS_CHANGED,
         &NOTIFICATION_CHANGED,
         &REPLY_REQUESTED,
         &REPLY_FOLLOWUP,
