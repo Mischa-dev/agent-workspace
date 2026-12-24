@@ -1,10 +1,11 @@
 name: Prebuilt copy
 
 # Builds main once and keeps the build for cloud sessions, which start with
-# nothing compiled (tools/cloud/prebuilt.py says how it is used). The newest
-# copy is about SIZE_GB and replaces the one before it, so it is made only
-# when the repository variable PUBLISH_PREBUILT is true, or by hand. Without
-# one, sessions compile from scratch as before.
+# nothing compiled (tools/cloud/prebuilt.py says how it is used). It is off
+# until the repository variable PREBUILT_ROOT is set, to the folder a cloud
+# session has this repository in: a build only works in the folder it was made
+# in. The newest copy is about 3.4 GB and replaces the one before it. Without
+# one, sessions compile from scratch.
 on:
   push:
     branches: [main]
@@ -22,9 +23,7 @@ concurrency:
 
 jobs:
   build:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || vars.PUBLISH_PREBUILT == 'true')
+    if: github.ref == 'refs/heads/main' && vars.PREBUILT_ROOT != ''
     # The Ubuntu release cloud sessions run.
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -41,48 +40,54 @@ jobs:
       # it is made as a cloud session would: the same folder, as root, with
       # root's cargo and nothing of the runner's own settings.
       - name: Build and pack
+        env:
+          ROOT: ${{ vars.PREBUILT_ROOT }}
         run: |
-          sudo mkdir -p /home/user
-          sudo cp -R . /home/user/agent-workspace
-          sudo chown -R root:root /home/user/agent-workspace
-          sudo mkdir -p /root/.cargo
+          sudo mkdir -p "$(dirname "${ROOT}")" /root/.cargo
+          sudo cp -R . "${ROOT}"
+          sudo chown -R root:root "${ROOT}"
           sudo cp -R ~/.cargo/bin /root/.cargo/
-          sudo env -i HOME=/root CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup \
+          sudo env -i HOME=/root CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup ROOT="${ROOT}" \
             PATH="/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             bash -euo pipefail -c '
-              cd /home/user/agent-workspace
+              cd "${ROOT}"
               rustup toolchain install
               tools/cloud/warm-build.sh
-              tools/cloud/prebuilt.py pack /home/user/prebuilt
-              df -h /home/user
+              tools/cloud/prebuilt.py pack /var/tmp/prebuilt
             '
       # In parts, which download faster than one file. Already compressed.
       # actions/upload-artifact v7.0.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          name: prebuilt-about
+          path: /var/tmp/prebuilt/prebuilt-about
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
           name: prebuilt-1
-          path: /home/user/prebuilt/prebuilt-1.tar.zst
+          path: /var/tmp/prebuilt/prebuilt-1.tar.zst
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: prebuilt-2
-          path: /home/user/prebuilt/prebuilt-2.tar.zst
+          path: /var/tmp/prebuilt/prebuilt-2.tar.zst
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: prebuilt-3
-          path: /home/user/prebuilt/prebuilt-3.tar.zst
+          path: /var/tmp/prebuilt/prebuilt-3.tar.zst
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: prebuilt-4
-          path: /home/user/prebuilt/prebuilt-4.tar.zst
+          path: /var/tmp/prebuilt/prebuilt-4.tar.zst
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
@@ -100,7 +105,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          for part in 1 2 3 4; do
+          for part in about 1 2 3 4; do
             gh api "repos/${GH_REPO}/actions/artifacts?name=prebuilt-${part}&per_page=100" \
               --jq ".artifacts[] | select(.workflow_run.id != ${GITHUB_RUN_ID}) | .id" |
               while read -r artifact; do

@@ -142,6 +142,12 @@ class PackTests(Repository):
         with self.assertRaisesRegex(prebuilt.Unusable, "Rust version"):
             prebuilt.fetch(self.root, self.out)
 
+    def test_another_folder_is_refused(self):
+        shutil.rmtree(self.root / "target")
+        moved = self.root.rename(self.base / "elsewhere")
+        with self.assertRaisesRegex(prebuilt.Unusable, "only works in"):
+            prebuilt.fetch(moved, self.out)
+
     def test_a_running_cargo_is_not_disturbed(self):
         shutil.rmtree(self.root / "target")
         held = prebuilt.hold_target(self.debug())
@@ -207,8 +213,7 @@ class WorkflowTests(unittest.TestCase):
         workflow = (SCRIPT.parents[2] / ".github/workflows/prebuilt.yml").read_text(encoding="utf-8")
         for number in range(1, prebuilt.PARTS + 1):
             self.assertIn(f"name: {prebuilt.PART.format(number)}\n", workflow)
-        self.assertEqual(workflow.count("uses: actions/upload-artifact@"), prebuilt.PARTS)
-        self.assertIn(f"sudo cp -R . {prebuilt.CLOUD_ROOT}\n", workflow)
+        self.assertIn(f"name: {prebuilt.ABOUT}\n", workflow)
 
 
 if __name__ == "__main__":

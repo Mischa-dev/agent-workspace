@@ -12,8 +12,10 @@ empty and exits 1, and the caller builds from scratch as before.
 
 What makes it work:
 
-- cargo writes absolute paths into a build, so a pack is only good at the
-  path it was made at: CLOUD_ROOT, where a cloud session has the repository.
+- cargo writes absolute paths into a build, so a pack is only good in the
+  folder it was made in. A pack says which, and `fetch` leaves it alone
+  anywhere else. The workflow makes it where cloud sessions have the
+  repository (the repository variable PREBUILT_ROOT).
 - cargo tells a changed file by its date, and a fresh clone's files are all
   new. After unpacking, what is the same as in the pack's commit gets an old
   date, and what differs gets a new one and is rebuilt.
@@ -26,6 +28,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+from functools import partial
 import hashlib
 import json
 import os
@@ -38,12 +41,12 @@ import time
 import zlib
 
 
-CLOUD_ROOT = Path("/home/user/agent-workspace")
 WORKFLOW = "prebuilt.yml"
-# Several parts download faster than one: about 65 MB/s against 19.
+# Four artifacts at once came at 65 MB/s in a cloud session, one at 19.
 PARTS = 4
 PART = "prebuilt-{}"
-COMMIT_FILE = "prebuilt-commit"
+# What a pack is of: its commit and the folder it was made in.
+ABOUT = "prebuilt-about"
 LOCKS = (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock")
 # Older than any build.
 OLD = 1_577_836_800
@@ -106,7 +109,7 @@ def pack(root: Path, out: Path) -> None:
         raise SystemExit("prebuilt: tracked files have changes; a pack is of a commit")
     out.mkdir(parents=True, exist_ok=True)
     commit = git(root, "rev-parse", "HEAD").decode().strip()
-    (out / COMMIT_FILE).write_text(f"{commit}\n", encoding="utf-8")
+    (out / ABOUT).write_text(json.dumps({"commit": commit, "root": str(root)}), encoding="utf-8")
     for number, files in enumerate(split(root), start=1):
         target = out / f"{PART.format(number)}.tar.zst"
         # posix: whole dates, not only their seconds. cargo compares them.
@@ -151,8 +154,8 @@ def made_by_main(run: dict) -> bool:
     )
 
 
-def latest(repository: str) -> tuple[str, list[dict]]:
-    """The commit and the parts of the newest pack that is still kept."""
+def latest(repository: str) -> tuple[str, dict, list[dict]]:
+    """The newest pack still kept: its commit, what it says, and its parts."""
     runs = gh(f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?branch=main&status=success&per_page=10")
     for run in filter(made_by_main, runs["workflow_runs"]):
         kept = {
@@ -161,8 +164,8 @@ def latest(repository: str) -> tuple[str, list[dict]]:
             if not artifact["expired"]
         }
         wanted = [PART.format(number) for number in range(1, PARTS + 1)]
-        if all(name in kept for name in wanted):
-            return run["head_sha"], [kept[name] for name in wanted]
+        if all(name in kept for name in [ABOUT, *wanted]):
+            return run["head_sha"], kept[ABOUT], [kept[name] for name in wanted]
     raise Unusable("GitHub keeps no pack of main")
 
 
@@ -236,19 +239,21 @@ def unpack(root: Path, blocks) -> None:
         raise Unusable("a part couldn't be unpacked")
 
 
-def unpack_artifact(root: Path, repository: str, artifact: dict) -> None:
+def read_artifact(repository: str, artifact: dict, use):
+    """Give `use` an artifact's file as it arrives, and check that all came."""
     download = subprocess.Popen(
         ["gh", "api", f"repos/{repository}/actions/artifacts/{artifact['id']}/zip"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     stream = Hashed(download.stdout)
     try:
-        unpack(root, unzipped(stream))
+        result = use(unzipped(stream))
     finally:
         download.stdout.close()
         status = download.wait()
     if status or f"sha256:{stream.sha256.hexdigest()}" != artifact["digest"]:
         raise Unusable(f"{artifact['name']} didn't arrive whole")
+    return result
 
 
 def unpack_file(root: Path, path: Path) -> None:
@@ -305,15 +310,20 @@ def hold_target(debug: Path) -> list:
     """Take cargo's locks on an empty target/debug."""
     debug.mkdir(parents=True, exist_ok=True)
     held = []
-    for name in LOCKS:
-        lock = (debug / name).open("a")
-        held.append(lock)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Unusable("cargo is already building here") from None
-    if any(entry.name not in LOCKS for entry in debug.iterdir()):
-        raise Unusable("target/ already has a build")
+    try:
+        for name in LOCKS:
+            lock = (debug / name).open("a")
+            held.append(lock)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Unusable("cargo is already building here") from None
+        if any(entry.name not in LOCKS for entry in debug.iterdir()):
+            raise Unusable("target/ already has a build")
+    except BaseException:
+        for lock in held:
+            lock.close()
+        raise
     return held
 
 
@@ -336,15 +346,21 @@ def fetch(root: Path, source: Path | None) -> None:
     held = hold_target(debug)
     try:
         if source:
-            commit = (source / COMMIT_FILE).read_text(encoding="utf-8").strip()
+            about = json.loads((source / ABOUT).read_text(encoding="utf-8"))
+            commit = about["commit"]
             jobs = [
                 (unpack_file, root, source / f"{PART.format(number)}.tar.zst")
                 for number in range(1, PARTS + 1)
             ]
         else:
             repository = repository_of(root)
-            commit, artifacts = latest(repository)
-            jobs = [(unpack_artifact, root, repository, artifact) for artifact in artifacts]
+            commit, described, artifacts = latest(repository)
+            about = json.loads(read_artifact(repository, described, b"".join))
+            jobs = [
+                (read_artifact, repository, artifact, partial(unpack, root)) for artifact in artifacts
+            ]
+        if about["root"] != str(root):
+            raise Unusable(f"the pack only works in {about['root']}, and this is {root}")
         have_commit(root, commit)
         if git(root, "diff", "--name-only", commit, "--", "rust-toolchain.toml"):
             raise Unusable("the pack was made with another Rust version")
@@ -370,15 +386,12 @@ def main() -> int:
     commands.add_parser("fetch").add_argument("--from", dest="source", type=Path)
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    if root != CLOUD_ROOT:
-        log(f"a pack only works at {CLOUD_ROOT}, and this is {root}")
-        return 1
     if arguments.command == "pack":
         pack(root, arguments.out)
         return 0
     try:
         fetch(root, arguments.source)
-    except (Unusable, OSError, subprocess.CalledProcessError) as error:
+    except (Unusable, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         log(f"no prebuilt copy: {error}")
         return 1
     return 0
