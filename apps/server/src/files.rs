@@ -84,6 +84,10 @@ pub struct FileView {
     /// The start of a text or code file, to show before it is opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// Set for video and audio a browser plays in place: its content URL
+    /// answers inline, with byte ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaKind>,
     #[schemars(with = "String")]
     pub uploaded_by: Uuid,
     pub created_at: String,
@@ -110,6 +114,15 @@ pub(crate) struct FileRow {
     pub(crate) store_id: String,
 }
 
+impl FileView {
+    /// Fills in how it plays from its type, for a view read back from JSON
+    /// built in SQL (a message's files), which leaves it out.
+    pub(crate) fn with_media(mut self) -> Self {
+        self.media = media_kind(&self.content_type);
+        self
+    }
+}
+
 impl FileRow {
     pub(crate) fn view(&self) -> FileView {
         FileView {
@@ -121,6 +134,7 @@ impl FileRow {
             height: self.image_height,
             comment_id: self.comment_id,
             preview: self.preview_text.clone(),
+            media: media_kind(&self.content_type),
             uploaded_by: self.uploaded_by_actor_id,
             created_at: self.created_at.clone(),
         }
@@ -128,6 +142,34 @@ impl FileRow {
 
     pub(crate) fn is_inline_image(&self) -> bool {
         self.image_width.is_some()
+    }
+
+    /// Video or audio a browser plays in place, so its content is served
+    /// inline rather than as a download.
+    pub(crate) fn plays_inline(&self) -> bool {
+        media_kind(&self.content_type).is_some()
+    }
+}
+
+/// How a file plays in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MediaKind {
+    Video,
+    Audio,
+}
+
+/// The kind of player for a stored type, for the types browsers commonly
+/// play. None of them can run script or render as a page, so serving them
+/// inline (with `nosniff`) gives a file no more reach than a download.
+/// Anything a browser turns out not to play falls back to a download on
+/// the web.
+pub(crate) fn media_kind(content_type: &str) -> Option<MediaKind> {
+    match content_type {
+        "video/mp4" | "video/webm" | "video/ogg" | "video/quicktime" => Some(MediaKind::Video),
+        "audio/mpeg" | "audio/mp4" | "audio/aac" | "audio/ogg" | "audio/wav" | "audio/x-wav"
+        | "audio/webm" | "audio/flac" => Some(MediaKind::Audio),
+        _ => None,
     }
 }
 

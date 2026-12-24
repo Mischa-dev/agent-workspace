@@ -10738,6 +10738,14 @@
         ],
         "type": "string"
       },
+      "MediaKind": {
+        "description": "How a file plays in place.",
+        "enum": [
+          "video",
+          "audio"
+        ],
+        "type": "string"
+      },
       "MemberLine": {
         "properties": {
           "active": {
@@ -101406,6 +101414,17 @@
                             "id": {
                               "type": "string"
                             },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set for video and audio a browser plays in place: its content URL\nanswers inline, with byte ranges."
+                            },
                             "name": {
                               "type": "string"
                             },
@@ -101598,6 +101617,17 @@
                             },
                             "id": {
                               "type": "string"
+                            },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set for video and audio a browser plays in place: its content URL\nanswers inline, with byte ranges."
                             },
                             "name": {
                               "type": "string"

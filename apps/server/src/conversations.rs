@@ -4134,7 +4134,10 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
             )?;
             let attachments =
                 serde_json::from_value::<Vec<crate::files::FileView>>(row.attachments)
-                    .map_err(|_| AppError::Internal("decode timeline Message files"))?;
+                    .map_err(|_| AppError::Internal("decode timeline Message files"))?
+                    .into_iter()
+                    .map(crate::files::FileView::with_media)
+                    .collect();
             let links =
                 serde_json::from_value::<Vec<crate::link_attachments::LinkAttachment>>(row.links)
                     .map_err(|_| AppError::Internal("decode timeline Message links"))?;

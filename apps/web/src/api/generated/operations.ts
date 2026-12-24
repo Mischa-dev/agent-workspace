@@ -540,6 +540,8 @@ export type Mark = "still_right" | "out_of_date" | "report" | "not_report"
 
 export type MeasureOp = "count" | "sum" | "average" | "min" | "max"
 
+export type MediaKind = "video" | "audio"
+
 export type MemberLine = { active: boolean; actorId: string; handle: string; joinedAt: string; kind: string; name: string; role: string; version: number }
 
 export type MemberRef = { handle: string; id: string; kind: string; name: string }
@@ -1956,7 +1958,7 @@ export type FileUploadOutput = { commentId?: string | null; contentType: string;
 
 export type FileUploadFinishInput = { uploadId: string }
 
-export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
+export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; media?: MediaKind | null; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
 
 export type FileUploadStartInput = { contentType?: string | null; conversationId?: string | null; forComment?: boolean; name: string; sha256: string; size: number; taskId?: string | null }
 
