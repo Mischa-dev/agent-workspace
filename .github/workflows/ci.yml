@@ -27,9 +27,16 @@ concurrency:
 #   changes ─┬─ lint (quick checks, fmt, clippy, deny)
 #            ├─ proofs (the kernel crate's proofs, tools/ci/proofs.sh)
 #            ├─ web (lint, types, tests, build, budgets)
-#            └─ rust-build ─┬─ rust-tests × 6 (one slice of the tests each)
-#                           └─ e2e × 3 (one shard of the browser tests each)
+#            └─ rust-unit (the unit tests, the schema snapshot)
+#   rust-build ── rust-tests × 6 (one slice of the other Rust tests each)
+#   server-build ── e2e × 4 (one shard of the browser tests each)
 #   ci: passes when every job that ran passed. It is the required check.
+#
+# What a run waits for is rust-build and then the slowest slice, so rust-build
+# starts at once and decides for itself whether the change needs it, and
+# nothing else is built there. The server crate compiles mostly on one core:
+# the three ways it is needed (the binary, its unit tests, its integration
+# tests) each compile it on a runner of their own.
 env:
   CI_RUN_ID: gh${{ github.run_id }}_${{ github.run_attempt }}
   # A throwaway service database: the passwords are not secrets. The checks
@@ -140,11 +147,40 @@ jobs:
       - name: Checks
         run: ./tools/ci/checks.sh "${AREAS}"
 
-  # Builds every Rust test binary once into a nextest archive for the
-  # rust-tests jobs, and the server binary the e2e jobs drive (so it runs for
-  # a web-only change too); then the doc tests and the schema snapshot.
-  rust-build:
+  # The server binary the e2e jobs drive. They run for a change on either
+  # side, so this always runs, and waits for nothing.
+  server-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI_PART: server-build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          tools/ci/rust-toolchain.sh
+          # How CI builds the server and its tests (see the file).
+          cat tools/ci/cargo-ci.toml >> "${CARGO_HOME:-${HOME}/.cargo}/config.toml"
+      # The key names cargo-ci.toml, which the action doesn't read by itself.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: server-${{ hashFiles('tools/ci/cargo-ci.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Checks
+        run: ./tools/ci/checks.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: server-binary
+          path: target/debug/agent-workspace-server
+          retention-days: 1
+
+  # The unit tests of every crate, built and run in one job, and the schema
+  # snapshot. The guard tests are here, so a tripped guard shows early.
+  rust-unit:
     needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -166,12 +202,12 @@ jobs:
           --health-timeout 5s --health-retries 20
     env:
       AREAS: ${{ needs.changes.outputs.areas }}
-      CI_PART: rust-build
+      CI_PART: rust-unit
     steps:
       # The runner has about 14 GB free; the test build needs more. Removing
       # these takes a minute and a half, so it runs while the build starts.
       - name: Free disk space
-        run: |
+        run: &free-disk |
           nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /usr/local/share/boost /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -180,32 +216,20 @@ jobs:
       - name: Rust toolchain
         run: |
           tools/ci/rust-toolchain.sh
-          # Optimized dependencies for the tests (see the file).
+          # How CI builds the server and its tests (see the file).
           cat tools/ci/cargo-ci.toml >> "${CARGO_HOME:-${HOME}/.cargo}/config.toml"
+      # rust-build needs the same dependencies built the same way and saves
+      # them, so this only reads its cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          key: build
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: tests-${{ hashFiles('tools/ci/cargo-ci.toml') }}
+          save-if: false
       - name: PostgreSQL 18 client and age
         run: tools/ci/postgres-client.sh
       - name: A database role bound by row rules
         run: tools/ci/postgres-role.sh
       - name: Checks
         run: ./tools/ci/checks.sh "${AREAS}"
-      # The archive is already compressed.
-      # actions/upload-artifact v7.0.2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.changes.outputs.rust == 'true'
-        with:
-          name: nextest-archive
-          path: ${{ env.CI_NEXTEST_ARCHIVE }}
-          compression-level: 0
-          retention-days: 1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: server-binary
-          path: target/debug/agent-workspace-server
-          retention-days: 1
       # The schema snapshot (P0.35), kept with the run.
       - name: Keep the schema
         if: always()
@@ -215,6 +239,67 @@ jobs:
           path: target/schema.sql
           if-no-files-found: ignore
           retention-days: 14
+      # Per-test times (P0.3), kept with the run.
+      - name: Keep test times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-reports-rust-unit
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Builds every other Rust test binary once into a nextest archive for the
+  # rust-tests jobs, then the doc tests. The longest wait of a run starts
+  # here, so it asks for itself what `changes` would tell it half a minute
+  # later, from the merge commit's first parent (the base); a change that
+  # needs no Rust tests stops after the checkout.
+  rust-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI_PART: rust-build
+    steps:
+      - name: Free disk space
+        run: *free-disk
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "${EVENT}" = pull_request ]; then
+            ./tools/ci/changed-areas.sh HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "areas=rust,web" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Rust toolchain
+        if: contains(steps.areas.outputs.areas, 'rust')
+        run: |
+          tools/ci/rust-toolchain.sh
+          # How CI builds the server and its tests (see the file).
+          cat tools/ci/cargo-ci.toml >> "${CARGO_HOME:-${HOME}/.cargo}/config.toml"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: contains(steps.areas.outputs.areas, 'rust')
+        with:
+          shared-key: tests-${{ hashFiles('tools/ci/cargo-ci.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Checks
+        if: contains(steps.areas.outputs.areas, 'rust')
+        env:
+          AREAS: ${{ steps.areas.outputs.areas }}
+        run: ./tools/ci/checks.sh "${AREAS}"
+      # The archive is already compressed.
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: contains(steps.areas.outputs.areas, 'rust')
+        with:
+          name: nextest-archive
+          path: /tmp/aw-ci/nextest-archive.*
+          compression-level: 0
+          retention-days: 1
 
   # One slice of the Rust tests each, from rust-build's archive, against a
   # PostgreSQL of its own.
@@ -262,28 +347,29 @@ jobs:
           retention-days: 14
 
   # One shard of the Playwright smoke tests each, against the server binary
-  # rust-build made, with its own server and database. They drive the server
+  # server-build made, with its own servers and databases. They drive the server
   # as much as the web app, so they run for a change on either side.
   e2e:
-    needs: [changes, rust-build]
+    needs: [changes, server-build]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     services:
       postgres: *postgres
     env:
       AREAS: ${{ needs.changes.outputs.areas }}
       CI_PART: e2e
-      CI_SHARD: ${{ matrix.shard }}/3
+      CI_SHARD: ${{ matrix.shard }}/4
+      # Two halves of the shard side by side: one browser at a time leaves
+      # half the runner idle.
+      CI_E2E_LANES: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: PostgreSQL 18 client and age
-        run: tools/ci/postgres-client.sh
       - name: A database role bound by row rules
         run: tools/ci/postgres-role.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -301,14 +387,23 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: e2e-failures-${{ matrix.shard }}
-          path: apps/web/e2e-output/test-results
+          path: apps/web/e2e-output/*/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+      # Per-test times, which tools/ci/e2e_shard.py balances the shards by.
+      - name: Keep test times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ci-reports-e2e-${{ matrix.shard }}
+          path: apps/web/e2e-output/*/results.json
           if-no-files-found: ignore
           retention-days: 14
 
   # The required check. Every job above that ran must have passed; one a pull
   # request's files didn't need is skipped and counts as passing.
   ci:
-    needs: [changes, lint, proofs, web, rust-build, rust-tests, e2e]
+    needs: [changes, lint, proofs, web, server-build, rust-unit, rust-build, rust-tests, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

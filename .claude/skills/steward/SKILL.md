@@ -54,8 +54,11 @@ helpers.
   runners (`.github/workflows/ci.yml`), never on our own machines, split into
   parallel jobs: `lint`, `proofs` (the kernel crate's proofs,
   `tools/ci/proofs.sh`, which is not part of `checks.sh`), `web`,
-  `rust-build`, six `rust-tests` slices and three `e2e` shards; `ci` passes
-  when they all do. Jobs queue when several
+  `rust-unit`, `rust-build` with six `rust-tests` slices, and `server-build`
+  with four `e2e` shards; `ci` passes when they all do. The slices and shards
+  are balanced by recorded times: when one runs much longer than the others,
+  refresh `tools/ci/rust-test-times.tsv` or `tools/ci/e2e-test-times.tsv` from
+  a run's artifacts (each file's first lines say how). Jobs queue when several
   branches push at once; a queued job is not a failure. A failing job's
   part reruns locally with `CI_PART=<part> CI_SHARD=<k/n>` (see the top of
   `checks.sh`); `tools/ci/run.sh` runs every part on the laptop or the Red Hat
