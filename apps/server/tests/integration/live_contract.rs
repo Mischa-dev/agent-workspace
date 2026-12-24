@@ -565,6 +565,72 @@ async fn conformance(name: &str, target: Target) {
     .await
     .expect("the channel's message");
 
+    // A page kept to named people, changed while Mara was on it. Her ticket
+    // names her account whatever happens to her access, so the change isn't
+    // replayed to it: she resumes through `api`, which asks as of now
+    // (AWD-262).
+    let page = call(
+        api,
+        &owner,
+        "POST",
+        "/api/v2/ops/page_create",
+        Some("live-kept-page"),
+        json!({"projectId": project, "title": "Plans", "body": "First."}),
+    )
+    .await["value"]["id"]
+        .as_str()
+        .expect("page")
+        .to_owned();
+    let people = async |key: &str, named: &[Uuid]| {
+        call(
+            api,
+            &owner,
+            "POST",
+            "/api/v2/ops/doc_access_set",
+            Some(key),
+            json!({"id": page, "restricted": true, "people": named}),
+        )
+        .await;
+        world.cluster.sequenced().await;
+    };
+    people("live-kept-mara", &[mara]).await;
+    let before = ticket(&world, &mara_browser).await;
+    let edited = call(
+        api,
+        &owner,
+        "POST",
+        "/api/v2/ops/page_update",
+        Some("live-kept-edit"),
+        json!({"pageId": page, "body": "Second.", "expectedVersion": 1}),
+    )
+    .await;
+    assert_eq!(edited["outcome"], "ok", "{edited}");
+    world.cluster.sequenced().await;
+    // The owner hears it as it happens, so the live side has it by then.
+    let saved = |frame: &Value| {
+        frame["event"]["type"] == "page.content_saved"
+            && frame["event"]["payload"]["pageId"] == page
+    };
+    until(&mut socket, WAIT, saved)
+        .await
+        .expect("the change, live");
+    let resume = format!("/api/v2/live/resume?after={}", position(&before));
+    for (named, hears) in [(&[mara][..], true), (&[][..], false)] {
+        if !hears {
+            people("live-kept-nobody", named).await;
+        }
+        let mut again = open(&world, before["ticket"].as_str().expect("ticket")).await;
+        let answer = until(&mut again, WAIT, |frame| {
+            assert!(!saved(frame), "replayed without asking: {frame}");
+            frame["type"] == "resync"
+        })
+        .await;
+        assert!(answer.is_some(), "the old ticket is sent to `api`");
+        let resumed = call(api, &mara_browser, "GET", &resume, None, Value::Null).await;
+        let replayed = resumed["events"].as_array().expect("events");
+        assert_eq!(replayed.iter().any(saved), hears, "{resumed}");
+    }
+
     // Signing out closes the session's connections.
     let kept = ticket(&world, &owner).await;
     let (status, _) = api

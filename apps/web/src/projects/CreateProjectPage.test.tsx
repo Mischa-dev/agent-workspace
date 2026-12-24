@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { opKey } from '../api/ops'
 import { WorkspaceContext } from '../app/workspace'
 import type { OrganizationSummary } from '../auth/session'
 import { CreateProjectPage } from './CreateProjectPage'
@@ -106,6 +107,29 @@ describe('CreateProjectPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(created.mutateAsync).toHaveBeenCalledTimes(2))
     expect(asked.askToPlan).toHaveBeenCalledTimes(1)
+  })
+  it('shows who new projects start with, and leaves out who is unticked (AWD-272)', async () => {
+    asked.planners = []
+    created.mutateAsync.mockReset()
+    created.mutateAsync.mockRejectedValue(new Error('stop here'))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(opKey('usual_member_list', {}, 'org-a'), {
+      members: [
+        { accountId: 'rook', name: 'Rook', handle: 'rook', kind: 'external_agent', role: 'member' },
+        { accountId: 'cy', name: 'Cy', handle: 'cy', kind: 'human', role: 'viewer' },
+      ],
+    })
+    client.setQueryDefaults(['op'], { staleTime: Infinity })
+    render(page(workspaces[0] as OrganizationSummary, client, '/projects/new?inside=site'))
+    // One inside another has that one's people, so nobody else is offered.
+    expect(screen.queryByLabelText('Rook')).toBeNull()
+    fireEvent.change(screen.getByLabelText('People'), { target: { value: 'own' } })
+    expect(screen.getByLabelText('Rook')).toBeChecked()
+    fireEvent.click(screen.getByLabelText('Cy'))
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Launch' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(created.mutateAsync).toHaveBeenCalled())
+    expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ people: 'own', usualMembers: ['rook'] })
   })
   it('asks nobody to plan it where the layout hides that', async () => {
     asked.planners = [{ id: 'pam', name: 'Project manager' }]

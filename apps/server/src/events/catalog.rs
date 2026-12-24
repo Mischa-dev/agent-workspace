@@ -172,6 +172,12 @@ pub static MESSAGE_REMOVED: EventType = fact(
     Some("message"),
     "A message was removed",
 );
+pub static MESSAGE_REACTED: EventType = addressed(
+    "message.reacted",
+    "messages",
+    Some("message"),
+    "Someone reacted to your message",
+);
 pub static MESSAGE_REACTIONS_CHANGED: EventType = signal(
     "message.reactions_changed",
     "messages",
@@ -1146,6 +1152,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &MESSAGE_MENTIONED,
         &MESSAGE_EDITED,
         &MESSAGE_REMOVED,
+        &MESSAGE_REACTED,
         &MESSAGE_REACTIONS_CHANGED,
         &CONVERSATION_PINS_CHANGED,
         &MESSAGE_DRAFT_CHANGED,

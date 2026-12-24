@@ -3,11 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
+import { opQuery } from '../api/ops'
 import { useWorkspace } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
 import { useWorkspaceExperience } from '../experience/layout'
 import { useShellPage } from '../shell/shellStore'
-import { Banner, Button, ButtonLink, ErrorState, PageHeader, SelectField, TextArea, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, ButtonLink, Checkbox, ErrorState, PageHeader, SelectField, TextArea, TextField, describeError, showToast } from '../ui'
 import { listProjectTemplates, viewKeys } from '../views/api'
 import { askToPlan, usePlanners } from './planWith'
 import { useCreateProject, useProject, useProjects, useSwitchProject } from './hooks'
@@ -56,6 +57,8 @@ export function CreateProjectPage() {
   const [about, setAbout] = useState('')
   const [chosenPlanner, setPlanner] = useState<string | null>(null)
   const [people, setPeople] = useState<'parent' | 'own'>('parent')
+  // The usual accounts this project does without, by id.
+  const [without, setWithout] = useState<string[]>([])
   if (followed !== addressed) {
     setFollowed(addressed)
     setOrganizationId(preferredId)
@@ -86,6 +89,11 @@ export function CreateProjectPage() {
     setParentId('')
     setError('This project can’t go inside the one you came from. It will stand on its own unless you pick another under Inside.')
   }
+  // Who new projects start with here (AWD-272). One inside another that takes
+  // its people has those instead, and whoever plans it joins by being asked.
+  const usual = useQuery({ ...opQuery('usual_member_list', {}, { workspaceId: organizationId }), enabled: Boolean(organizationId) })
+  const usualMembers =
+    usual.data && !(parent && people === 'parent') ? usual.data.members.filter((member) => member.accountId !== planner?.id) : null
   const templates = useQuery({
     queryKey: viewKeys.projectTemplates(organizationId),
     queryFn: () => listProjectTemplates(organizationId),
@@ -149,6 +157,7 @@ export function CreateProjectPage() {
         ...(about.trim() ? { description: about.trim().replace(/\s+/g, ' ') } : {}),
         ...(template ? { templateId: template.id } : {}),
         ...(parent ? { parentId: parent.id, people } : {}),
+        ...(usualMembers ? { usualMembers: usualMembers.map((member) => member.accountId).filter((id) => !without.includes(id)) } : {}),
         idempotencyKey,
       })
       if (preset) {
@@ -315,6 +324,20 @@ export function CreateProjectPage() {
               <option value="parent">The same people as {parent.name}</option>
               <option value="own">Only people I add</option>
             </SelectField>
+          ) : null}
+          {usualMembers?.length ? (
+            <fieldset className="aw-choices">
+              <legend className="aw-choices__legend">Also in it from the start</legend>
+              {usualMembers.map((member) => (
+                <Checkbox
+                  checked={!without.includes(member.accountId)}
+                  description={member.role === 'viewer' ? 'Viewer' : 'Member'}
+                  key={member.accountId}
+                  label={member.name}
+                  onChange={(on) => setWithout((current) => (on ? current.filter((id) => id !== member.accountId) : [...current, member.accountId]))}
+                />
+              ))}
+            </fieldset>
           ) : null}
           {templates.data?.templates.length ? (
             <SelectField

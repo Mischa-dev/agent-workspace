@@ -239,13 +239,7 @@ const READABLE: &str = r#"
         -- A task's file (its own or a comment's): only while the reader's
         -- role there still lets them see tasks. An app's agent limit is
         -- checked in Rust (`hidden_by_agent_limit`).
-        ELSE EXISTS (
-            SELECT 1 FROM project_memberships task_membership
-            WHERE task_membership.project_id = file.project_id
-              AND task_membership.actor_id = $2
-              AND task_membership.enabled
-              AND role_allows(task_membership.role, task_membership.role_id, 'tasks.view')
-        )
+        ELSE space_seat_allows($2, file.project_id, 'tasks.view')
     END
 "#;
 

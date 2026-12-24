@@ -1123,6 +1123,71 @@ class PluginTest(PluginCase):
     async def test_long_answers_are_split_at_the_servers_limit(self):
         self.assertEqual(adapter_module.MAX_MESSAGE_LENGTH, 20_000)
 
+    async def test_a_reaction_reaches_hermess_hooks_once_and_starts_no_turn(self):
+        def reacted(event_id, *reactions):
+            event = reply_event("message.reacted", "unused", event_id)
+            event["reason"] = "reacted"
+            event["data"]["thing"] = {"kind": "message", "id": MESSAGE}
+            event["data"]["reactions"] = list(reactions)
+            return event
+
+        thumbsup, tada = {"name": "thumbsup", "emoji": "👍"}, {"name": "tada", "emoji": "🎉"}
+        # A gateway with no reaction hooks hears nothing, and nothing breaks.
+        await self.hear(reacted("e0", thumbsup))
+        told = []
+
+        async def hook(reaction):
+            told.append(reaction)
+
+        self.adapter._reaction_handler = hook
+        await self.hear(reacted("e1", thumbsup))
+        # The next one names both; only the new one is told.
+        await self.hear(reacted("e2", thumbsup, tada))
+        # One of the workspace's own goes by its id. Taking the first away
+        # and giving it again is told again.
+        await self.hear(reacted("e3", {"customEmojiId": "ce1"}))
+        await self.hear(reacted("e4", {"customEmojiId": "ce1"}, thumbsup))
+        self.assertEqual([r["reaction"] for r in told], ["thumbsup", "tada", "ce1", "thumbsup"])
+        first = {key: value for key, value in told[0].items() if key != "raw_event"}
+        self.assertEqual(
+            first,
+            {
+                "platform": "agent_workspace",
+                "event_name": "reaction:added",
+                "reaction": "thumbsup",
+                "user_id": ASKER,
+                "item_user_id": ME,
+                "channel_id": CONVERSATION,
+                "message_ts": MESSAGE,
+                "event_ts": ENVELOPE["timestamp"],
+            },
+        )
+        self.assertEqual(self.adapter.handled, [])
+        self.assertEqual(self.workspace.named("reply_claim"), [])
+
+        async def broken(reaction):
+            raise RuntimeError("a hook of someone's own")
+
+        self.adapter._reaction_handler = broken
+        await self.hear(reacted("e5", tada))
+
+    async def test_a_session_handed_over_gets_a_thread_of_its_own(self):
+        answer = self.workspace.call_tool
+
+        def with_thread(name, arguments):
+            value = answer(name, arguments)
+            return ok({"id": "t1", "name": arguments.get("name")}) if name == "thread_start" else value
+
+        self.workspace.call_tool = with_thread
+        self.assertEqual(await self.adapter.create_handoff_thread(CONVERSATION, "Fix the\nexport " + "x" * 200), "t1")
+        asked = self.workspace.named("thread_start")[0]
+        self.assertEqual(asked["conversationId"], CONVERSATION)
+        self.assertTrue(asked["name"].startswith("Fix the export x"))
+        self.assertEqual(len(asked["name"]), adapter_module.THREAD_NAME)
+        # Where none can be made (a thread), Hermes goes on in the chat.
+        self.workspace.failing["thread_start"] = 1
+        self.assertIsNone(await self.adapter.create_handoff_thread("thread", ""))
+
     async def test_the_status_line_says_what_hermes_is_doing(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.adapter.send_typing(CONVERSATION)

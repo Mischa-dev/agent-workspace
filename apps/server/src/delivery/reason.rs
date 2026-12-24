@@ -51,6 +51,9 @@ pub enum Reason {
     /// Something it asked to be woken for happened: a watch it set
     /// (`code_watch_set`).
     Watched,
+    /// Someone reacted to its message. Worth knowing, and never a reason to
+    /// start work: as loud as something it follows.
+    Reacted,
     /// About the account or its connection: a follow-up due, pushes off, a
     /// stopped reply request.
     Lifecycle,
@@ -77,6 +80,7 @@ impl Reason {
             Self::RequestAnswered => "request_answered",
             Self::HostCommand => "host_command",
             Self::Watched => "watched",
+            Self::Reacted => "reacted",
             Self::Lifecycle => "lifecycle",
             Self::Own => "self",
             Self::Ambient => "ambient",
@@ -96,6 +100,7 @@ impl Reason {
             Self::RequestAnswered,
             Self::HostCommand,
             Self::Watched,
+            Self::Reacted,
             Self::Lifecycle,
             Self::Own,
             Self::Ambient,
@@ -108,7 +113,7 @@ impl Reason {
 
     pub const fn level(self) -> Level {
         match self {
-            Self::Following => Level::Following,
+            Self::Following | Self::Reacted => Level::Following,
             Self::Visible => Level::Visible,
             _ => Level::Addressed,
         }
@@ -143,6 +148,7 @@ pub fn decide(kind: &str, facts: Facts) -> Reason {
             "message.mentioned" | "comment.mentioned" => Reason::Mentioned,
             "task.assigned" | "task.delegated" | "run.start" => Reason::Assigned,
             "run.cancel" => Reason::HostCommand,
+            "message.reacted" => Reason::Reacted,
             "pull_request.checks_changed" | "workflow_run.completed" => Reason::Watched,
             _ => Reason::Lifecycle,
         };
@@ -200,6 +206,10 @@ mod tests {
             assert_eq!(decide(kind, addressed), Reason::Watched);
             assert_eq!(decide(kind, addressed).level(), Level::Addressed);
         }
+        // A reaction reaches who follows along and wakes nobody who asked
+        // only for what they are asked.
+        assert_eq!(decide("message.reacted", addressed), Reason::Reacted);
+        assert_eq!(Reason::Reacted.level(), Level::Following);
     }
 
     #[test]

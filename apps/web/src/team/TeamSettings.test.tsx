@@ -196,6 +196,28 @@ describe('TeamSettings', () => {
     expect(screen.queryByText(/can act as it/)).toBeNull()
   })
 
+  it('says when an agent is managed from another workspace, without a name (AWD-261)', async () => {
+    const agent = { actorId: '019fb800-0000-7000-8000-000000000007', actorKind: 'external_agent', displayName: 'Rook', handle: 'rook', managedBy: [], managedElsewhere: true }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const path = String(input)
+        if (path.endsWith('/members')) return jsonResponse({ members: [member] })
+        if (path.endsWith('/member-candidates')) return jsonResponse([agent])
+        return jsonResponse([invitation])
+      }),
+    )
+    renderTeam()
+    const picker = await screen.findByLabelText(/^Person/)
+    await within(picker).findByRole('option', { name: /Rook/ })
+    fireEvent.change(picker, { target: { value: agent.actorId } })
+    expect(
+      await screen.findByText(
+        'Rook is managed from another workspace, and people who manage it there can act as it. Adding it here shares this project with them.',
+      ),
+    ).toBeVisible()
+  })
+
   it('does not offer admin invitations to an Organization admin', async () => {
     vi.stubGlobal(
       'fetch',

@@ -57,6 +57,7 @@ import {
   type RolesResponse,
   type WorkspaceRoleView,
 } from './roles'
+import { UsualMembers } from './UsualMembers'
 import '../../styles/pages.css'
 
 const INVITATION_TONES: Record<WorkspaceInvitation['status'], ChipTone> = {
@@ -280,6 +281,9 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
           </p>
         )}
       </Section>
+      {manager && projectsOn && members.data ? (
+        <UsualMembers agentsOn={agentsOn} members={members.data.members} workspaceId={organizationId} />
+      ) : null}
       {limiting && roles.data ? (
         <AppsDialog
           member={limiting}
