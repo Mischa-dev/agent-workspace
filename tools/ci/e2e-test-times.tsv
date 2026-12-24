@@ -1,117 +1,125 @@
 # Browser smoke tests that take a while, as CI timed them;
 # tools/ci/e2e_shard.py balances the shards with these. Refresh from a
 # run's ci-reports-e2e-* artifacts: e2e_shard.py --times */*/results.json
-[chromium] › acceptance/01-design-alternatives.spec.ts › 1. three design alternatives tied to a pull request: compared, one kept, attached, revised, and an expired one recovered	20.0
-[chromium] › acceptance/02-budget-chart-everywhere.spec.ts › 2. a budget sheet feeds a page, a board and a what-if; a frozen copy is published; access and Sheets change under them	58.4
-[chromium] › acceptance/03-my-space-to-template.spec.ts › 3. a draft in My space gets an agent’s help, is copied into a project, becomes a template and starts again elsewhere	24.6
-[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4a. a suggested change meets a moved section; it is accepted, undone, downloaded, and the page comes back whole	15.0
-[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4b. a large paste into a sheet that someone else just changed is refused whole, then made again and undone as one change	15.8
-[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4c. a board with a comment on it is drawn on from two browsers, one of them offline for a while, and holds all of it	20.6
-[chromium] › acceptance/05-publish-and-revoke.spec.ts › 5. one of each kind is published and revoked; nothing behind the public view comes out through it	13.6
-[chromium] › acceptance/06-listening-page.spec.ts › 6. a listening page takes one vote each, keeps the answers apart, is revised, and a clean copy with the chosen clip is published	14.0
-[chromium] › acceptance/07-automation-file-source-restrictions.spec.ts › 7. an approved submission makes one task; a file is referred to and copied from a store that then goes away; the same with modules off and a read-only agent	33.7
-[chromium] › accessibility.spec.ts › desktop, dark › every registered page passes axe	60.0
-[chromium] › accessibility.spec.ts › desktop, light › every registered page passes axe	78.0
-[chromium] › accessibility.spec.ts › phone, dark › every registered page passes axe	72.0
-[chromium] › accessibility.spec.ts › phone, light › every registered page passes axe	72.0
-[chromium] › agent-work.spec.ts › an agent’s work folds into one box, and its page holds its settings	8.7
-[chromium] › artifacts.spec.ts › an artifact is made, kept, used and revised at 1440px	15.8
-[chromium] › artifacts.spec.ts › an artifact is made, kept, used and revised at 390px	18.5
-[chromium] › automations.spec.ts › a rule built from pickers and an operation’s form, tried without writing	5.0
-[chromium] › code-links.spec.ts › a page and an artifact are tied to the pull request they are about at 1440px	11.7
-[chromium] › code-links.spec.ts › a page and an artifact are tied to the pull request they are about at 390px	8.2
-[chromium] › collections.spec.ts › a board moves a record between columns, and a calendar shows and adds records by date	5.8
-[chromium] › collections.spec.ts › a collection edited in place, filtered into its view, and a record with its history	8.4
-[chromium] › collections.spec.ts › a form shared from the collection adds a record for someone who isn’t signed in	9.7
-[chromium] › collections.spec.ts › a page shows the collection live, and the editor adds another view of it	7.7
-[chromium] › collections.spec.ts › collections, dark › list, table and record at 1440 px	14.2
-[chromium] › collections.spec.ts › collections, dark › list, table and record at 390 px	9.0
-[chromium] › collections.spec.ts › collections, light › list, table and record at 1440 px	9.4
-[chromium] › collections.spec.ts › collections, light › list, table and record at 390 px	12.8
-[chromium] › collections.spec.ts › the built-in Tasks collection shows the project's tasks, takes new ones and edits, and a task opens from it	5.4
-[chromium] › conversation-review.spec.ts › desktop › inspect a suggested change from a long agent DM	21.9
-[chromium] › conversation-review.spec.ts › phone › inspect a suggested change from a long agent DM	24.6
-[chromium] › embed-controls.spec.ts › an embed is kept as a copy, or stays on a design, at 1440px	9.6
-[chromium] › embed-controls.spec.ts › an embed is kept as a copy, or stays on a design, at 390px	12.3
-[chromium] › fields.spec.ts › custom fields, dark › settings, task, list and board at 1440 px	11.6
-[chromium] › fields.spec.ts › custom fields, dark › settings, task, list and board at 390 px	10.0
-[chromium] › fields.spec.ts › custom fields, light › settings, task, list and board at 1440 px	11.5
-[chromium] › fields.spec.ts › custom fields, light › settings, task, list and board at 390 px	7.1
-[chromium] › file-sources.spec.ts › a file comes in from a connected store and a copy goes back at 1440	18.6
-[chromium] › file-sources.spec.ts › a file comes in from a connected store and a copy goes back at 390	20.1
-[chromium] › files.spec.ts › sends a picture and a file with formatted text, and opens the picture	5.0
-[chromium] › files.spec.ts › task files on phone › attaches files to a task as it is made, later, and on a comment	5.8
-[chromium] › forward-to-dm.spec.ts › desktop › forwards a message into an agent DM, its text shared	8.7
-[chromium] › forward-to-dm.spec.ts › phone › forwards a message into an agent DM, its text shared	5.2
-[chromium] › gallery.spec.ts › the gallery previews each shipped theme and leaves the saved appearance alone	18.7
-[chromium] › keyboard.spec.ts › triages twenty tasks without the mouse, then undoes a change with ⌘Z	37.7
-[chromium] › link-attachments.spec.ts › links travel with messages, tasks and pages at 1440px	14.9
-[chromium] › link-attachments.spec.ts › links travel with messages, tasks and pages at 390px	9.9
-[chromium] › live-answers.spec.ts › an agent answers live, asks with buttons, and hears what is sent meanwhile	12.4
-[chromium] › live-answers.spec.ts › work handed in is sent back with words, watched from Home and approved on its task	18.6
-[chromium] › live-streams.spec.ts › records the live frames of a chat burst, task moves, page edits and a reconnect	6.3
-[chromium] › move.spec.ts › a task moves to another project after a private preview and one confirmation	7.4
-[chromium] › moved-addresses.spec.ts › an address from before a move out of a private space leads to the thing	5.6
-[chromium] › my-space.spec.ts › A draft is copied from My space into a project and stays at 1440px	6.3
-[chromium] › my-space.spec.ts › A draft is copied from My space into a project and stays at 390px	5.8
-[chromium] › my-space.spec.ts › A draft moves from My space into a project and back at 1440px	17.9
-[chromium] › my-space.spec.ts › A draft moves from My space into a project and back at 390px	14.7
-[chromium] › my-space.spec.ts › A whiteboard and a page from a DM start in My space at 1440px	9.8
-[chromium] › my-space.spec.ts › A whiteboard and a page from a DM start in My space at 390px	8.8
-[chromium] › my-space.spec.ts › My space is reached from the workspace menu and holds drafts at 1440px	5.5
-[chromium] › my-space.spec.ts › My space is reached from the workspace menu and holds drafts at 390px	8.2
-[chromium] › offline.spec.ts › a page and a channel opened earlier still read with no connection	14.7
-[chromium] › offline.spec.ts › queued replies on a narrow phone › retrying preserves the reading position and posts one copy	7.9
-[chromium] › page-editor.spec.ts › A page is written with a slash menu, block menus, an outline and synced excerpts at 1440px	17.8
-[chromium] › page-editor.spec.ts › A page is written with a slash menu, block menus, an outline and synced excerpts at 390px	19.1
-[chromium] › page-editor.spec.ts › An old version shows what the page gained and lost since at 1440px	6.8
-[chromium] › pages.spec.ts › a page embeds a task and a task list, as their module declares them	6.9
-[chromium] › pages.spec.ts › two people and an agent write one page at once	9.3
-[chromium] › part-references.spec.ts › A sheet says where its chart and range are shown before one is removed at 1440px	10.0
-[chromium] › part-references.spec.ts › A sheet says where its chart and range are shown before one is removed at 390px	5.1
-[chromium] › phone-conversation.spec.ts › an open DM keeps its way out and says things once	14.8
-[chromium] › phone.spec.ts › no registered page scrolls sideways at 390 px	72.0
-[chromium] › reading.spec.ts › phone preview › long channel pages scroll below their tabs and return to the same message and draft	5.5
-[chromium] › reading.spec.ts › task list with a hardware keyboard and touch controls › a wrapping title and checklist keep their place when editing a compact task	5.2
-[chromium] › resource-actions.spec.ts › A page, a sheet and a whiteboard share their actions, and a copied link survives a move at 1440px	9.0
-[chromium] › resource-actions.spec.ts › A page, a sheet and a whiteboard share their actions, and a copied link survives a move at 390px	12.2
-[chromium] › screenshots.spec.ts › dark scheme › api-reference	5.2
-[chromium] › screenshots.spec.ts › light scheme › api-reference	5.0
-[chromium] › shapes.spec.ts › a blank workspace shows nothing of a module that's off	17.1
+[chromium] › acceptance/01-design-alternatives.spec.ts › 1. three design alternatives tied to a pull request: compared, one kept, attached, revised, and an expired one recovered	29.0
+[chromium] › acceptance/02-budget-chart-everywhere.spec.ts › 2. a budget sheet feeds a page, a board and a what-if; a frozen copy is published; access and Sheets change under them	47.1
+[chromium] › acceptance/03-my-space-to-template.spec.ts › 3. a draft in My space gets an agent’s help, is copied into a project, becomes a template and starts again elsewhere	22.5
+[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4a. a suggested change meets a moved section; it is accepted, undone, downloaded, and the page comes back whole	22.0
+[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4b. a large paste into a sheet that someone else just changed is refused whole, then made again and undone as one change	24.0
+[chromium] › acceptance/04-conflicts-and-recovery.spec.ts › 4c. a board with a comment on it is drawn on from two browsers, one of them offline for a while, and holds all of it	24.8
+[chromium] › acceptance/05-publish-and-revoke.spec.ts › 5. one of each kind is published and revoked; nothing behind the public view comes out through it	19.6
+[chromium] › acceptance/06-listening-page.spec.ts › 6. a listening page takes one vote each, keeps the answers apart, is revised, and a clean copy with the chosen clip is published	16.4
+[chromium] › acceptance/07-automation-file-source-restrictions.spec.ts › 7. an approved submission makes one task; a file is referred to and copied from a store that then goes away; the same with modules off and a read-only agent	40.6
+[chromium] › accessibility.spec.ts › desktop, dark › every registered page passes axe	76.6
+[chromium] › accessibility.spec.ts › desktop, light › every registered page passes axe	71.7
+[chromium] › accessibility.spec.ts › phone, dark › every registered page passes axe	79.7
+[chromium] › accessibility.spec.ts › phone, light › every registered page passes axe	78.9
+[chromium] › agent-work.spec.ts › an agent’s work folds into one box, and its page holds its settings	8.1
+[chromium] › artifacts.spec.ts › an artifact is made, kept, used and revised at 1440px	23.6
+[chromium] › artifacts.spec.ts › an artifact is made, kept, used and revised at 390px	20.0
+[chromium] › automations.spec.ts › a rule built from pickers and an operation’s form, tried without writing	7.3
+[chromium] › board-movement.spec.ts › keyboard pickup can be canceled, then dropped with focus on the moved card	5.3
+[chromium] › board-movement.spec.ts › pointer drag from Backlog to an empty Ready column persists independently	5.1
+[chromium] › code-links.spec.ts › a page and an artifact are tied to the pull request they are about at 1440px	15.9
+[chromium] › code-links.spec.ts › a page and an artifact are tied to the pull request they are about at 390px	13.6
+[chromium] › collections.spec.ts › a board moves a record between columns, and a calendar shows and adds records by date	8.7
+[chromium] › collections.spec.ts › a collection edited in place, filtered into its view, and a record with its history	9.4
+[chromium] › collections.spec.ts › a form shared from the collection adds a record for someone who isn’t signed in	11.8
+[chromium] › collections.spec.ts › a page shows the collection live, and the editor adds another view of it	8.2
+[chromium] › collections.spec.ts › collections, dark › list, table and record at 1440 px	13.5
+[chromium] › collections.spec.ts › collections, dark › list, table and record at 390 px	20.9
+[chromium] › collections.spec.ts › collections, light › list, table and record at 1440 px	13.5
+[chromium] › collections.spec.ts › collections, light › list, table and record at 390 px	16.8
+[chromium] › collections.spec.ts › the built-in Tasks collection shows the project's tasks, takes new ones and edits, and a task opens from it	5.6
+[chromium] › conversation-review.spec.ts › desktop › inspect a suggested change from a long agent DM	32.5
+[chromium] › conversation-review.spec.ts › phone › inspect a suggested change from a long agent DM	37.9
+[chromium] › embed-controls.spec.ts › an embed is kept as a copy, or stays on a design, at 1440px	14.5
+[chromium] › embed-controls.spec.ts › an embed is kept as a copy, or stays on a design, at 390px	14.4
+[chromium] › fields.spec.ts › custom fields, dark › settings, task, list and board at 1440 px	10.4
+[chromium] › fields.spec.ts › custom fields, dark › settings, task, list and board at 390 px	7.4
+[chromium] › fields.spec.ts › custom fields, light › settings, task, list and board at 1440 px	13.8
+[chromium] › fields.spec.ts › custom fields, light › settings, task, list and board at 390 px	10.5
+[chromium] › file-sources.spec.ts › a file comes in from a connected store and a copy goes back at 1440	20.3
+[chromium] › file-sources.spec.ts › a file comes in from a connected store and a copy goes back at 390	16.9
+[chromium] › files.spec.ts › task files on desktop › attaches files to a task as it is made, later, and on a comment	6.9
+[chromium] › files.spec.ts › task files on phone › attaches files to a task as it is made, later, and on a comment	7.2
+[chromium] › forward-to-dm.spec.ts › desktop › forwards a message into an agent DM, its text shared	7.5
+[chromium] › forward-to-dm.spec.ts › phone › forwards a message into an agent DM, its text shared	7.2
+[chromium] › gallery.spec.ts › the gallery previews each shipped theme and leaves the saved appearance alone	21.2
+[chromium] › keyboard.spec.ts › triages twenty tasks without the mouse, then undoes a change with ⌘Z	35.4
+[chromium] › link-attachments.spec.ts › links travel with messages, tasks and pages at 1440px	13.2
+[chromium] › link-attachments.spec.ts › links travel with messages, tasks and pages at 390px	13.2
+[chromium] › live-answers.spec.ts › an agent answers live, asks with buttons, and hears what is sent meanwhile	11.2
+[chromium] › live-answers.spec.ts › work handed in is sent back with words, watched from Home and approved on its task	16.8
+[chromium] › live-streams.spec.ts › records the live frames of a chat burst, task moves, page edits and a reconnect	9.2
+[chromium] › move.spec.ts › a task moves to another project after a private preview and one confirmation	8.1
+[chromium] › moved-addresses.spec.ts › an address from before a move out of a private space leads to the thing	6.9
+[chromium] › my-space.spec.ts › A draft is copied from My space into a project and stays at 1440px	9.8
+[chromium] › my-space.spec.ts › A draft is copied from My space into a project and stays at 390px	6.4
+[chromium] › my-space.spec.ts › A draft moves from My space into a project and back at 1440px	15.9
+[chromium] › my-space.spec.ts › A draft moves from My space into a project and back at 390px	15.5
+[chromium] › my-space.spec.ts › A whiteboard and a page from a DM start in My space at 1440px	9.6
+[chromium] › my-space.spec.ts › A whiteboard and a page from a DM start in My space at 390px	10.4
+[chromium] › my-space.spec.ts › My space is reached from the workspace menu and holds drafts at 1440px	9.0
+[chromium] › my-space.spec.ts › My space is reached from the workspace menu and holds drafts at 390px	8.4
+[chromium] › offline.spec.ts › a page and a channel opened earlier still read with no connection	15.1
+[chromium] › offline.spec.ts › queued replies on a narrow phone › retrying preserves the reading position and posts one copy	11.0
+[chromium] › page-editor.spec.ts › A page is written with a slash menu, block menus, an outline and synced excerpts at 1440px	22.1
+[chromium] › page-editor.spec.ts › A page is written with a slash menu, block menus, an outline and synced excerpts at 390px	16.4
+[chromium] › page-editor.spec.ts › An old version shows what the page gained and lost since at 1440px	5.2
+[chromium] › page-editor.spec.ts › An old version shows what the page gained and lost since at 390px	6.6
+[chromium] › pages.spec.ts › a page embeds a task and a task list, as their module declares them	7.4
+[chromium] › pages.spec.ts › a page opens live looking as it did, dark	5.6
+[chromium] › pages.spec.ts › two people and an agent write one page at once	11.3
+[chromium] › part-references.spec.ts › A sheet says where its chart and range are shown before one is removed at 1440px	9.0
+[chromium] › part-references.spec.ts › A sheet says where its chart and range are shown before one is removed at 390px	7.7
+[chromium] › phone-conversation.spec.ts › an open DM keeps its way out and says things once	19.8
+[chromium] › phone.spec.ts › no registered page scrolls sideways at 390 px	61.9
+[chromium] › pieces.spec.ts › dark scheme › every declared piece fits on desktop	6.6
+[chromium] › pieces.spec.ts › dark scheme › every declared piece fits on phone	5.6
+[chromium] › pieces.spec.ts › light scheme › every declared piece fits on phone	5.1
+[chromium] › quick-search.spec.ts › the quick search window finds a chat, a task and a page by the start of a word, and opens the one you pick	5.4
+[chromium] › reading.spec.ts › phone preview › long channel pages scroll below their tabs and return to the same message and draft	8.0
+[chromium] › resource-actions.spec.ts › A page, a sheet and a whiteboard share their actions, and a copied link survives a move at 1440px	13.3
+[chromium] › resource-actions.spec.ts › A page, a sheet and a whiteboard share their actions, and a copied link survives a move at 390px	13.3
+[chromium] › screenshots.spec.ts › dark scheme › api-reference	5.6
+[chromium] › screenshots.spec.ts › dark scheme › api-reference on a phone	5.5
+[chromium] › screenshots.spec.ts › light scheme › api-reference	9.0
+[chromium] › screenshots.spec.ts › light scheme › api-reference on a phone	7.5
+[chromium] › shapes.spec.ts › a blank workspace shows nothing of a module that's off	15.2
 [chromium] › shapes.spec.ts › a documents workspace shows nothing of a module that's off	17.8
-[chromium] › shapes.spec.ts › a friends workspace shows nothing of a module that's off	14.2
-[chromium] › shapes.spec.ts › a just_me workspace shows nothing of a module that's off	25.5
-[chromium] › shapes.spec.ts › a team workspace shows nothing of a module that's off	25.4
-[chromium] › sharing.spec.ts › each kind is published by link, saved to My space and revoked at 1440px	33.6
-[chromium] › sharing.spec.ts › each kind is published by link, saved to My space and revoked at 390px	23.9
-[chromium] › sheet-editing.spec.ts › A block becomes a table with a name and a type for each column	14.0
-[chromium] › sheet-editing.spec.ts › A formula is typed in the bar or the cell, pointed at with the mouse, and filled down as one change	13.9
-[chromium] › single-sign-on.spec.ts › links single sign-on, signs in with it, stays signed in, and signs out	8.4
-[chromium] › smoke.spec.ts › creates a task and moves it across the board	11.3
-[chromium] › start.spec.ts › a page’s first screen comes in one request	16.3
-[chromium] › templates.spec.ts › a sheet and a page become templates and start new ones elsewhere at 1440px	24.8
-[chromium] › templates.spec.ts › a sheet and a page become templates and start new ones elsewhere at 390px	18.4
-[chromium] › views.spec.ts › shows what slips when a milestone moves earlier	6.6
-[chromium] › whiteboard-facilitation.spec.ts › a board’s frames and voting on a phone at 390px	9.7
-[chromium] › whiteboard-facilitation.spec.ts › a board’s frames, presentation, voting, timer and cards at 1440px	24.2
-[chromium] › whiteboards.spec.ts › draws on a whiteboard and the other tab sees it live	10.3
-[chromium] › working-notes.spec.ts › working notes on a task fold in its activity	5.4
+[chromium] › shapes.spec.ts › a friends workspace shows nothing of a module that's off	18.8
+[chromium] › shapes.spec.ts › a just_me workspace shows nothing of a module that's off	25.1
+[chromium] › shapes.spec.ts › a team workspace shows nothing of a module that's off	23.1
+[chromium] › sharing.spec.ts › each kind is published by link, saved to My space and revoked at 1440px	35.1
+[chromium] › sharing.spec.ts › each kind is published by link, saved to My space and revoked at 390px	36.6
+[chromium] › sheet-editing.spec.ts › A block becomes a table with a name and a type for each column	12.5
+[chromium] › sheet-editing.spec.ts › A formula is typed in the bar or the cell, pointed at with the mouse, and filled down as one change	13.0
+[chromium] › single-sign-on.spec.ts › links single sign-on, signs in with it, stays signed in, and signs out	7.9
+[chromium] › smoke.spec.ts › creates a task and moves it across the board	12.9
+[chromium] › start.spec.ts › a page’s first screen comes in one request	14.0
+[chromium] › templates.spec.ts › a sheet and a page become templates and start new ones elsewhere at 1440px	15.1
+[chromium] › templates.spec.ts › a sheet and a page become templates and start new ones elsewhere at 390px	17.8
+[chromium] › views.spec.ts › opens Ready for agents from the sidebar, then My tasks and the timeline	6.2
+[chromium] › views.spec.ts › shows what slips when a milestone moves earlier	7.1
+[chromium] › whiteboard-facilitation.spec.ts › a board’s frames and voting on a phone at 390px	9.1
+[chromium] › whiteboard-facilitation.spec.ts › a board’s frames, presentation, voting, timer and cards at 1440px	45.2
+[chromium] › whiteboards.spec.ts › draws on a whiteboard and the other tab sees it live	9.8
+[chromium] › working-notes.spec.ts › agents’ working notes fold to one line for the person reading	6.8
+[chromium] › working-notes.spec.ts › working notes on a task fold in its activity	5.6
 [chromium] › workspace-craft.spec.ts › a project symbol survives creation, a change and a reload, then clears to the key	9.0
-[chromium] › workspace-craft.spec.ts › phone inbox › Back dismisses the preview, and opening the DM consumes the preview entry	7.2
-[chromium] › workspaces.spec.ts › opens a second workspace by its address, with its own modules	7.8
-[desktop] › done/02-add-agent.spec.ts › add an agent you run, which is done when it says hello, and this server’s assistant in one click	7.2
-[desktop] › done/03-message-into-things.spec.ts › a channel message becomes a task, a decision, a page and a sticky on a whiteboard	9.9
-[desktop] › done/05-agent-role.spec.ts › picking a role in Members gives an agent exactly that role’s access	5.6
+[chromium] › workspaces.spec.ts › opens a second workspace by its address, with its own modules	7.1
+[desktop] › done/02-add-agent.spec.ts › add an agent you run, which is done when it says hello, and this server’s assistant in one click	7.3
+[desktop] › done/03-message-into-things.spec.ts › a channel message becomes a task, a decision, a page and a sticky on a whiteboard	11.4
+[desktop] › done/04-agent-edits-sheet.spec.ts › an agent’s sheet edit shows live, with its name, and one tap undoes it	5.6
+[desktop] › done/05-agent-role.spec.ts › picking a role in Members gives an agent exactly that role’s access	6.0
 [desktop] › done/06-tracker.spec.ts › a tracker’s public form brings in a record, an agent triages it, and the board shows where it went	9.9
-[desktop] › done/07-agents-at-a-glance.spec.ts › Runs shows each agent’s work, its cost and what it waits on	5.3
-[desktop] › done/08-modules.spec.ts › everything off but chat: the project opens on its channels, with nothing else in its sidebar	8.4
-[desktop] › done/09-export-import.spec.ts › export the workspace from Settings, import the archive as a new workspace, and find its spaces there	11.6
-[desktop] › done/10-agent-two-workspaces.spec.ts › an agent you manage joins your second workspace in one click, and its DM is one conversation from both	11.8
-[desktop] › done/11-friends.spec.ts › a workspace set up as Friends shows chat and nothing about tasks, projects or agents	12.4
-[phone] › done/02-add-agent.spec.ts › add an agent you run, which is done when it says hello, and this server’s assistant in one click	6.7
-[phone] › done/03-message-into-things.spec.ts › a channel message becomes a task, a decision, a page and a sticky on a whiteboard	11.9
-[phone] › done/05-agent-role.spec.ts › picking a role in Members gives an agent exactly that role’s access	5.9
-[phone] › done/08-modules.spec.ts › everything off but chat: the project opens on its channels, with nothing else in its sidebar	5.6
-[phone] › done/09-export-import.spec.ts › export the workspace from Settings, import the archive as a new workspace, and find its spaces there	7.0
-[phone] › done/10-agent-two-workspaces.spec.ts › an agent you manage joins your second workspace in one click, and its DM is one conversation from both	11.9
+[desktop] › done/08-modules.spec.ts › everything off but chat: the project opens on its channels, with nothing else in its sidebar	7.5
+[desktop] › done/09-export-import.spec.ts › export the workspace from Settings, import the archive as a new workspace, and find its spaces there	11.2
+[desktop] › done/10-agent-two-workspaces.spec.ts › an agent you manage joins your second workspace in one click, and its DM is one conversation from both	12.1
+[desktop] › done/11-friends.spec.ts › a workspace set up as Friends shows chat and nothing about tasks, projects or agents	10.9
+[phone] › done/03-message-into-things.spec.ts › a channel message becomes a task, a decision, a page and a sticky on a whiteboard	11.2
+[phone] › done/04-agent-edits-sheet.spec.ts › an agent’s sheet edit shows live, with its name, and one tap undoes it	5.9
+[phone] › done/09-export-import.spec.ts › export the workspace from Settings, import the archive as a new workspace, and find its spaces there	8.9
+[phone] › done/10-agent-two-workspaces.spec.ts › an agent you manage joins your second workspace in one click, and its DM is one conversation from both	7.6
 [phone] › done/11-friends.spec.ts › a workspace set up as Friends shows chat and nothing about tasks, projects or agents	15.7
