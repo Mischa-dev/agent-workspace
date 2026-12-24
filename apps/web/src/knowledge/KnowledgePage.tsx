@@ -100,7 +100,6 @@ export function KnowledgePage() {
             </Button>
           ) : null
         }
-        icon="lock"
         title={title}
       />
       <p className="aw-knowledge__intro">
