@@ -606,10 +606,12 @@ async fn conformance(name: &str, target: Target) {
     .await;
     assert_eq!(edited["outcome"], "ok", "{edited}");
     world.cluster.sequenced().await;
-    // The owner hears it as it happens, so the live side has it by then.
+    // The owner hears it as it happens, so the live side has it by then. By
+    // its version: making the page said it was saved too.
     let saved = |frame: &Value| {
         frame["event"]["type"] == "page.content_saved"
             && frame["event"]["payload"]["pageId"] == page
+            && frame["event"]["payload"]["version"] == 2
     };
     until(&mut socket, WAIT, saved)
         .await
