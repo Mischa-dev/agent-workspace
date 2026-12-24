@@ -408,19 +408,18 @@ function WatchControl({ item, readOnly }: { item: WorkItem; readOnly: boolean })
   const watch = useSetWatching()
   const names = item.watchers.map((watcher) => watcher.displayName).join(', ')
   return (
-    <div className="aw-watch">
+    <div className="aw-taskwatch">
       {item.watchers.length ? (
-        <span className="aw-watch__people" title={`Watching: ${names}`}>
+        <span className="aw-taskwatch__people" title={`Watching: ${names}`}>
           <AvatarStack people={item.watchers.map((watcher) => ({ id: watcher.id, name: watcher.displayName, kind: actorKind(watcher.kind) }))} size={20} />
           <span className="visually-hidden">Watched by {names}</span>
-          {item.watchers.length > 3 ? <span className="aw-watch__more">+{item.watchers.length - 3}</span> : null}
+          {item.watchers.length > 3 ? <span className="aw-taskwatch__more">+{item.watchers.length - 3}</span> : null}
         </span>
       ) : null}
       {readOnly ? null : (
         <Button
           aria-pressed={item.watching}
           busy={watch.isPending}
-          className="aw-watch__toggle"
           icon={Eye}
           onClick={() => watch.mutate({ projectId: item.projectId, workItemId: item.id, watching: !item.watching, idempotencyKey: crypto.randomUUID() })}
           size="sm"

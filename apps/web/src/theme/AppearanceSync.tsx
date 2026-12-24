@@ -3,13 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
-import { appearanceQueryKey, type StoredAppearance } from './accountAppearance'
+import { appearanceQuery, appearanceQueryKey, type StoredAppearance } from './accountAppearance'
 import { normalizeAppearancePreferences, type AppearancePreferences } from './preferences'
 import { useTheme } from './themeContext'
-
-function getAppearance() {
-  return requestJson<StoredAppearance>('/api/v1/account/appearance')
-}
 
 function putAppearance(appearance: AppearancePreferences, expectedVersion: number) {
   return requestJson<StoredAppearance>('/api/v1/account/appearance', {
@@ -34,12 +30,7 @@ const SAVE_DELAY_MS = 800
 export default function AppearanceSync() {
   const theme = useTheme()
   const queryClient = useQueryClient()
-  const remote = useQuery({
-    queryKey: appearanceQueryKey,
-    queryFn: getAppearance,
-    retry: false,
-    staleTime: 60_000,
-  })
+  const remote = useQuery(appearanceQuery)
   const version = useRef<number | null>(null)
   const synced = useRef<string | null>(null)
   const saving = useRef(false)

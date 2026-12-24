@@ -38,7 +38,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
   return (
     <>
       {agents.length > 6 || filter ? (
-        <TextField aria-label="Find an agent" onChange={(event) => setFilter(event.target.value)}
+        <TextField compact aria-label="Find an agent" onChange={(event) => setFilter(event.target.value)}
           placeholder="Find an agent by name or handle" type="search" value={filter} />
       ) : null}
       {activity.isError ? (
@@ -80,7 +80,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                     : 'Nothing yet'}
                 </p>
                 <p className="aw-agenttile__facts">
-                  {presence ? <AgentReach lastSeenAt={presence.lastSeenAt} reach={presence.reach} /> : null}
+                  {presence && presence.reach !== 'online' ? <AgentReach lastSeenAt={presence.lastSeenAt} reach={presence.reach} /> : null}
                   {shared?.length ? <span>{shared.length > 2 ? countLabel(shared.length, 'project') : shared.map((project) => project.name).join(', ')}</span> : null}
                 </p>
                 {canMessage ? (
