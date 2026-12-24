@@ -281,11 +281,16 @@
 .aw-ai-rank {
   display: flex;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  padding: var(--space-3) var(--space-2);
+}
+
+/* A ranking is one list to read down, so lines part it and not boxes. */
+.aw-ai-ranking {
+  gap: 0;
+}
+
+.aw-ai-ranking > .aw-ai-rank + .aw-ai-rank {
+  border-top: 1px solid var(--content-border);
 }
 
 .aw-ai-rank__place {

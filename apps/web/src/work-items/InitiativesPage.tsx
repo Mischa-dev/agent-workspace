@@ -45,7 +45,6 @@ export function InitiativesPage() {
             New initiative
           </Button>
         }
-        icon="branch"
         title="Initiatives"
       />
       {list.isPending ? <ListSkeleton label="Loading initiatives" rows={4} /> : null}

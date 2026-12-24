@@ -669,12 +669,13 @@ function eventTone(kind: string) {
   return undefined
 }
 
-export function WorkerEventRow({ actor = 'Agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
+export function WorkerEventRow({ actor = 'The agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
   const label = eventLabel(event.kind)
-  const summary = event.summary.trim().replace(/\.$/, '').toLowerCase() === label.toLowerCase() ? '' : event.summary
+  // The icon already says what kind of step it was; the words say what happened.
   return (
-    <ActivityRow actor={actor} compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
-      <strong>{label}.</strong>{summary ? ` ${summary}` : null}
+    <ActivityRow compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
+      <span className="aw-event__who"><strong>{actor}</strong>{' · '}</span>
+      <span title={label}>{event.summary.trim() || label}</span>
     </ActivityRow>
   )
 }
@@ -836,7 +837,7 @@ export function TimelineEntries({
   /** The run still working here, if any: only its steps show as work going on. */
   activeRunId?: string | null
   /** The name of the agent behind a run's events, by run id. */
-  agentName?: (agentRunId: string) => string
+  agentName?: (agentRunId: string) => string | undefined
   /** Where the entries are, for actions on a message such as hiding a link preview. */
   conversationId?: string
   entries: ConversationTimelineEntry[]

@@ -360,7 +360,16 @@
 .aw-inbox__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
+}
+
+/* Without a main button first, the borderless ones line up by their words. */
+.aw-inbox__actions > .aw-btn--ghost:first-child {
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+
+.aw-inbox__actions > .aw-btn--primary + .aw-btn {
+  margin-inline-start: var(--space-1);
 }
 
 @media (max-width: 860px) {
@@ -506,6 +515,35 @@
 .aw-inbox__pick:checked,
 .aw-inbox__list:has(.aw-inbox__pick:checked) .aw-inbox__pick {
   opacity: 1;
+}
+
+/* With a mouse, picking and archiving show over the dot and the time when the
+   row is pointed at, so a list at rest has no empty columns either side. */
+@media (hover: hover) and (pointer: fine) {
+  .aw-inbox__pick-target {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 1;
+    width: 28px;
+  }
+
+  .aw-inbox__row-main {
+    padding-inline: var(--space-2-5) var(--space-3);
+  }
+
+  .aw-iconbtn.aw-inbox__row-action {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+  }
+
+  .aw-inbox__row:is(:hover, :focus-within) .aw-inbox__dot,
+  .aw-inbox__list:has(.aw-inbox__pick:checked) .aw-inbox__dot,
+  .aw-inbox__row:is(:hover, .is-selected) .aw-inbox__when,
+  .aw-inbox__row:has(.aw-inbox__row-action:focus-visible) .aw-inbox__when {
+    visibility: hidden;
+  }
 }
 
 @media (pointer: coarse), (hover: none) {

@@ -12,7 +12,7 @@ export const KIND_LABEL = {
   message: 'Message',
   file: 'File',
   link: 'Link',
-  whiteboard: 'Board',
+  whiteboard: 'Whiteboard',
   sheet: 'Sheet',
   artifact: 'Artifact',
   // Places quick search finds by name.
