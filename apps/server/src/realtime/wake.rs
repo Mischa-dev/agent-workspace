@@ -15,12 +15,39 @@ use std::{str::FromStr, sync::Arc, time::Duration};
 
 use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use tokio::sync::{Notify, watch};
+use uuid::Uuid;
 
 /// The channels the listener hears, by suffix (`realtime_channel`).
 pub const CHANNELS: [&str; 4] = ["log", "events", "control", "ephemeral"];
 
 const FIRST_RETRY: Duration = Duration::from_millis(100);
 const LAST_RETRY: Duration = Duration::from_secs(5);
+
+/// The most workspaces an announcement of new positions names: a
+/// notification holds 8,000 bytes.
+const NAMED: usize = 128;
+
+/// What the sequencer sends on `events`: the workspaces the new positions
+/// are in, or nothing when they are too many to name.
+pub fn announcement(workspaces: &[Uuid]) -> String {
+    if workspaces.len() > NAMED {
+        return String::new();
+    }
+    workspaces
+        .iter()
+        .map(|workspace| workspace.simple().to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The workspaces an announcement names; none when it doesn't say, which
+/// may be any of them.
+fn announced(payload: &str) -> Option<Vec<Uuid>> {
+    payload
+        .split(',')
+        .map(|named| Uuid::parse_str(named).ok())
+        .collect()
+}
 
 /// Who to wake for each channel.
 #[derive(Clone, Default)]
@@ -52,6 +79,11 @@ impl Wakes {
             if let Some(hub) = &self.ephemeral {
                 super::ephemeral::receive(hub, payload);
             }
+        } else if suffix == "events"
+            && let Some(workspaces) = announced(payload)
+        {
+            self.events.notify_one();
+            self.moved.wake(&workspaces);
         } else {
             self.wake(suffix);
         }
@@ -70,7 +102,7 @@ impl Wakes {
             "log" => self.log.notify_one(),
             "events" => {
                 self.events.notify_one();
-                self.moved.wake();
+                self.moved.wake_all();
             }
             // Any number of lease loops.
             "control" => self.control.notify_waiters(),
@@ -211,6 +243,17 @@ mod tests {
         let wakes = Wakes::default();
         assert!(CHANNELS.iter().all(|channel| wakes.wake(channel)));
         assert!(!wakes.wake("elsewhere"));
+    }
+
+    #[test]
+    fn an_announcement_names_its_workspaces_or_stands_for_all() {
+        let some = [Uuid::from_u128(1), Uuid::from_u128(2)];
+        assert_eq!(announced(&announcement(&some)), Some(some.to_vec()));
+        // Too many to name, and what an older server sends (a position).
+        let many = vec![Uuid::max(); NAMED + 1];
+        assert_eq!(announced(&announcement(&many)), None);
+        assert_eq!(announced("18351"), None);
+        assert!(announcement(&many[..NAMED]).len() < 8000);
     }
 
     #[test]

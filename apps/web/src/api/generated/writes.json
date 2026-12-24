@@ -1655,6 +1655,16 @@
     "title": "Launch batch"
   },
   {
+    "kind": "change",
+    "name": "usual_member_remove",
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "kind": "change",
+    "name": "usual_member_set",
+    "title": "Add an account to every new project"
+  },
+  {
     "kind": "create",
     "name": "view_create",
     "title": "Make a view"

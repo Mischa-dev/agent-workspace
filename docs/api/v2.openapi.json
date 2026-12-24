@@ -7092,6 +7092,17 @@
             "description": "True when this answers a retry of file_upload: the file the first\ncall stored.",
             "type": "boolean"
           },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`video` or `audio` when it plays in place."
+          },
           "name": {
             "type": "string"
           },
@@ -10826,6 +10837,14 @@
           "average",
           "min",
           "max"
+        ],
+        "type": "string"
+      },
+      "MediaKind": {
+        "description": "How a file plays in place.",
+        "enum": [
+          "video",
+          "audio"
         ],
         "type": "string"
       },
@@ -22297,6 +22316,43 @@
           "url"
         ],
         "type": "object"
+      },
+      "UsualMemberView": {
+        "description": "An account every new project starts with.",
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "What sort of account it is, for showing it.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "description": "The role it starts with: `member` or `viewer`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "name",
+          "handle",
+          "kind",
+          "role"
+        ],
+        "type": "object"
+      },
+      "UsualRole": {
+        "enum": [
+          "member",
+          "viewer"
+        ],
+        "type": "string"
       },
       "ValidationRule": {
         "description": "One rule: `range` (such as C2:C200), what it allows, `strict` (true\nby default: refuse what breaks it; false: keep it and mark the cell)\nand a `hint` shown with the cell.",
@@ -97908,6 +97964,17 @@
                               "description": "True when this answers a retry of file_upload: the file the first\ncall stored.",
                               "type": "boolean"
                             },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`video` or `audio` when it plays in place."
+                            },
                             "name": {
                               "type": "string"
                             },
@@ -98124,6 +98191,17 @@
                             "idempotentReplay": {
                               "description": "True when this answers a retry of file_upload: the file the first\ncall stored.",
                               "type": "boolean"
+                            },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`video` or `audio` when it plays in place."
                             },
                             "name": {
                               "type": "string"
@@ -101084,6 +101162,17 @@
                               "description": "True when this answers a retry of file_upload: the file the first\ncall stored.",
                               "type": "boolean"
                             },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`video` or `audio` when it plays in place."
+                            },
                             "name": {
                               "type": "string"
                             },
@@ -101266,6 +101355,17 @@
                             "idempotentReplay": {
                               "description": "True when this answers a retry of file_upload: the file the first\ncall stored.",
                               "type": "boolean"
+                            },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "`video` or `audio` when it plays in place."
                             },
                             "name": {
                               "type": "string"
@@ -101505,6 +101605,17 @@
                             "id": {
                               "type": "string"
                             },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set for video and audio a browser plays in place: its content URL\nanswers inline, with byte ranges."
+                            },
                             "name": {
                               "type": "string"
                             },
@@ -101697,6 +101808,17 @@
                             },
                             "id": {
                               "type": "string"
+                            },
+                            "media": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MediaKind"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set for video and audio a browser plays in place: its content URL\nanswers inline, with byte ranges."
                             },
                             "name": {
                               "type": "string"
@@ -201223,7 +201345,7 @@
     },
     "/api/v2/w/{workspace}/ops/space_create": {
       "post": {
-        "description": "Make a project or a team space in this workspace; you become its owner. Give it a key for task numbers (it can't change later), a name, and optionally a description, an icon, who may find it and a project template to start from. With parentId it is made inside another project as a sub-project, with that project's people unless people is own. Returns the space. Needs \"Create projects\" where it acts.",
+        "description": "Make a project or a team space in this workspace; you become its owner. Give it a key for task numbers (it can't change later), a name, and optionally a description, an icon, who may find it and a project template to start from. With parentId it is made inside another project as a sub-project, with that project's people unless people is own. Any other project starts with the accounts in usual_member_list, unless usualMembers says otherwise. Returns the space. Needs \"Create projects\" where it acts.",
         "operationId": "space_create",
         "parameters": [
           {
@@ -201319,6 +201441,16 @@
                     "maxLength": 2048,
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "usualMembers": {
+                    "description": "For a project: which of the accounts new projects start with\n(usual_member_list) join this one, by id or @handle. Leave it out\nfor all of them; an empty list adds nobody. A project with its\nparent's people takes none of them.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
                       "null"
                     ]
                   },
@@ -238261,6 +238393,1027 @@
           "runs"
         ],
         "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/usual_member_list": {
+      "post": {
+        "description": "The accounts this workspace adds to every new project, with the role each one gets. space_create adds them unless usualMembers says otherwise; projects that are already there don't change.",
+        "operationId": "usual_member_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "title": "UsualMemberListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List who new projects start with",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/usual_member_remove": {
+      "post": {
+        "description": "Projects made from now on no longer start with this account. It stays in the projects it is in. Returns the whole list. Needs \"Change roles and remove people\" where it acts.",
+        "operationId": "usual_member_remove",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "account": {
+                    "description": "Who: an account's id or @handle in this workspace.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "account"
+                ],
+                "title": "UsualMemberRemoveInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Stop adding an account to new projects",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/usual_member_set": {
+      "post": {
+        "description": "Have every project made from now on start with this account, as a member or a viewer; call it again to change the role. Whoever makes a project sees the list and can leave accounts out, and a project inside another that takes that one's people keeps to those. Projects that are already there don't change: use space_member_add there. Returns the whole list. Needs \"Change roles and remove people\" where it acts.",
+        "operationId": "usual_member_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "account": {
+                    "description": "Who: an account's id or @handle in this workspace.",
+                    "type": "string"
+                  },
+                  "role": {
+                    "$ref": "#/components/schemas/UsualRole",
+                    "description": "The role they start with in a new project: `member` or `viewer`."
+                  }
+                },
+                "required": [
+                  "account",
+                  "role"
+                ],
+                "title": "UsualMemberSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "members": {
+                              "items": {
+                                "$ref": "#/components/schemas/UsualMemberView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "members"
+                          ],
+                          "title": "UsualMemberListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Add an account to every new project",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
       }
     },
     "/api/v2/w/{workspace}/ops/view_create": {

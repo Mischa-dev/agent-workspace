@@ -3145,7 +3145,7 @@ async fn search_mentionable_actors(
                   WHERE connection.actor_id = actor.id AND connection.status = 'active'
               )
               OR (
-                  role_allows(membership.role, membership.role_id, 'channels.post')
+                  space_seat_allows(actor.id, $1, 'channels.post')
                   AND EXISTS (
                       SELECT 1 FROM external_agent_connections connection
                       WHERE connection.actor_id = actor.id
@@ -3964,11 +3964,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -3995,11 +3991,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -4064,11 +4056,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -4134,7 +4122,10 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
             )?;
             let attachments =
                 serde_json::from_value::<Vec<crate::files::FileView>>(row.attachments)
-                    .map_err(|_| AppError::Internal("decode timeline Message files"))?;
+                    .map_err(|_| AppError::Internal("decode timeline Message files"))?
+                    .into_iter()
+                    .map(crate::files::FileView::with_media)
+                    .collect();
             let links =
                 serde_json::from_value::<Vec<crate::link_attachments::LinkAttachment>>(row.links)
                     .map_err(|_| AppError::Internal("decode timeline Message links"))?;

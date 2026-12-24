@@ -12,9 +12,9 @@ use agent_workspace_kernel::{
     permissions::{Permission, PermissionSet},
     roles::MembershipRole,
     visibility::{
-        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, Id, KnowledgeReader,
-        Owner, Page, Place, Reach, Record, Role, Row, Seat, Sheet, Space, SpaceKind, SpaceMember,
-        Subject, Task, Whiteboard, WorkspaceMember, World,
+        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id,
+        KnowledgeReader, Owner, Page, Place, Reach, Record, Role, Row, Seat, Sheet, Space,
+        SpaceKind, SpaceMember, Subject, Task, Whiteboard, WorkspaceMember, World,
     },
 };
 use proptest::prelude::*;
@@ -138,6 +138,20 @@ fn space_members() -> impl Strategy<Value = Vec<SpaceMember>> {
             })
             .collect()
     })
+}
+
+fn group_roles() -> impl Strategy<Value = Vec<GroupRole>> {
+    proptest::collection::vec((one_of(&SPACES), one_of(&ACCOUNTS), one_of(&ROLES)), 0..4).prop_map(
+        |rows| {
+            rows.into_iter()
+                .map(|(space, account, role_id)| GroupRole {
+                    space,
+                    account,
+                    role_id,
+                })
+                .collect()
+        },
+    )
 }
 
 fn subject() -> impl Strategy<Value = Subject> {
@@ -286,6 +300,7 @@ fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value 
         workspace_members(),
         spaces(),
         space_members(),
+        group_roles(),
     );
     let talk = (conversations(), seats());
     let things = (
@@ -299,7 +314,7 @@ fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value 
     let knowing = (owners(), knowledge_readers());
     (people, talk, things, knowing).prop_map(
         |(
-            (active, roles, workspace_members, spaces, space_members),
+            (active, roles, workspace_members, spaces, space_members, group_roles),
             (conversations, seats),
             (places, grants, in_space, memory_of, like_tasks, board_workspace),
             (owners, knowledge_readers),
@@ -313,6 +328,7 @@ fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value 
             workspace_members,
             spaces,
             space_members,
+            group_roles,
             conversations,
             seats,
             places,

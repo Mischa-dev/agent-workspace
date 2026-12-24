@@ -94,6 +94,10 @@ MAX_INBOUND_BYTES = 64 * 1024 * 1024
 INLINE_FILE_BYTES = 4 * 1024 * 1024
 # How many waiting requests one pick-up reads (the most inbox_list gives).
 INBOX_PAGE = 50
+# The longest name a thread takes.
+THREAD_NAME = 120
+# How many messages' reactions are remembered, so none is told twice.
+REACTIONS_KEPT = 500
 # The status line is told again at least this often: it keeps the claim, which
 # lasts 15 minutes, and says the agent is still there.
 STATUS_EVERY_SECONDS = 20.0
@@ -362,6 +366,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._picking_up: Optional[asyncio.Task] = None
         # This agent's own account id, to tell it which messages are its own.
         self._me: Optional[str] = None
+        # The reactions Hermes was told of, by message and who reacted: an
+        # event names all of theirs that are on the message.
+        self._reactions_told: Dict[tuple, set] = {}
 
     @property
     def name(self) -> str:
@@ -451,6 +458,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._stop.clear()
         self._channel.on("reply.*", self._heard)
         self._channel.on("request.*", self._heard_card)
+        self._channel.on("message.reacted", self._heard_reaction)
         await self._learn_who_i_am()
         self._find_home()
         # Requests already waiting first, so a restart misses nothing.
@@ -515,6 +523,49 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         else:
             coroutine = self._take(sdk_asked["requestId"])
         asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+
+    def _heard_reaction(self, event: Dict[str, Any]) -> None:
+        """Someone reacted to a message of this agent's, on the channel's
+        thread. Hermes gives it to its hooks (``reaction:added``); it starts no
+        turn."""
+        # Set by gateways that hear reactions; an older one has no such thing.
+        handler = getattr(self, "_reaction_handler", None)
+        if handler is None or self._loop is None:
+            return
+        data = event.get("data") or {}
+        message_id, who = data.get("messageId"), (event.get("actor") or {}).get("accountId")
+        if not message_id or not who:
+            return
+        told = self._reactions_told.pop((message_id, who), set())
+        names = [r.get("name") or r.get("customEmojiId") for r in data.get("reactions") or []]
+        new = [name for name in names if name and name not in told]
+        self._reactions_told[(message_id, who)] = {name for name in names if name}
+        while len(self._reactions_told) > REACTIONS_KEPT:
+            self._reactions_told.pop(next(iter(self._reactions_told)))
+        for name in new:
+            asyncio.run_coroutine_threadsafe(
+                self._tell_reaction(
+                    handler,
+                    {
+                        "platform": PLATFORM,
+                        "event_name": "reaction:added",
+                        "reaction": name,
+                        "user_id": who,
+                        "item_user_id": self._me,
+                        "channel_id": data.get("conversationId"),
+                        "message_ts": message_id,
+                        "event_ts": event.get("timestamp"),
+                        "raw_event": event,
+                    },
+                ),
+                self._loop,
+            )
+
+    async def _tell_reaction(self, handler: Callable[..., Awaitable[None]], reaction: Dict[str, Any]) -> None:
+        try:
+            await handler(reaction)
+        except Exception as error:  # noqa: BLE001  (a hook's own failure)
+            logger.warning("Agent Workspace: a reaction hook failed: %r", error)
 
     async def _take(self, request_id: str) -> None:
         """Claims one request and hands it to Hermes as a message, once."""
@@ -1641,6 +1692,20 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         the answer. The conversation isn't busy meanwhile."""
         if held.session_key and self._answering.get(held.session_key) == held.request_id:
             self._answering.pop(held.session_key, None)
+
+    async def create_handoff_thread(self, parent_chat_id: str, name: str) -> Optional[str]:
+        """A new thread for a session handed over from the command line, or None
+        where one can't be made (Hermes then goes on in the chat itself)."""
+        arguments = {"conversationId": parent_chat_id}
+        named = _one_line(name)[:THREAD_NAME]
+        if named:
+            arguments["name"] = named
+        try:
+            thread = await asyncio.to_thread(self._call, "thread_start", arguments)
+        except Exception as error:  # noqa: BLE001  (a thread has no threads of its own)
+            logger.info("Agent Workspace: thread_start failed: %r", error)
+            return None
+        return (thread or {}).get("id") or None
 
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
         try:

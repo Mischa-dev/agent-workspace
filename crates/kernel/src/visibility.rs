@@ -92,6 +92,15 @@ pub struct SpaceMember {
     pub role_id: Id,
 }
 
+/// A role an account has in a space through a group it is in: one row for
+/// each group given a role there, archived groups left out.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GroupRole {
+    pub space: Id,
+    pub account: Id,
+    pub role_id: Id,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConversationKind {
     Channel,
@@ -246,6 +255,7 @@ pub struct World {
     pub workspace_members: Vec<WorkspaceMember>,
     pub spaces: Vec<Space>,
     pub space_members: Vec<SpaceMember>,
+    pub group_roles: Vec<GroupRole>,
     pub conversations: Vec<Conversation>,
     pub seats: Vec<Seat>,
     pub places: Vec<Place>,
@@ -529,10 +539,21 @@ impl World {
     }
 
     /// Whether the account's seat in the space is under a role that may see
-    /// tasks.
+    /// tasks, or it is in a group given such a role there
+    /// (`space_seat_allows`). A run's own worker seat takes nothing from
+    /// groups, and a group is never given the owner role's say.
     fn sees_tasks(&self, space: Id, account: Id) -> bool {
-        self.seat_in_space(space, account)
-            .is_some_and(|seat| self.allows(seat.role, seat.role_id, Permission::TasksView))
+        self.seat_in_space(space, account).is_some_and(|seat| {
+            self.allows(seat.role, seat.role_id, Permission::TasksView)
+                || (seat.role != MembershipRole::Worker
+                    && self.group_roles.iter().any(|given| {
+                        given.space == space
+                            && given.account == account
+                            && self.role(given.role_id).is_some_and(|role| {
+                                !role.owner && role.permissions.contains(Permission::TasksView)
+                            })
+                    }))
+        })
     }
 
     /// Whether the page was shared with the account to comment or edit, and

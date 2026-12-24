@@ -36,16 +36,8 @@ pub(crate) async fn visible_to(
            ))
            -- A task's or pull request's events only while the owner's role
            -- there still lets them see tasks, or code.
-           AND ($5::uuid IS NULL OR EXISTS (
-               SELECT 1 FROM project_memberships sees_task
-               WHERE sees_task.project_id = $2 AND sees_task.actor_id = $1
-                 AND sees_task.enabled AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view')
-           ))
-           AND ($4::uuid IS NULL OR EXISTS (
-               SELECT 1 FROM project_memberships sees_code
-               WHERE sees_code.project_id = $2 AND sees_code.actor_id = $1
-                 AND sees_code.enabled AND role_allows(sees_code.role, sees_code.role_id, 'code.view')
-           ))
+           AND ($5::uuid IS NULL OR space_seat_allows($1, $2, 'tasks.view'))
+           AND ($4::uuid IS NULL OR space_seat_allows($1, $2, 'code.view'))
            -- A record's events (AWD-110) while it's in the project, in a
            -- collection that isn't archived.
            AND ($6::uuid IS NULL OR EXISTS (
@@ -58,12 +50,7 @@ pub(crate) async fn visible_to(
            ))
            -- A response to an artifact (AWD-340) only while the owner's
            -- role there still reads responses.
-           AND ($8::uuid IS NULL OR EXISTS (
-               SELECT 1 FROM project_memberships reads_responses
-               WHERE reads_responses.project_id = $2 AND reads_responses.actor_id = $1
-                 AND reads_responses.enabled
-                 AND role_allows(reads_responses.role, reads_responses.role_id, 'artifacts.responses')
-           ))
+           AND ($8::uuid IS NULL OR space_seat_allows($1, $2, 'artifacts.responses'))
         "#,
     )
     .bind(owner)

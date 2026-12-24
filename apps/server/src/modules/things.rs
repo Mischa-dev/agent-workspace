@@ -324,11 +324,7 @@ const PULL_REQUESTS_SQL: &str = r#"
       ON repository.project_id = pull.project_id AND repository.id = pull.repository_id
     WHERE pull.id = ANY($1) AND pull.project_id = ANY($2)
       AND pull_request_visible_to(pull.id, $3)
-      AND EXISTS (
-          SELECT 1 FROM project_memberships sees_code
-          WHERE sees_code.project_id = pull.project_id AND sees_code.actor_id = $3
-            AND sees_code.enabled
-            AND role_allows(sees_code.role, sees_code.role_id, 'code.view'))
+      AND space_seat_allows($3, pull.project_id, 'code.view')
 "#;
 
 /// A space's repositories, for those who may see its code. One the code
@@ -343,11 +339,7 @@ const REPOSITORIES_SQL: &str = r#"
                 THEN regexp_replace(repository.clone_url, '\.git$', '') END AS url
     FROM repositories repository
     WHERE repository.id = ANY($1) AND repository.project_id = ANY($2)
-      AND EXISTS (
-          SELECT 1 FROM project_memberships sees_code
-          WHERE sees_code.project_id = repository.project_id AND sees_code.actor_id = $3
-            AND sees_code.enabled
-            AND role_allows(sees_code.role, sees_code.role_id, 'code.view'))
+      AND space_seat_allows($3, repository.project_id, 'code.view')
 "#;
 
 fn resolver(kind: &str) -> Option<&'static str> {

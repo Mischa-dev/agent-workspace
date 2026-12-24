@@ -236,6 +236,7 @@ async fn content(
     principal: AuthenticatedActor,
     ApiPath(file_id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<ContentQuery>,
+    headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let row = readable_file(
         &state.pool,
@@ -245,7 +246,12 @@ async fn content(
         file_id,
     )
     .await?;
-    let download = query.download.is_some() || !row.is_inline_image();
+    // Pictures and media that play in place open inline; anything else,
+    // or anything asked for with ?download, is saved.
+    let download = query.download.is_some() || !(row.is_inline_image() || row.plays_inline());
+    if !download && row.plays_inline() {
+        return play(&state, &row, &headers).await;
+    }
     // A download can come straight from the store when the workspace says
     // so; pictures shown inline stay on our own origin, which the content
     // security policy allows.
@@ -273,6 +279,138 @@ async fn content(
         download,
     )
     .await
+}
+
+/// Video or audio played in place, from this origin so the content
+/// security policy's `default-src 'self'` covers it. A player asks for byte
+/// ranges to start quickly and to seek (Safari plays nothing without them),
+/// so one `Range` of bytes is answered with just those bytes. Every request
+/// is a whole read: the access check above runs for each part.
+async fn play(state: &AppState, row: &FileRow, headers: &HeaderMap) -> Result<Response, AppError> {
+    let size = u64::try_from(row.byte_size).unwrap_or(0);
+    let asked = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    let mut response = match wanted_range(asked, size) {
+        Wanted::Whole => {
+            serve(
+                state,
+                &row.store_id,
+                &row.storage_key,
+                served_content_type(row),
+                &row.name,
+                false,
+            )
+            .await?
+        }
+        Wanted::Part { start, length } => {
+            let stored = FileStore::resolve(state, &row.store_id)
+                .await?
+                .get_range(&row.storage_key, start, length)
+                .await?;
+            let mut response = Response::new(stored.body);
+            *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+            let headers = response.headers_mut();
+            headers.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_str(served_content_type(row))
+                    .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream")),
+            );
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
+            headers.insert(
+                header::CONTENT_RANGE,
+                HeaderValue::from_str(&format!("bytes {start}-{}/{size}", start + length - 1))
+                    .map_err(|_| AppError::Internal("content range"))?,
+            );
+            headers.insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_str(&content_disposition(&row.name, false))
+                    .unwrap_or_else(|_| HeaderValue::from_static("inline")),
+            );
+            headers.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=300"),
+            );
+            response
+        }
+        Wanted::Unsatisfiable => {
+            let mut response = Response::new(Body::empty());
+            *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+            response.headers_mut().insert(
+                header::CONTENT_RANGE,
+                HeaderValue::from_str(&format!("bytes */{size}"))
+                    .map_err(|_| AppError::Internal("content range"))?,
+            );
+            response
+        }
+    };
+    response
+        .headers_mut()
+        .insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    Ok(response)
+}
+
+/// What a `Range` header asks of a file of `size` bytes.
+#[derive(Debug, PartialEq, Eq)]
+enum Wanted {
+    Whole,
+    /// At least one byte, all inside the file.
+    Part {
+        start: u64,
+        length: u64,
+    },
+    Unsatisfiable,
+}
+
+/// Reads one `bytes=` range (`a-b`, `a-` or `-n`). A header that isn't one
+/// well-formed byte range, including several ranges at once, is ignored and
+/// the whole file is sent, as RFC 9110 allows.
+fn wanted_range(header: Option<&str>, size: u64) -> Wanted {
+    let Some(spec) = header.and_then(|value| value.trim().strip_prefix("bytes=")) else {
+        return Wanted::Whole;
+    };
+    let Some((first, last)) = spec.trim().split_once('-') else {
+        return Wanted::Whole;
+    };
+    let number = |text: &str| {
+        let text = text.trim();
+        (!text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
+            .then(|| text.parse::<u64>().ok())
+            .flatten()
+    };
+    if first.trim().is_empty() {
+        // The last n bytes.
+        let Some(count) = number(last) else {
+            return Wanted::Whole;
+        };
+        if count == 0 || size == 0 {
+            return Wanted::Unsatisfiable;
+        }
+        let length = count.min(size);
+        return Wanted::Part {
+            start: size - length,
+            length,
+        };
+    }
+    let Some(start) = number(first) else {
+        return Wanted::Whole;
+    };
+    let end = if last.trim().is_empty() {
+        None
+    } else {
+        match number(last) {
+            Some(end) if end >= start => Some(end),
+            _ => return Wanted::Whole,
+        }
+    };
+    if start >= size {
+        return Wanted::Unsatisfiable;
+    }
+    let end = end.map_or(size - 1, |end| end.min(size - 1));
+    Wanted::Part {
+        start,
+        length: end - start + 1,
+    }
 }
 
 async fn thumbnail(
@@ -411,7 +549,35 @@ pub(crate) async fn read_body(body: Body, limit: usize) -> Result<Vec<u8>, AppEr
 
 #[cfg(test)]
 mod tests {
-    use super::content_disposition;
+    use super::{Wanted, content_disposition, wanted_range};
+
+    #[test]
+    fn one_byte_range_is_read_and_anything_else_sends_the_whole_file() {
+        let part = |start, length| Wanted::Part { start, length };
+        assert_eq!(wanted_range(None, 100), Wanted::Whole);
+        assert_eq!(wanted_range(Some("bytes=0-"), 100), part(0, 100));
+        assert_eq!(wanted_range(Some("bytes=0-1"), 100), part(0, 2));
+        assert_eq!(wanted_range(Some("bytes=10-19"), 100), part(10, 10));
+        assert_eq!(wanted_range(Some("bytes=90-500"), 100), part(90, 10));
+        assert_eq!(wanted_range(Some("bytes=99-"), 100), part(99, 1));
+        assert_eq!(wanted_range(Some("bytes=-10"), 100), part(90, 10));
+        assert_eq!(wanted_range(Some("bytes=-500"), 100), part(0, 100));
+        assert_eq!(wanted_range(Some("bytes=100-"), 100), Wanted::Unsatisfiable);
+        assert_eq!(wanted_range(Some("bytes=-0"), 100), Wanted::Unsatisfiable);
+        // Malformed, backwards or several ranges: the whole file.
+        for ignored in [
+            "items=0-1",
+            "bytes=",
+            "bytes=5",
+            "bytes=a-b",
+            "bytes=20-10",
+            "bytes=+1-2",
+            "bytes=0-1,5-6",
+            "bytes=-",
+        ] {
+            assert_eq!(wanted_range(Some(ignored), 100), Wanted::Whole, "{ignored}");
+        }
+    }
 
     #[test]
     fn names_are_quoted_safely_in_the_disposition() {

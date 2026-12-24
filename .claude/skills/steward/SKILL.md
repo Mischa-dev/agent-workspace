@@ -72,6 +72,27 @@ helpers.
 Fix small, local asks and push. Answer design questions on the thread with
 a proposal. Every change still passes the checks above before it's pushed.
 
+- **Reply on every finding, on its own thread.** A fix says which commit
+  fixes it; a finding you don't act on says why. A finding without a reply
+  counts as nobody having looked at it, so a fix that only shows in the diff
+  leaves it open.
+- **No review yet is not a review without findings.** A reviewer usually
+  needs a while after the last push. Wait until one has arrived, or until 30
+  minutes after the pull request is ready and CI is green, whichever comes
+  first. Merging at the limit is fine: say on the task that no review had
+  arrived.
+- **After the merge**, look at the pull request once more, about half an
+  hour later or at the start of the next piece of work in that area:
+
+  ```bash
+  gh api "repos/{owner}/{repo}/pulls/<n>/comments?per_page=100" \
+    --jq '.[] | select(.in_reply_to_id == null) | "\(.created_at) \(.path) \(.html_url)"'
+  ```
+
+  Each finding posted after the merge that is real becomes a task on the
+  board (one task for the pull request's findings together is fine), with
+  its link, and gets a reply naming that task. A P1 is fixed right away.
+
 ## The pull request
 
 - The title is a plain sentence saying what changes, with the task's key

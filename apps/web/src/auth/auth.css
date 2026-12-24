@@ -121,6 +121,15 @@
   color: var(--content-fg-muted);
 }
 
+.aw-auth__source {
+  margin: 0;
+  font: var(--t-small);
+}
+
+.aw-auth__source a {
+  color: var(--content-fg-muted);
+}
+
 .aw-auth__footer code {
   font: var(--t-code-sm); line-height: 1;
 }
