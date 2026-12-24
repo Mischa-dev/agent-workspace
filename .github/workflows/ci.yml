@@ -167,7 +167,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           shared-key: server-${{ hashFiles('tools/ci/cargo-ci.toml') }}
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Checks
         run: ./tools/ci/checks.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -285,7 +285,7 @@ jobs:
         if: contains(steps.areas.outputs.areas, 'rust')
         with:
           shared-key: tests-${{ hashFiles('tools/ci/cargo-ci.toml') }}
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Checks
         if: contains(steps.areas.outputs.areas, 'rust')
         env:
