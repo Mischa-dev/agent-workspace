@@ -234,6 +234,7 @@ async fn load(
     let edges = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, bool)>(
             r#"
+        -- not null: project_id: joined below to its blocked task, whose project is never empty
         SELECT dependency.blocking_work_item_id, dependency.blocked_work_item_id,
                dependency.blocking_project_id, dependency.project_id,
                dependency.blocking_project_id = dependency.project_id
