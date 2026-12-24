@@ -45,8 +45,10 @@ jobs:
           sudo mkdir -p /home/user
           sudo cp -R . /home/user/agent-workspace
           sudo chown -R root:root /home/user/agent-workspace
+          sudo mkdir -p /root/.cargo
+          sudo cp -R ~/.cargo/bin /root/.cargo/
           sudo env -i HOME=/root CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup \
-            PATH="${HOME}/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            PATH="/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
             bash -euo pipefail -c '
               cd /home/user/agent-workspace
               rustup toolchain install
