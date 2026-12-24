@@ -205,6 +205,7 @@ function LinkWhiteboardDialog({
       width={520}
     >
       <TextField
+        compact
         aria-label="Search whiteboards"
         autoFocus
         onChange={(event) => setQuery(event.target.value)}

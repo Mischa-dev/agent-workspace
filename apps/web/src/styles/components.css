@@ -56,7 +56,8 @@
 
 .aw-btn--secondary {
   background: var(--surface-raised);
-  border-color: var(--control-border);
+  /* Its words say it's a button, so its edge is softer than a field you type in. */
+  border-color: color-mix(in oklab, var(--control-border) 50%, var(--surface-raised));
   color: var(--content-fg);
 }
 
@@ -480,6 +481,14 @@
   }
 }
 
+/* Words in a chip that may be cut, such as a project's name. */
+.aw-chip__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .aw-chip {
   display: inline-flex;
   align-items: center;
@@ -556,7 +565,7 @@
   flex-direction: column;
   min-width: 220px;
   max-width: min(320px, calc(100vw - 16px));
-  max-height: min(calc(var(--app-height, 100dvh) * 0.7), 480px);
+  max-height: min(calc(var(--app-height, 100dvh) * 0.7), 560px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
@@ -1036,6 +1045,11 @@
   font: var(--t-ui);
 }
 
+/* A toolbar's select sits among buttons and has their edge. */
+.aw-field--compact .aw-field__control--select:not(:focus-within) {
+  border-color: color-mix(in oklab, var(--control-border) 50%, var(--surface-raised));
+}
+
 .aw-field--inline .aw-field__control--select select,
 .aw-field--compact .aw-field__control--select select,
 .aw-inline-add .aw-field__control--select select {
@@ -1179,9 +1193,22 @@
 }
 
 @media (pointer: coarse) {
+  .aw-seg {
+    padding-block: 0;
+  }
+
+  /* A whole fingertip to press, in a track no taller than that: the clear
+     border keeps the drawn part as slim as it is with a mouse. */
   .aw-seg__opt {
     min-width: var(--size-control-lg);
     min-height: var(--size-control-lg);
+    border: solid transparent;
+    border-width: 4px 0;
+  }
+
+  .aw-seg__opt[aria-checked="true"] {
+    background-clip: padding-box;
+    box-shadow: none;
   }
 }
 

@@ -28,9 +28,9 @@ const LEVELS: { value: ShareLevel; label: string }[] = [
   { value: 'edit', label: 'Can edit' },
 ]
 
-function LevelPicker({ label, onChange, value }: { label: string; onChange: (level: ShareLevel) => void; value: ShareLevel }) {
+function LevelPicker({ compact = true, label, onChange, value }: { compact?: boolean; label: string; onChange: (level: ShareLevel) => void; value: ShareLevel }) {
   return (
-    <SelectField aria-label={label} compact onChange={(event) => onChange(event.target.value as ShareLevel)} value={value}>
+    <SelectField aria-label={label} compact={compact} onChange={(event) => onChange(event.target.value as ShareLevel)} value={value}>
       {LEVELS.map((level) => (
         <option key={level.value} value={level.value}>
           {level.label}
@@ -143,7 +143,7 @@ export function ShareDialog({
           </h3>
           <div className="aw-share__add">
             <TextField label="Add someone from this workspace" onChange={(event) => setQuery(event.target.value)} placeholder="Name or @handle" value={query} />
-            <LevelPicker label="What they can do" onChange={setLevel} value={level} />
+            <LevelPicker compact={false} label="What they can do" onChange={setLevel} value={level} />
           </div>
           {search && matches.length ? (
             <ul className="aw-share__list">

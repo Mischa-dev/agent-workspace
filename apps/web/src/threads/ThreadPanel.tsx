@@ -34,7 +34,7 @@ import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
 import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
-import { runAgent } from './runAgent'
+import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import { useRevealInThread } from './useRevealInThread'
@@ -286,7 +286,7 @@ export function ThreadPanel({
         <RevealInThread.Provider value={revealInThread}>
           <TimelineEntries
             activeRunId={activeRun?.id ?? null}
-            agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
+            agentName={(runId) => runAgentName([activeRun, latestTerminalRun].find((run) => run?.id === runId))}
             conversationId={threadId}
             entries={entries}
             foldWork={workFolded}

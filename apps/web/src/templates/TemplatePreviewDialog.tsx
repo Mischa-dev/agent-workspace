@@ -7,7 +7,7 @@ import { useTheme } from '../theme/themeContext'
 import { Button, ButtonLink, Dialog, ErrorState, ListSkeleton } from '../ui'
 import { Markdown } from '../ui/markdown/Markdown'
 import { isDarkPreset } from '../whiteboards/api'
-import { KIND_WORDS, libraryHeading, templateHref, templateKeys, templateSummary, templateTitle } from './model'
+import { KIND_WORDS, libraryHeading, templateHref, templateAbout, templateKeys, templateTitle } from './model'
 
 /** The corner of a sheet a preview shows. */
 const CORNER = { columns: 8, rows: 12, range: 'A1:H12' }
@@ -87,8 +87,8 @@ export function TemplatePreviewDialog({ entry, onClose, onUse, pageNoun }: { ent
       width={760}
     >
       {entry.summary && entry.kind !== 'page' ? <p className="aw-template-preview__summary">{entry.summary}</p> : null}
-      {!saved && entry.kind === 'page' ? <p className="aw-template-preview__summary">{templateSummary(entry.summary) || 'A built-in layout with headings to fill in.'}</p> : null}
-      {!saved && entry.kind === 'whiteboard' ? <p className="aw-template-preview__summary">A built-in board with its frames and notes laid out.</p> : null}
+      {!saved && entry.kind === 'page' ? <p className="aw-template-preview__summary">{templateAbout(entry) || 'A built-in layout with headings to fill in.'}</p> : null}
+      {!saved && entry.kind === 'whiteboard' ? <p className="aw-template-preview__summary">A built-in whiteboard with its frames and notes laid out.</p> : null}
       {!saved && inputs.length > 0 ? <p className="aw-template-preview__summary">It is filled with: {inputs.join(', ')}.</p> : null}
       {saved && entry.kind === 'artifact' && href ? (
         <div className="aw-template-preview__frame">
