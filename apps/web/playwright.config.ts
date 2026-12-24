@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 import { outputRoot, ports, serverOrigin, webOrigin } from './e2e/environment'
 
+const built = process.env.E2E_STATIC_DIST
+
 // Browser smoke tests: a few real flows against a throwaway server. See e2e/README.md.
 export default defineConfig({
   testDir: './e2e',
@@ -17,7 +19,13 @@ export default defineConfig({
   retries: 0,
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  reporter: [['list'], ['html', { outputFolder: `${outputRoot}/report`, open: 'never' }], ['./e2e/support/owners-reporter.ts']],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: `${outputRoot}/report`, open: 'never' }],
+    // Per-test times, which tools/ci/e2e_shard.py balances CI's shards by.
+    ['json', { outputFile: `${outputRoot}/results.json` }],
+    ['./e2e/support/owners-reporter.ts'],
+  ],
   use: {
     baseURL: webOrigin,
     trace: 'retain-on-failure',
@@ -36,8 +44,9 @@ export default defineConfig({
     { name: 'phone', testMatch: 'done/**/*.spec.ts', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    // Vite's dev server, proxying /api to the server the global setup starts.
-    command: `node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${ports.web} --strictPort`,
+    // The build CI just made (E2E_STATIC_DIST) or Vite's dev server, either
+    // one proxying /api to the server the global setup starts.
+    command: `node ./node_modules/vite/bin/vite.js ${built ? `preview --outDir ${built}` : ''} --host 127.0.0.1 --port ${ports.web} --strictPort`,
     url: webOrigin,
     env: { AGENT_WORKSPACE_API_PROXY_TARGET: serverOrigin },
     reuseExistingServer: false,
