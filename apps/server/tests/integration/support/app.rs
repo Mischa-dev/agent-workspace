@@ -2,7 +2,10 @@
 //! as an agent or a connected app, and the plain HTTP helpers. Moved here
 //! unchanged from `agent_interface.rs`, which re-exports them.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, LazyLock, Mutex},
+};
 
 use super::legacy::router;
 use agent_workspace_server::{
@@ -473,19 +476,47 @@ pub(crate) async fn creates_once(
     first
 }
 
-async fn output_schema(app: &axum::Router, token: &str, session: &str, name: &str) -> Value {
-    tools_list(app, token, session)
+/// The output schema of the tool `name`, as this caller's list gives it.
+///
+/// `tool` asks after every call, and the whole list is close to a megabyte
+/// that an unoptimized server builds and this parses: read once a call, it
+/// took most of the suite's time. So each caller's list is read once and
+/// kept, and read again only for a tool that wasn't in it (a role or a
+/// module may have opened it since). A tool's schema never changes while a
+/// test runs.
+async fn output_schema(app: &axum::Router, token: &str, session: &str, name: &str) -> Arc<Value> {
+    type Schemas = HashMap<String, Arc<Value>>;
+    static KEPT: LazyLock<Mutex<HashMap<String, Schemas>>> = LazyLock::new(Mutex::default);
+    let kept = KEPT
+        .lock()
+        .expect("kept schemas")
+        .get(token)
+        .and_then(|schemas| schemas.get(name).cloned());
+    if let Some(schema) = kept {
+        return schema;
+    }
+    let schemas = tools_list(app, token, session)
         .await
         .into_iter()
-        .find(|tool| tool["name"] == name)
-        .map(|tool| {
-            tool.get("outputSchema")
-                .cloned()
-                .unwrap_or_else(|| panic!("no outputSchema for {name}"))
+        .map(|mut tool| {
+            let tool_name = tool["name"].as_str().expect("tool name").to_owned();
+            let schema = tool
+                .get_mut("outputSchema")
+                .unwrap_or_else(|| panic!("no outputSchema for {tool_name}"))
+                .take();
+            (tool_name, Arc::new(schema))
         })
-        // A tool the caller's roles don't let them use isn't in their list
-        // (AWD-74); its refusal has nothing to check against.
-        .unwrap_or_else(|| json!({}))
+        .collect::<Schemas>();
+    // A tool the caller's roles don't let them use isn't in their list
+    // (AWD-74); its refusal has nothing to check against.
+    let schema = schemas
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| Arc::new(json!({})));
+    KEPT.lock()
+        .expect("kept schemas")
+        .insert(token.to_owned(), schemas);
+    schema
 }
 
 /// Checks the parts of JSON Schema our generated schemas use: `$ref`,
