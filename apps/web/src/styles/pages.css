@@ -1515,19 +1515,17 @@
   }
 
   .aw-search__meta > * + *::before {
-    position: static;
+    content: none;
   }
 
-  .aw-search__meta > * + *:not(.aw-chip)::before {
-    display: inline-block;
+  /* After a fact, not before one, so a wrapped line never starts with it. */
+  .aw-search__meta > :not(:last-child, .aw-chip)::after {
+    content: '·';
+    margin-inline: var(--space-1-5);
   }
 
   .aw-search__meta > .aw-chip {
-    margin-inline-start: var(--space-1);
-  }
-
-  .aw-search__meta > .aw-chip::before {
-    content: none;
+    margin-inline-end: var(--space-1-5);
   }
 }
 
