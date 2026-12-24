@@ -1,10 +1,10 @@
-import { skipToken, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 
 import { isApiError } from '../api/errors'
 import { callOp, opQuery } from '../api/ops'
 import { useWorkspaceId } from '../app/workspace'
-import { appearanceQueryKey, type StoredAppearance } from './accountAppearance'
+import { appearanceQuery } from './accountAppearance'
 import { myColors } from './myColors'
 import { followsDevice, normalizeAppearancePreferences } from './preferences'
 import { isDarkScheme } from './slots'
@@ -46,7 +46,7 @@ export default function CustomThemeSync() {
   // this browser shows it: a newer choice made on another device wins over
   // this browser's old colours. And only if nothing was chosen meanwhile.
   // AppearanceSync, mounted beside this, fetches it; this only reads the shared copy.
-  const account = useQuery<StoredAppearance>({ queryKey: appearanceQueryKey, queryFn: skipToken })
+  const account = useQuery({ ...appearanceQuery, enabled: false })
   const stored = account.data?.appearance && typeof account.data.appearance === 'object' ? normalizeAppearancePreferences(account.data.appearance) : null
   const settled = account.isError || (account.isSuccess && (stored === null || selection(stored) === selection(theme)))
   const latest = useRef(theme)

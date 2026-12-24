@@ -57,10 +57,10 @@
 .aw-newchat__list {
   position: absolute;
   top: 100%;
-  right: var(--space-4);
   left: var(--space-4);
   z-index: var(--layer-dropdown);
-  max-height: min(320px, 50vh);
+  width: min(560px, 100% - 2 * var(--space-4));
+  max-height: min(400px, 50vh);
   margin: var(--space-1) 0 0;
   padding: var(--space-1);
   overflow-y: auto;
@@ -857,12 +857,22 @@
 }
 
 .aw-archive__name {
-  font-weight: var(--weight-bold);
+  min-width: 0;
+  font-weight: var(--weight-semibold);
 }
 
 .aw-archive__meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font: var(--t-small);
   color: var(--content-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-field + .aw-archive {
+  margin-top: var(--space-4);
 }
 
 .aw-archive__chev {
@@ -1042,6 +1052,7 @@
 }
 
 .aw-search__meta time {
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1474,8 +1485,12 @@
 
 .aw-search__kind {
   color: var(--content-fg-muted);
-  align-self: start;
-  margin-top: var(--space-1);
+}
+
+/* The kind sits beside the title, however many lines are under it. */
+.aw-row__lead:has(> .aw-search__kind) {
+  align-self: flex-start;
+  margin-top: var(--space-half);
 }
 
 .aw-search__count {
@@ -1491,6 +1506,29 @@
   inset-inline-start: calc(var(--space-4) * -1);
   width: var(--space-4);
   text-align: center;
+}
+
+/* On a phone the facts run on like a sentence, so a long name wraps where it is. */
+@media (max-width: 640px) {
+  .aw-search__meta {
+    display: block;
+  }
+
+  .aw-search__meta > * + *::before {
+    position: static;
+  }
+
+  .aw-search__meta > * + *:not(.aw-chip)::before {
+    display: inline-block;
+  }
+
+  .aw-search__meta > .aw-chip {
+    margin-inline-start: var(--space-1);
+  }
+
+  .aw-search__meta > .aw-chip::before {
+    content: none;
+  }
 }
 
 /* A sign-in provider's own image, leading its row in Account › Profile. */

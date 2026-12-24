@@ -24,7 +24,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin: 0 0 var(--space-4);
+  margin: var(--space-4) 0;
 }
 
 /* Room for the live editor's toolbar (live/live.css .aw-live__bar and the

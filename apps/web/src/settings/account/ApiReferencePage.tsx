@@ -137,6 +137,7 @@ export default function ApiReferencePage() {
             </ul>
           </Section>
           <TextField
+            compact
             aria-label="Find an operation"
             id="api-filter"
             onChange={(event) => setFilter(event.target.value)}

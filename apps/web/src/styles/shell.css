@@ -561,6 +561,11 @@ html[data-color="vivid"] .aw-space-mark {
   gap: var(--space-1);
 }
 
+/* A borderless action ends where the section does: its words, not its padding. */
+.aw-pagesection__actions > .aw-btn--ghost:last-child {
+  margin-inline-end: calc(-1 * var(--space-2-5));
+}
+
 .aw-pagesection__desc {
   max-width: 62ch;
   margin: var(--space-1) 0 0;
@@ -664,10 +669,6 @@ html[data-color="vivid"] .aw-space-mark {
 /* On a phone the top bar names the place and the tabs name the page, so the
    page's own title is for screen readers and its actions sit in the bar. */
 @media (max-width: 860px) {
-  .aw-placetabs {
-    padding-top: 0;
-  }
-
   .aw-placetabs + .aw-page {
     padding-top: var(--space-3);
   }
@@ -707,12 +708,18 @@ html[data-color="vivid"] .aw-space-mark {
   top: var(--aw-sticky-top, 0px);
   z-index: 3;
   flex: none;
-  padding: var(--space-2) var(--space-4) 0;
+  padding: var(--space-2) var(--space-6) 0;
   background: var(--content-bg);
 }
 
 .aw-placetabs > .aw-tabs {
   margin: 0;
+}
+
+@media (max-width: 860px) {
+  .aw-placetabs {
+    padding: 0 var(--space-4);
+  }
 }
 
 /* Tabs between the parts of a page */
@@ -743,6 +750,11 @@ html[data-color="vivid"] .aw-space-mark {
     border-color var(--duration-fast) var(--ease-out);
 }
 
+/* The first tab's words start where the page's do. */
+.aw-tabs__tab:first-child {
+  padding-left: 0;
+}
+
 .aw-tabs__tab:hover {
   color: var(--content-fg);
 }
@@ -769,6 +781,10 @@ html[data-color="vivid"] .aw-space-mark {
 @media (max-width: 640px) {
   .aw-tabs__tab {
     padding: 0 var(--space-2);
+  }
+
+  .aw-tabs__tab:first-child {
+    padding-left: 0;
   }
 
   .aw-tabs__tab > .aw-icon {
@@ -961,6 +977,14 @@ html[data-color="vivid"] .aw-space-mark {
   content: '·';
   margin: 0 var(--space-1-5);
   color: var(--content-fg-muted);
+}
+
+/* When it last moved, at the end of the row. */
+.aw-row__when {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .aw-row__note {

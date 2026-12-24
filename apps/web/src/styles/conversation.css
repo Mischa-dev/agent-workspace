@@ -298,6 +298,27 @@ button.aw-convhead__title[aria-expanded="true"] {
   font: var(--t-tag);
 }
 
+/* A day that starts with what's new is one line, not two: the day's own line
+   takes the New colour and carries its tag. */
+.aw-day:has(+ .aw-newline)::before,
+.aw-day:has(+ .aw-newline)::after {
+  background: var(--badge-bg);
+}
+
+.aw-day:has(+ .aw-newline)::after {
+  margin-right: calc(var(--space-6) + var(--space-3));
+}
+
+.aw-day + .aw-newline {
+  justify-content: flex-end;
+  height: 26px;
+  margin-top: calc(-26px - var(--space-1));
+}
+
+.aw-day + .aw-newline::before {
+  display: none;
+}
+
 /* Messages */
 .aw-msg {
   position: relative;
@@ -712,7 +733,7 @@ a.aw-workref:hover {
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
+  width: var(--space-6);
 }
 
 .aw-work__line {
@@ -754,15 +775,26 @@ a.aw-workref:hover {
   font-size: 0.95em;
 }
 
-.aw-work__list .aw-msg,
-.aw-work__list .aw-event {
+.aw-work__list {
+  padding-block: var(--space-1);
+}
+
+.aw-work__list .aw-msg {
   padding-left: var(--space-3);
   padding-right: var(--space-3);
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* A step's icon sits under the box's own, and its words under the title. */
+.aw-work__list .aw-event {
+  grid-template-columns: var(--space-6) minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding: var(--space-half) var(--space-3);
+}
+
+/* The box is headed by whose work it is. */
 .aw-work__list .aw-msg__gutter,
-.aw-work__list .aw-event > :first-child:empty {
+.aw-work__list .aw-event__who {
   display: none;
 }
 
@@ -809,8 +841,21 @@ a.aw-workref:hover {
   color: var(--warning);
 }
 
-.aw-reply .aw-btn {
-  margin-left: var(--space-1);
+/* Stop, Ask again and Why? are one kind of quiet word after the line. */
+.aw-reply .aw-btn,
+.aw-reply .aw-reply__why {
+  height: 24px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  font: var(--t-small);
+  font-weight: var(--weight-semibold);
+  color: var(--content-fg-muted);
+}
+
+.aw-reply .aw-btn:hover:not(:disabled),
+.aw-reply .aw-reply__why:hover {
+  background: var(--content-hover);
+  color: var(--content-fg);
 }
 
 /* AWD-338: several agents fold into one quiet summary that opens. */
@@ -836,18 +881,9 @@ a.aw-workref:hover {
 }
 
 .aw-reply__why {
-  padding: 0;
   border: 0;
   background: none;
-  font: inherit;
-  color: var(--content-fg-muted);
-  text-decoration: underline;
-  text-underline-offset: 2px;
   cursor: pointer;
-}
-
-.aw-reply__why:hover {
-  color: var(--content-fg);
 }
 
 .aw-replyreason {
@@ -876,8 +912,15 @@ a.aw-workref:hover {
 
 @media (pointer: coarse) {
   .aw-reply__toggle,
-  .aw-reply__why {
+  .aw-reply .aw-btn,
+  .aw-reply .aw-reply__why {
     min-height: 44px;
+  }
+
+  /* As tall as a thumb needs, without pushing the lines apart. */
+  .aw-reply:has(.aw-btn, .aw-reply__why) {
+    row-gap: 0;
+    margin-block: calc(-1 * var(--space-2));
   }
 }
 
@@ -964,6 +1007,12 @@ a.aw-workref:hover {
 
 .aw-run__error .aw-icon {
   margin-top: var(--space-half);
+}
+
+/* The state sits beside the run it's about, not at the far end of the card. */
+.aw-run .aw-card__titles {
+  flex: 0 1 auto;
+  margin-right: var(--space-2);
 }
 
 h2.aw-card__title {
@@ -1246,13 +1295,7 @@ h2.aw-card__title {
 }
 
 .aw-mentions__item.is-active {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.aw-mentions__item.is-active .aw-mentions__handle,
-.aw-mentions__item.is-active .aw-icon {
-  color: var(--on-accent);
+  background: var(--content-hover);
 }
 
 .aw-mentions__name {
