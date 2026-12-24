@@ -91,11 +91,31 @@
   font-weight: var(--weight-semibold);
 }
 
-/* "And 3 more in the inbox." under a list. */
+/* "See 3 more in your inbox" under a list. */
 .aw-overview__more {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   font: var(--t-small);
+}
+
+.aw-overview__more a {
   color: var(--content-fg-muted);
+  text-decoration: none;
+}
+
+.aw-overview__more a:hover {
+  color: var(--content-fg);
+  text-decoration: underline;
+}
+
+/* The key goes under the name, beside the project's mark. */
+.aw-page--overview .aw-pagehead__lede {
+  margin: calc(-1 * var(--space-1)) 0 0 calc(var(--space-10) + var(--space-3));
+}
+
+/* The date's button lines up by its words. */
+.aw-project-status__facts > .aw-dateinput:first-child,
+.aw-project-status__facts > button:first-child {
+  margin-inline-start: calc(-1 * var(--space-2));
 }
 
 /* A phone's top bar already names the project. */

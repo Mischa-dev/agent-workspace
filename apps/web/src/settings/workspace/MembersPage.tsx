@@ -178,6 +178,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
       <Section
         actions={total > 8 ? (
           <TextField
+            compact
             aria-label="Find a member"
             className="aw-settings__filter"
             onChange={(event) => setSearch(event.target.value)}
@@ -210,6 +211,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
                   <>
                     {member.capabilities.assignRole && roles.data ? (
                       <SelectField
+                        compact
                         aria-label={`Role for ${member.displayName}`}
                         className="aw-field--inline"
                         disabled={assign.isPending}

@@ -31,28 +31,35 @@ export function ThreadsPage() {
   })
   return (
     <div className="aw-page">
-      <PageHeader icon="messages" title="Threads" />
+      <PageHeader title="Threads" />
       <SegmentedControl label="Show" onChange={setShow} options={SHOW} value={show} />
       {threads.isPending ? <ListSkeleton label="Loading threads" rows={5} /> : null}
       {threads.isError ? <ErrorState error={threads.error} onRetry={() => void threads.refetch()} title="Threads didn’t load" /> : null}
       {threads.data ? (
         threads.data.threads.length ? (
-          <RowList label="Threads you follow">
+          <RowList flat label="Threads you follow">
             {threads.data.threads.map((thread) => {
               const where = thread.parentName ? `${thread.spaceName} · #${thread.parentName}` : thread.spaceName
               return (
                 <Row
-                  actions={thread.status.toLowerCase() !== 'open' ? <ThreadStatusChip status={thread.status} /> : null}
+                  actions={
+                    <>
+                      {thread.status.toLowerCase() !== 'open' ? <ThreadStatusChip status={thread.status} /> : null}
+                      <time className="aw-row__when" dateTime={thread.lastActivityAt} title={formatFullDate(thread.lastActivityAt)}>
+                        {formatRelative(thread.lastActivityAt)}
+                      </time>
+                    </>
+                  }
+                  className="aw-row--link"
                   key={thread.id}
                   meta={
                     <>
-                      {where} · {countLabel(thread.messageCount, 'message')} ·{' '}
-                      <span title={formatFullDate(thread.lastActivityAt)}>{formatRelative(thread.lastActivityAt)}</span>
+                      {where} · {countLabel(thread.messageCount, 'message')}
                       {thread.unread ? <strong> · New</strong> : null}
                     </>
                   }
                   title={
-                    <Link to={projectLocationHref(thread.spaceId, { kind: 'thread', conversationId: thread.id })}>{thread.name}</Link>
+                    <Link className="aw-row__link" to={projectLocationHref(thread.spaceId, { kind: 'thread', conversationId: thread.id })}>{thread.name}</Link>
                   }
                 >
                   {thread.outcome ? <p className="aw-row__note">Outcome: {thread.outcome}</p> : null}

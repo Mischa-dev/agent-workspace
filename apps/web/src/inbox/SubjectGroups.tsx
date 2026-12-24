@@ -99,7 +99,7 @@ function NotificationRow({
   view: InboxView
 }) {
   const preview = plainPreview(item.preview, 240)
-  const subject = showProject && item.subject.title && !item.title.includes(item.subject.title) ? item.subject.title : null
+  const subject = showProject && item.subject.title && item.subject.title !== item.projectName && !item.title.includes(item.subject.title) ? item.subject.title : null
   const detail = [subject, saysNothingNew(preview, item) ? null : preview].filter(Boolean).join(' · ')
   const kindTone = FAILURE_KINDS.has(item.kind) ? ' is-failure' : ''
   // C2.31: on a touch screen, swipe left to archive (restore in Archived), right to read or unread.
