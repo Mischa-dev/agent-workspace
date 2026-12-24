@@ -55,12 +55,14 @@ jobs:
               tools/cloud/warm-build.sh
               tools/cloud/prebuilt.py pack /var/tmp/prebuilt
             '
-      # In parts, which download faster than one file. Already compressed.
+      # In parts, which download faster than one file. Stored as they are:
+      # prebuilt.py reads each as it arrives.
       # actions/upload-artifact v7.0.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: prebuilt-about
           path: /var/tmp/prebuilt/prebuilt-about
+          compression-level: 0
           retention-days: 14
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

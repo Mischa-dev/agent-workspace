@@ -38,7 +38,6 @@ import shutil
 import subprocess
 import sys
 import time
-import zlib
 
 
 WORKFLOW = "prebuilt.yml"
@@ -51,6 +50,8 @@ LOCKS = (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock")
 # Older than any build.
 OLD = 1_577_836_800
 CHUNK = 1 << 20
+# More than what follows the file in an artifact's zip (about 100 bytes).
+TAIL = 1 << 16
 
 
 class Unusable(Exception):
@@ -186,24 +187,38 @@ def chunks(stream):
 
 
 def unzipped(stream):
-    """The first file of a zip read as it arrives, as GitHub sends artifacts."""
-    data = b""
+    """The one file in a zip, read as it arrives.
+
+    GitHub sends an artifact as a zip that says how long the file in it is
+    only after the file, so the last bytes wait here until that is known.
+    The workflow uploads without compression, so there is nothing to inflate.
+    """
+    number = lambda data, at, size: int.from_bytes(data[at:at + size], "little")
     source = chunks(stream)
-    while len(data) < 30 or len(data) < 30 + sum(int.from_bytes(data[at:at + 2], "little") for at in (26, 28)):
+    data = b""
+    while len(data) < 30 or len(data) < 30 + number(data, 26, 2) + number(data, 28, 2):
         more = next(source, b"")
         if not more:
             raise Unusable("a part ended before it began")
         data += more
-    if data[:4] != b"PK\x03\x04" or int.from_bytes(data[8:10], "little") != 8:
-        raise Unusable("a part isn't the kind of zip GitHub makes")
-    data = data[30 + sum(int.from_bytes(data[at:at + 2], "little") for at in (26, 28)):]
-    inflate = zlib.decompressobj(-zlib.MAX_WBITS)
-    yield inflate.decompress(data)
+    if data[:4] != b"PK\x03\x04" or number(data, 8, 2) != 0:
+        raise Unusable("a part isn't a zip without compression")
+    data = data[30 + number(data, 26, 2) + number(data, 28, 2):]
+    given = 0
     for chunk in source:
-        # After the file's end this gives nothing: the rest is the zip's index.
-        yield inflate.decompress(chunk) if not inflate.eof else b""
-    if not inflate.eof:
+        ready = data[:-TAIL]
+        given += len(ready)
+        yield ready
+        data = data[-TAIL:] + chunk
+    # The end of a zip: an entry for each file, then a record of 22 bytes.
+    end = data[-22:]
+    index = data[-22 - number(end, 12, 4):-22]
+    if end[:4] != b"PK\x05\x06" or index[:4] != b"PK\x01\x02" or number(end, 10, 2) != 1:
         raise Unusable("a part was cut off")
+    left = number(index, 20, 4) - given
+    if not 0 <= left <= len(data):
+        raise Unusable("a part's length doesn't fit")
+    yield data[:left]
 
 
 class Hashed:

@@ -170,13 +170,15 @@ class DownloadTests(unittest.TestCase):
                 raise OSError
 
         out = Unseekable()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=0) as archive:
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as archive:
             archive.writestr("prebuilt-1.tar.zst", data)
         return out.getvalue()
 
     def test_a_zip_is_read_as_it_arrives(self):
-        data = os.urandom(3 * prebuilt.CHUNK + 17)
-        self.assertEqual(b"".join(prebuilt.unzipped(io.BytesIO(self.zipped(data)))), data)
+        for size in (1, prebuilt.TAIL, prebuilt.CHUNK - 40, prebuilt.CHUNK, 3 * prebuilt.CHUNK + 17):
+            with self.subTest(size=size):
+                data = os.urandom(size)
+                self.assertEqual(b"".join(prebuilt.unzipped(io.BytesIO(self.zipped(data)))), data)
 
     def test_a_cut_off_zip_is_noticed(self):
         whole = self.zipped(os.urandom(3 * prebuilt.CHUNK))
