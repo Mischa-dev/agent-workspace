@@ -44,9 +44,8 @@ class AreaValidationTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             '#!/bin/sh\n'
-            'printf "%s" "${0##*/}" >> "$CI_TEST_CALLS"\n'
-            'printf " %s" "$@" >> "$CI_TEST_CALLS"\n'
-            'printf "\\n" >> "$CI_TEST_CALLS"\n'
+            # One write a call: the e2e lanes make theirs at the same time.
+            'printf "%s%s\\n" "${0##*/}" "$(printf " %s" "$@")" >> "$CI_TEST_CALLS"\n'
             f'printf "%s" "{output}"\n'
             f'exit {status}\n'
         )
