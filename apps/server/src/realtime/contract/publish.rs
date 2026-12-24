@@ -136,6 +136,7 @@ pub(crate) fn of_logged(event: &LoggedEvent, kept: Option<&[Uuid]>) -> Vec<Publi
                 audiences,
                 position: Some(event.position),
                 except_account: None,
+                kept: kept.is_some(),
                 frame,
             });
         }
@@ -164,6 +165,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
                 audiences: vec![Audience::Workspace(*workspace)],
                 position: None,
                 except_account: Some(*account),
+                kept: false,
                 frame: wire::presence(*workspace, *account, *online),
             })
             .collect(),
@@ -182,6 +184,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             }],
             position: None,
             except_account: Some(*account),
+            kept: false,
             frame: wire::typing(*conversation, *account, until),
         }],
         EphemeralFrame::StreamDelta {
@@ -197,6 +200,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             }],
             position: None,
             except_account: None,
+            kept: false,
             frame: wire::stream_delta(*conversation, payload),
         }],
         EphemeralFrame::ReplyLive {
@@ -212,6 +216,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             }],
             position: None,
             except_account: None,
+            kept: false,
             frame: wire::reply_live(payload),
         }],
         EphemeralFrame::SessionRevoked { session } => {
@@ -230,6 +235,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             audiences: vec![Audience::Document(*document)],
             position: None,
             except_account: None,
+            kept: false,
             frame: wire::awareness(*document, *connection, *account, state),
         }],
         EphemeralFrame::DocumentUpdate {
@@ -241,6 +247,7 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             audiences: vec![Audience::Document(*document)],
             position: None,
             except_account: None,
+            kept: false,
             frame: wire::document_update(*document, *generation, *version, update),
         }],
         EphemeralFrame::StreamDelta { route: None, .. } | EphemeralFrame::Invalidate { .. } => {
@@ -503,6 +510,7 @@ mod tests {
                 .collect(),
             position: Some(position),
             except_account: None,
+            kept: false,
             frame: format!(r#"{{"type":"event","position":"{position}"}}"#),
         }];
         (position, items)

@@ -30,7 +30,14 @@ BEGIN
                    OR EXISTS (SELECT 1 FROM module_apps app
                               WHERE app.account_id = viewer
                                 AND app.workspace_id = project.organization_id
-                                AND app.state = 'active'))
+                                AND app.state = 'active')
+                   OR EXISTS (SELECT 1 FROM external_agent_connections agent_connection
+                              WHERE agent_connection.actor_id = viewer
+                                AND agent_connection.status = 'active')
+                   OR EXISTS (SELECT 1 FROM execution_workers worker
+                              WHERE worker.actor_id = viewer
+                                AND worker.project_id = project.id
+                                AND worker.enabled))
         )
     END
     );

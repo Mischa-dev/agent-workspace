@@ -231,6 +231,11 @@ describe('per-event handlers', () => {
     expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
   })
 
+  it('who new projects start with reads again in the workspace it changed in', () => {
+    const [touch] = touchesFor(event('usual_members.changed', { workspaceId: WS }), cacheContext(new QueryClient()))
+    expect(touch.id).toBe(`op:usual_member_list:${WS}`)
+  })
+
   it('a module change names its workspace, and only that workspace reads again', () => {
     const [touch] = touchesFor(event('module.updated', { workspaceId: WS }), cacheContext(new QueryClient()))
     expect(touch.id).toBe(`op:module_list:${WS}`)

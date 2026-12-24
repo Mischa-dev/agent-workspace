@@ -986,7 +986,7 @@ fn check_subscriptions(inputs: &[SubscriptionInput]) -> Result<Vec<Subscription>
                             message: format!(
                                 "{unknown} isn't a reason an event is heard for. Use \
                                  reply_required, reply_welcome, mentioned, assigned, \
-                                 request_for_you, request_answered, host_command, watched, \
+                                 request_for_you, request_answered, host_command, watched, reacted, \
                                  lifecycle, ambient, following or visible."
                             )
                             .into(),

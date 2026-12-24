@@ -348,7 +348,7 @@ export type FileSourceThing = "page" | "sheet"
 
 export type FileStore = { description: string; moduleId: string; name: string; problem?: string | null; takesFiles: boolean }
 
-export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
+export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; size: number; width?: number | null }
 
 export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "greaterThan" | "lessThan" | "atLeast" | "atMost" | "empty" | "notEmpty") | "oneOf"
 
@@ -539,6 +539,8 @@ export type ManifestSummary = { accountName: string; description: string; digest
 export type Mark = "still_right" | "out_of_date" | "report" | "not_report"
 
 export type MeasureOp = "count" | "sum" | "average" | "min" | "max"
+
+export type MediaKind = "video" | "audio"
 
 export type MemberLine = { active: boolean; actorId: string; handle: string; joinedAt: string; kind: string; name: string; role: string; version: number }
 
@@ -1087,6 +1089,10 @@ export type UnreadLine = { conversationId: string; kind: string; name: string; s
 export type UpdateOffer = { health: string; healthLabel: string; id: string; offeredAt: string; offeredBy?: Person | null; text: string }
 
 export type UpdatedTask = { archived: boolean; changedFields?: string[]; id: string; index: number; key: string; status: string; url: string; version: number }
+
+export type UsualMemberView = { accountId: string; handle: string; kind: string; name: string; role: string }
+
+export type UsualRole = "member" | "viewer"
 
 export type ValidationRule = ({ allow: "list"; choices: string[] } | { allow: "checkbox" } | ({ allow: "number"; max?: number | null; min?: number | null; whole?: boolean }) | ({ allow: "date"; from?: string | null; to?: string | null }) | ({ allow: "textLength"; max?: number | null; min?: number | null })) & ({ hint?: string | null; range: string; strict?: boolean })
 
@@ -1920,7 +1926,7 @@ export type FileDeleteOutput = { fileId: string; removed: boolean }
 
 export type FileGetInput = { fileId: string; link?: boolean | null }
 
-export type FileGetOutput = { commentId?: string | null; contentType: string; dataBase64?: string | null; downloadExpiresAt?: string | null; downloadUrl?: string | null; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; note?: string | null; size: number; text?: string | null; width?: number | null }
+export type FileGetOutput = { commentId?: string | null; contentType: string; dataBase64?: string | null; downloadExpiresAt?: string | null; downloadUrl?: string | null; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; note?: string | null; size: number; text?: string | null; width?: number | null }
 
 export type FileLinkGetInput = { fileId: string }
 
@@ -1952,11 +1958,11 @@ export type FileStoreListOutput = { sources: FileStore[] }
 
 export type FileUploadInput = { clientRequestId?: string | null; contentType?: string | null; conversationId?: string | null; dataBase64?: string | null; forComment?: boolean | null; name: string; taskId?: string | null; text?: string | null; thing?: ThingArgument | null }
 
-export type FileUploadOutput = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
+export type FileUploadOutput = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; size: number; width?: number | null }
 
 export type FileUploadFinishInput = { uploadId: string }
 
-export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
+export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; media?: MediaKind | null; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
 
 export type FileUploadStartInput = { contentType?: string | null; conversationId?: string | null; forComment?: boolean; name: string; sha256: string; size: number; taskId?: string | null }
 
@@ -2894,7 +2900,7 @@ export type SpaceArchiveInput = { expectedVersion?: number | null; spaceId: stri
 
 export type SpaceArchiveOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
-export type SpaceCreateInput = { description?: string | null; icon?: string | null; key: string; kind?: CreatableKind | null; name: string; parentId?: string | null; people?: People | null; shape?: SpaceShape | null; templateId?: string | null; visibility?: SpaceVisibility | null }
+export type SpaceCreateInput = { description?: string | null; icon?: string | null; key: string; kind?: CreatableKind | null; name: string; parentId?: string | null; people?: People | null; shape?: SpaceShape | null; templateId?: string | null; usualMembers?: string[] | null; visibility?: SpaceVisibility | null }
 
 export type SpaceCreateOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
@@ -3241,6 +3247,18 @@ export type UsageBatchPreviewOutput = { account: string; harness: string; more: 
 export type UsageWindowListInput = { accountId?: string | null }
 
 export type UsageWindowListOutput = { accounts: AccountLine[] }
+
+export type UsualMemberListInput = Record<string, never>
+
+export type UsualMemberListOutput = { members: UsualMemberView[] }
+
+export type UsualMemberRemoveInput = { account: string }
+
+export type UsualMemberRemoveOutput = { members: UsualMemberView[] }
+
+export type UsualMemberSetInput = { account: string; role: UsualRole }
+
+export type UsualMemberSetOutput = { members: UsualMemberView[] }
 
 export type ViewCreateInput = { collection: string; config?: unknown; name: string; position?: number | null; shared?: boolean; type: string }
 
@@ -3931,6 +3949,9 @@ export type Operations = {
   usage_batch_launch: { input: UsageBatchLaunchInput; output: UsageBatchLaunchOutput }
   usage_batch_preview: { input: UsageBatchPreviewInput; output: UsageBatchPreviewOutput }
   usage_window_list: { input: UsageWindowListInput; output: UsageWindowListOutput }
+  usual_member_list: { input: UsualMemberListInput; output: UsualMemberListOutput }
+  usual_member_remove: { input: UsualMemberRemoveInput; output: UsualMemberRemoveOutput }
+  usual_member_set: { input: UsualMemberSetInput; output: UsualMemberSetOutput }
   view_create: { input: ViewCreateInput; output: ViewCreateOutput }
   view_default_set: { input: ViewDefaultSetInput; output: ViewDefaultSetOutput }
   view_delete: { input: ViewDeleteInput; output: ViewDeleteOutput }

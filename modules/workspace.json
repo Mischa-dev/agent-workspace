@@ -106,6 +106,9 @@
     "space_member_add": "change",
     "space_member_update": "change",
     "space_member_remove": "change",
+    "usual_member_list": "query",
+    "usual_member_set": "change",
+    "usual_member_remove": "change",
     "space_group_add": "change",
     "space_group_remove": "change",
     "workspace_member_update": "change",
@@ -233,7 +236,7 @@
       "module.removed", "module.switched", "module.updated", "proposal.created",
       "proposal.decided", "role.changed", "saved_searches.changed", "session.revoked", "setting.changed", "space.archived",
       "space.created", "space.member.changed", "space.restored", "space.updated", "theme.changed", "workspace.file_store_changed",
-      "workspace.lifecycle_changed", "workspace.member_changed", "workspace.transfer_changed", "workspace_themes.changed", "server_first_look.changed"],
+      "workspace.lifecycle_changed", "workspace.member_changed", "workspace.transfer_changed", "workspace_themes.changed", "server_first_look.changed", "usual_members.changed"],
     "listens": []
   },
   "notifications": ["thing_update", "budget_warning", "account_retired", "server_problem"],
@@ -266,7 +269,7 @@
       "/design-system/pieces",
       "*"
     ],
-    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.my_space", "workspace.templates", "workspace.file_sources", "page.freshness"],
+    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.usual_members", "workspace.my_space", "workspace.templates", "workspace.file_sources", "page.freshness"],
     "sidebar": ["rail.home", "rail.search", "rail.settings", "home.home"],
     "home": ["setup"],
     "settings": [

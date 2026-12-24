@@ -112,6 +112,7 @@ export const PART_IDS = [
   'workspace.start_calls',
   'workspace.agent_connection',
   'workspace.spend_limits',
+  'workspace.usual_members',
 ] as const
 
 export type PartId = (typeof PART_IDS)[number]

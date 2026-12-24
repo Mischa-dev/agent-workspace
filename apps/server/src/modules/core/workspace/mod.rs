@@ -50,6 +50,7 @@ impl CoreModule for Module {
         module.operations(crate::spaces::invite_links::register_ops);
         module.operations(crate::spaces::ops::register_ops);
         module.operations(crate::spaces::members::register_ops);
+        module.operations(crate::spaces::usual::register_ops);
         module.operations(crate::docs::ops::register_ops);
         module.operations(crate::shared::register_ops);
         module.operations(crate::template_library::ops::register_ops);

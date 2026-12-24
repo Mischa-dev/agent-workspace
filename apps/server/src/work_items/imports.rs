@@ -180,11 +180,7 @@ async fn sees_code(
 ) -> Result<bool, AppError> {
     let allowed = sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE actor_id = $1 AND project_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($1, $2, $3)
         "#,
     )
     .bind(actor_id)
@@ -257,7 +253,7 @@ async fn load_context(
         SELECT membership.actor_id, membership.display_name, membership.handle
         FROM project_memberships membership
         WHERE membership.project_id = $1 AND membership.enabled
-          AND role_allows(membership.role, membership.role_id, 'tasks.edit')
+          AND space_seat_allows(membership.actor_id, $1, 'tasks.edit')
         "#,
     )
     .bind(project_id)
