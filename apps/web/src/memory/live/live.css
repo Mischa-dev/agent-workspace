@@ -145,6 +145,11 @@
   white-space: pre-wrap;
 }
 
+/* A cell holds paragraphs here and plain text in the read view: the same height either way. */
+.aw-live__doc :is(td, th) > p:last-child {
+  margin-bottom: 0;
+}
+
 /* A list item's first paragraph reads as the item's text, as in the read view. */
 .aw-live__doc .aw-live__item > p:first-child {
   margin-bottom: 0;

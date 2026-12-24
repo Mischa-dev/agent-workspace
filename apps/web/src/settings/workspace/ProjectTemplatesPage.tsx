@@ -91,7 +91,7 @@ export default function ProjectTemplatesPage({ projects, workspace }: SettingsPa
             <EmptyState
               action={
                 source ? (
-                  <ButtonLink to={projectSettingsHref(source.id, 'templates')}>Open {source.name} templates</ButtonLink>
+                  <ButtonLink to={projectSettingsHref(source.id, 'templates')}>Open a project’s templates</ButtonLink>
                 ) : undefined
               }
               icon="copy"

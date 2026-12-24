@@ -168,7 +168,7 @@ export function RequestView<Receipt extends RequestCardData>({
                   else void send(`option:${option.id}`, typed ? { optionId: option.id, text: typed } : { optionId: option.id })
                 }}
                 type="button"
-                variant={option === sendsBack ? 'secondary' : isDeny(option) ? 'danger' : isApprove(option) || index === 0 ? 'primary' : 'secondary'}
+                variant={option !== sendsBack && !isDeny(option) && (isApprove(option) || index === 0) ? 'primary' : 'secondary'}
               >
                 {option.label}
               </Button>

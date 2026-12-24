@@ -17,7 +17,7 @@ import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageSta
 import { useProject } from '../projects/hooks'
 import { useShellPage } from '../shell/shellStore'
 import { Button, ButtonLink, EmptyState, ErrorState, Icon, ListSkeleton, PageHeader, SegmentedControl, TextField, formatRelative } from '../ui'
-import { KIND_WORDS, LIBRARY_ORDER, TEMPLATE_KINDS, libraryHeading, matchesWords, templateSummary, templateTitle, type TemplateKind } from './model'
+import { KIND_WORDS, LIBRARY_ORDER, TEMPLATE_KINDS, libraryHeading, matchesWords, templateAbout, templateTitle, type TemplateKind } from './model'
 import { TemplatePreviewDialog } from './TemplatePreviewDialog'
 import { UseTemplateDialog } from './UseTemplateDialog'
 import './templates.css'
@@ -89,7 +89,7 @@ export default function TemplatesPage() {
           Start a page, sheet, whiteboard or artifact from one that is already laid out. Save your own from any of them with “Save as template” in its menu.
         </PageHeader>
         <div className="aw-templates__tools">
-          <TextField aria-label="Find a template" onChange={(event) => browse({ find: event.target.value })} placeholder="Find by name or what it is for" prefix={<Icon name="search" />} type="search" value={find} />
+          <TextField compact aria-label="Find a template" onChange={(event) => browse({ find: event.target.value })} placeholder="Find by name or what it is for" prefix={<Icon name="search" />} type="search" value={find} />
           {kinds.length > 1 ? (
             <SegmentedControl<Shown>
               label="Kind of template"
@@ -123,15 +123,19 @@ export default function TemplatesPage() {
                       <span className="aw-template__kind">{entry.kind === 'page' ? experience.label('page') : words.label}</span>
                     </div>
                     <h3 className="aw-template__title">{title}</h3>
-                    {entry.summary ? <p className="aw-template__summary">{templateSummary(entry.summary)}</p> : null}
-                    <p className="aw-template__meta">
-                      {entry.library === 'built_in' ? 'Built in' : `Version ${entry.version}${entry.updatedAt ? ` · changed ${formatRelative(entry.updatedAt)}` : ''}`}
-                    </p>
+                    {entry.summary ? <p className="aw-template__summary">{templateAbout(entry)}</p> : null}
+                    {/* The heading over them already says which are built in. */}
+                    {entry.library === 'built_in' ? null : (
+                      <p className="aw-template__meta">
+                        Version {entry.version}
+                        {entry.updatedAt ? ` · changed ${formatRelative(entry.updatedAt)}` : ''}
+                      </p>
+                    )}
                     {!entry.usable && entry.whyNot ? <p className="aw-template__why">{entry.whyNot}</p> : null}
                     {entry.usable && !fillable ? <p className="aw-template__why">Filled with inputs by an agent or a connected app.</p> : null}
                     <div className="aw-template__actions">
                       {entry.usable && fillable ? (
-                        <Button aria-label={`Use ${title}`} onClick={() => start(entry)} size="sm" variant="primary">
+                        <Button aria-label={`Use ${title}`} onClick={() => start(entry)} size="sm">
                           Use
                         </Button>
                       ) : null}

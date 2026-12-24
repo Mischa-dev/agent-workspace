@@ -47,7 +47,7 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
                 Ask for an update
               </Button>
             ) : null}
-            <Button icon="plus" onClick={() => setPosting({})} size="sm" variant="secondary">
+            <Button icon="plus" onClick={() => setPosting({})} size="sm" variant="ghost">
               Post update
             </Button>
           </>

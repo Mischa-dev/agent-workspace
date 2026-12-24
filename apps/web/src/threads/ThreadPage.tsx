@@ -64,7 +64,7 @@ import { uploadFile } from '../files/api'
 import { Banner, Button, ConversationIntro, ErrorState, IconButton, MessageSkeleton, SegmentedControl } from '../ui'
 import { ApprovalCard, RunBadge, RunCard, ThreadDetails } from './ThreadPresentation'
 import { RunCardActions, RunCardNotes, RunComposer } from './ThreadRunControls'
-import { runAgent } from './runAgent'
+import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import '../styles/conversation.css'
@@ -484,7 +484,7 @@ export function ThreadPage() {
           conversationId={threadId}
           foldNotes={!verifiedTimeline?.conversation.workingNotes}
           foldWork={workFolded}
-          agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
+          agentName={(runId) => runAgentName([activeRun, latestTerminalRun].find((run) => run?.id === runId))}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
           notes={agents.notes}

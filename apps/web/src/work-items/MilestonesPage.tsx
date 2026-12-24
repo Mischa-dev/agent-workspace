@@ -12,7 +12,7 @@ import { useProject } from '../projects/hooks'
 import { RememberPlace } from '../projects/RememberPlace'
 import { useShellPage } from '../shell/shellStore'
 import { WorkTabs } from '../shell/ProjectTabs'
-import { Banner, Button, Dialog, EmptyState, ErrorState, IconButton, ListSkeleton, PageHeader, SegmentedControl, SelectField, TextArea, TextField, countLabel, describeError, showToast } from '../ui'
+import { Banner, Button, Dialog, EmptyState, ErrorState, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, SelectField, TextArea, TextField, countLabel, describeError, showToast } from '../ui'
 import { DatePicker, formatDateLabel } from '../ui/pickers'
 import { formatEstimate } from './historyFormat'
 import { useWorkItemWorkflow } from './hooks'
@@ -154,6 +154,11 @@ export function MilestonesPage() {
   )
 }
 
+/** "12 of 54 points done": the unit is said once. */
+function estimateProgress(milestone: Milestone, unit: EstimateUnit) {
+  return `${formatEstimate(milestone.estimateDone, unit).split(' ')[0]} of ${formatEstimate(milestone.estimateTotal, unit)} done`
+}
+
 function MilestoneRow({
   busy,
   estimateUnit,
@@ -186,7 +191,7 @@ function MilestoneRow({
         {milestone.description ? <p className="aw-milestone__description">{milestone.description}</p> : null}
         <div className="aw-milestone__meta">
           <span className="aw-progress">
-            <progress aria-label={`${milestone.name} progress`} className="aw-progress__bar" max={100} value={percent} />
+            {milestone.total ? <progress aria-label={`${milestone.name} progress`} className="aw-progress__bar" max={100} value={percent} /> : null}
             <span className="aw-progress__text">
               {milestone.total ? `${milestone.finished} of ${milestone.total} done · ${percent}%` : 'No tasks yet'}
               {milestone.canceled ? ` · ${milestone.canceled} canceled` : ''}
@@ -205,7 +210,7 @@ function MilestoneRow({
           </span>
           {milestone.estimateTotal > 0 ? (
             <span className="aw-milestone__date">
-              {formatEstimate(milestone.estimateDone, estimateUnit)} of {formatEstimate(milestone.estimateTotal, estimateUnit)} done
+              {estimateProgress(milestone, estimateUnit)}
             </span>
           ) : null}
           {milestone.latestDueDate ? (
@@ -224,18 +229,22 @@ function MilestoneRow({
       </div>
       {readOnly ? null : (
         <div className="aw-milestone__actions">
-          {onMove ? (
-            <>
-              <IconButton disabled={!onMove.up} icon="arrow-up" label={`Move ${milestone.name} up`} onClick={onMove.up} size="sm" />
-              <IconButton disabled={!onMove.down} icon="arrow-down" label={`Move ${milestone.name} down`} onClick={onMove.down} size="sm" />
-            </>
-          ) : null}
-          <Button onClick={onEdit} size="sm" variant="ghost">
-            Edit
-          </Button>
-          <Button busy={busy} onClick={() => onArchive(!milestone.archived)} size="sm" variant="ghost">
-            {milestone.archived ? 'Restore' : 'Archive'}
-          </Button>
+          <Menu
+            items={[
+              { label: 'Edit', icon: 'pencil', onSelect: onEdit },
+              ...(onMove?.up ? [{ label: 'Move up', icon: 'arrow-up' as const, onSelect: onMove.up }] : []),
+              ...(onMove?.down ? [{ label: 'Move down', icon: 'arrow-down' as const, onSelect: onMove.down }] : []),
+              { separator: true },
+              {
+                label: milestone.archived ? 'Restore' : 'Archive',
+                icon: milestone.archived ? 'undo' : 'archive',
+                onSelect: () => onArchive(!milestone.archived),
+              },
+            ]}
+            label={`Actions for ${milestone.name}`}
+            placement="bottom-end"
+            trigger={<IconButton disabled={busy} icon="more" label={`Actions for ${milestone.name}`} />}
+          />
         </div>
       )}
     </li>
