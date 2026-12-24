@@ -1620,6 +1620,18 @@
     "title": "Launch batch"
   },
   {
+    "kind": "change",
+    "module": "workspace",
+    "name": "usual_member_remove",
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "usual_member_set",
+    "title": "Add an account to every new project"
+  },
+  {
     "kind": "create",
     "module": "collections",
     "name": "view_create",

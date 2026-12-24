@@ -20,9 +20,9 @@ use agent_workspace_kernel::{
     permissions::PermissionSet,
     roles::MembershipRole,
     visibility::{
-        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, Id, Page, Place, Reach,
-        Record, Role, Row, Seat, Sheet, Space, SpaceKind, SpaceMember, Subject, Task, Whiteboard,
-        WorkspaceMember, World,
+        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id, Page,
+        Place, Reach, Record, Role, Row, Seat, Sheet, Space, SpaceKind, SpaceMember, Subject, Task,
+        Whiteboard, WorkspaceMember, World,
     },
 };
 use sqlx::{Executor, PgConnection, PgPool, Postgres, Transaction};
@@ -41,6 +41,7 @@ const ROLE: u16 = 0xc;
 const SPACE: u16 = 0xd;
 const CONVERSATION: u16 = 0xe;
 const THING: u16 = 0xf;
+const GROUP: u16 = 0x11;
 /// Rows a world adds.
 const ADDED: u16 = 0x10;
 
@@ -214,6 +215,30 @@ fn seed_statements() -> Vec<String> {
     seat(&home(one), 2, "member", None);
     seat(&home(one), 4, "member", None);
     seat(&home(two), 7, "owner", None);
+    // Two groups, each given a role in a project: in the first, 5, whose own
+    // role doesn't see tasks, and 2, whose does; in the other, 8.
+    for (number, workspace, space_number, members) in
+        [(1, one, 1, &[2, 5][..]), (2, two, 6, &[8][..])]
+    {
+        let group = id(GROUP, number);
+        sql.push(format!(
+            "INSERT INTO account_groups (id, workspace_id, handle, name) \
+             VALUES ('{group}', '{workspace}', 'group{number}', 'Group {number}')"
+        ));
+        for member in members {
+            sql.push(format!(
+                "INSERT INTO account_group_members (group_id, workspace_id, account_id) \
+                 VALUES ('{group}', '{workspace}', '{}')",
+                account(*member)
+            ));
+        }
+        sql.push(format!(
+            "INSERT INTO role_grants (id, workspace_id, space_id, group_id, role_id) \
+             VALUES (gen_random_uuid(), '{workspace}', {}, '{group}', {})",
+            space(space_number),
+            built_in(workspace, "member")
+        ));
+    }
     // The open project is archived once it has its seats.
     sql.push(format!(
         "UPDATE projects SET archived_at = now(), archived_by_actor_id = '{owner}' WHERE id = {}",
@@ -525,7 +550,7 @@ pub(crate) struct Change {
 }
 
 /// Every kind of change a world can make, as `Change::kind` names them.
-pub(crate) const CHANGES: [&str; 24] = [
+pub(crate) const CHANGES: [&str; 27] = [
     "DM kept or let go",
     "DM or group added",
     "account added to a conversation",
@@ -535,6 +560,9 @@ pub(crate) const CHANGES: [&str; 24] = [
     "comments added",
     "conversation opened to its space or closed to its members",
     "doc placed, moved or restricted",
+    "group archived or restored",
+    "group given a role in a space",
+    "group joined or left",
     "page made a conversation's memory or a plain page",
     "role's permissions changed",
     "seat in a space added",
@@ -683,6 +711,7 @@ impl Known {
         };
         let who = account(u32::try_from(random.below(ACCOUNTS as usize)).expect("an account"));
         let other = account(u32::try_from(random.below(ACCOUNTS as usize)).expect("an account"));
+        let groups = [(workspace(1), id(GROUP, 1)), (workspace(2), id(GROUP, 2))];
         let workspace = random.pick(&self.workspaces)?;
         let (space_workspace, space) = random.pick(&self.spaces)?;
         let role_in = |random: &mut Random, workspace: Uuid| {
@@ -703,7 +732,8 @@ impl Known {
             random.pick(roles).expect("a role")
         };
         let on = random.flip();
-        match random.below(30) {
+        let (group_workspace, group) = random.pick(&groups)?;
+        match random.below(33) {
             0 => plain(
                 "account switched on or off",
                 format!(
@@ -1036,6 +1066,36 @@ impl Known {
                     adds: Added::Grant(fresh),
                 })
             }
+            29 => plain(
+                "group archived or restored",
+                format!(
+                    "UPDATE account_groups SET archived_at = {} WHERE id = '{group}'",
+                    if on { "now()" } else { "NULL" }
+                ),
+            ),
+            30 => plain(
+                "group joined or left",
+                if on {
+                    format!(
+                        "INSERT INTO account_group_members (group_id, workspace_id, account_id) \
+                         VALUES ('{group}', '{group_workspace}', '{who}')"
+                    )
+                } else {
+                    format!(
+                        "DELETE FROM account_group_members \
+                         WHERE group_id = '{group}' AND account_id = '{who}'"
+                    )
+                },
+            ),
+            31 => plain(
+                "group given a role in a space",
+                format!(
+                    "INSERT INTO role_grants (id, workspace_id, space_id, group_id, role_id) \
+                     VALUES ('{fresh}', '{group_workspace}', '{space}', '{group}', '{}') \
+                     ON CONFLICT (space_id, group_id) DO UPDATE SET role_id = EXCLUDED.role_id",
+                    role_in(random, group_workspace)?
+                ),
+            ),
             28 => {
                 let grant = random.pick(&self.grants)?;
                 plain(
@@ -1396,6 +1456,23 @@ async fn read_world(connection: &mut PgConnection, known: &Known) -> World {
         account: number(account),
         enabled,
         role: role_of(&role),
+        role_id: number(role_id),
+    })
+    .collect();
+    world.group_roles = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        "SELECT given.space_id, member.account_id, given.role_id FROM role_grants given \
+         JOIN account_groups grp ON grp.id = given.group_id AND grp.archived_at IS NULL \
+         JOIN account_group_members member ON member.group_id = given.group_id \
+         WHERE given.workspace_id = ANY($1)",
+    )
+    .bind(workspaces)
+    .fetch_all(&mut *connection)
+    .await
+    .expect("groups' roles in spaces")
+    .into_iter()
+    .map(|(space, account, role_id)| GroupRole {
+        space: number(space),
+        account: number(account),
         role_id: number(role_id),
     })
     .collect();

@@ -2994,7 +2994,7 @@ async fn disable(state: &AppState, rule: &RuleRow, reason: &str) -> Result<bool,
             r#"
             SELECT membership.actor_id FROM project_memberships membership
             WHERE membership.project_id = $1 AND membership.enabled
-              AND role_allows(membership.role, membership.role_id, 'settings.manage')
+              AND space_seat_allows(membership.actor_id, $1, 'settings.manage')
               AND actor_can_access_project(membership.actor_id, NULL, $1)
             ORDER BY membership.actor_id LIMIT 20
             "#,
@@ -4033,7 +4033,7 @@ async fn notify(
                 r#"
                 SELECT actor_id FROM project_memberships
                 WHERE project_id = $1 AND enabled
-                  AND role_allows(role, role_id, 'settings.manage')
+                  AND space_seat_allows(actor_id, $1, 'settings.manage')
                 ORDER BY actor_id LIMIT 20
                 "#,
             )

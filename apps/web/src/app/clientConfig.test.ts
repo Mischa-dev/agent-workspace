@@ -30,6 +30,16 @@ describe('client config (H1.41)', () => {
     expect(started.automatic).toBeNull()
   })
 
+  it('reads where the source code is, and takes only a web address for it (AWD-268)', async () => {
+    const answering = async (sourceUrl: unknown) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ sourceUrl })))
+      await loadClientConfig()
+      return started.sourceUrl
+    }
+    expect(await answering('https://code.example.com/app')).toBe('https://code.example.com/app')
+    for (const other of [undefined, null, '', 'javascript:alert(1)', 7]) expect(await answering(other)).toBeNull()
+  })
+
   it('keeps to its own origin when the server that served it answers', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ apiOrigin: null, liveOrigin: null, version: '1' }))
     vi.stubGlobal('fetch', fetchMock)

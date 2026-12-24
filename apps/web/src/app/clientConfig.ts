@@ -14,6 +14,7 @@ import { origins } from '../api/client'
 type Answer = {
   apiOrigin?: unknown
   liveOrigin?: unknown
+  sourceUrl?: unknown
   signIn?: { methods?: unknown; providers?: unknown; automatic?: unknown }
 } | null
 
@@ -41,7 +42,9 @@ export const started: {
   providers: readonly SignInProvider[]
   /** The provider signing in goes straight to, when there is one. */
   automatic: string | null
-} = { signInMethods: null, providers: [], automatic: null }
+  /** Where the source code of what this server runs is, when its operator says. */
+  sourceUrl: string | null
+} = { signInMethods: null, providers: [], automatic: null, sourceUrl: null }
 
 /** Whether the server offers this way in; true while it isn't known. */
 export function offersSignIn(method: string) {
@@ -79,6 +82,16 @@ function origin(value: unknown): string | null {
   }
 }
 
+/** A page to link to, or nothing: never another scheme. */
+function page(value: unknown): string | null {
+  try {
+    const url = new URL(value as string)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 /** Reads the configuration and points the API client at it. Never throws. */
 export async function load(): Promise<{ apiOrigin: string | null; liveOrigin: string | null }> {
   const local = await read('/client-config', window.awStart?.config)
@@ -92,6 +105,7 @@ export async function load(): Promise<{ apiOrigin: string | null; liveOrigin: st
   const methods = answer?.signIn?.methods
   started.signInMethods = Array.isArray(methods) ? methods.filter((method): method is string => typeof method === 'string') : null
   started.providers = providersFrom(answer?.signIn?.providers)
+  started.sourceUrl = page(answer?.sourceUrl)
   const automatic = text(answer?.signIn?.automatic, 32)
   started.automatic = started.providers.some((provider) => provider.id === automatic) ? automatic : null
   return { apiOrigin: api, liveOrigin: live }

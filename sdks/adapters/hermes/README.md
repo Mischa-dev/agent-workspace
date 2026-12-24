@@ -72,7 +72,12 @@ Optional settings:
   `queue` or `interrupt`, each follow-up gets its own turn after the one
   running.
 - **Threads.** A tag in a channel and the follow-ups in its thread are one
-  Hermes chat (the thread), so they share a session.
+  Hermes chat (the thread), so they share a session. A session handed over
+  from the command line (`/handoff`) goes on in a thread of its own.
+- **Reactions.** When someone reacts to a message the agent sent, Hermes's
+  hooks hear it (`reaction:added`, with the reaction's name, such as
+  `thumbsup`). It starts no turn. Needs a server that sends
+  `message.reacted`.
 - **What the session missed.** A Hermes session only holds what passed
   through it: the messages it was asked about and its own answers. Anything
   else said in the conversation since its last turn comes with the next

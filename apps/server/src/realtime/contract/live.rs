@@ -87,6 +87,14 @@ pub enum Publish {
         /// Not to this account's own connections (its own typing).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         except_account: Option<Uuid>,
+        /// Kept to the accounts that could open what it names when it was
+        /// published (`realtime::kept`). A ticket always names its own
+        /// account, so the audience can't say whether that still holds: one
+        /// is never replayed from the window, only sent as it happens. A
+        /// connection that missed one resumes through `api`, which asks as
+        /// of now.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        kept: bool,
         frame: String,
     },
     /// What these audiences may hear changed: their connections fetch a
@@ -477,6 +485,16 @@ async fn serve(
         close(&mut socket, CLOSE_TICKET, "signed_out").await;
         return;
     }
+    // A frame kept to those who could open its thing then: whether this
+    // account still may is `api`'s to say, so none is replayed from here.
+    if missed.iter().any(|item| {
+        matches!(item.as_ref(), Publish::Frame { audiences, position: Some(position), kept: true, .. }
+            if *position > last && hears(&ticket, audiences))
+    }) {
+        let _ = send(&mut socket, wire::resync("resume_through_api", last)).await;
+        close(&mut socket, CLOSE_RESTART, "resume_through_api").await;
+        return;
+    }
     for item in missed {
         if let Publish::Stale {
             audiences,
@@ -494,6 +512,7 @@ async fn serve(
             position: Some(position),
             except_account,
             frame,
+            ..
         } = item.as_ref()
         {
             if *position <= last {
@@ -592,7 +611,7 @@ async fn serve(
             },
             delivery = receiver.recv() => match delivery {
                 Ok(Delivery::Item(item)) => match item.as_ref() {
-                    Publish::Frame { audiences, position, except_account, frame } => {
+                    Publish::Frame { audiences, position, except_account, frame, .. } => {
                         if let Some(position) = position {
                             if *position <= last {
                                 continue;
@@ -707,6 +726,7 @@ mod tests {
             audiences: vec![Audience::Workspace(Uuid::nil())],
             position: Some(position),
             except_account: None,
+            kept: false,
             frame: format!("{{\"position\":{position}}}"),
         }
     }

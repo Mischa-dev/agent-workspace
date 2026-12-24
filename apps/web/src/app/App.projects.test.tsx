@@ -44,6 +44,9 @@ describe('App Project creation and settings', () => {
         if (path.startsWith('/api/v1/projects?') && method === 'GET') {
           return jsonResponse({ projects: [] })
         }
+        if (path.includes('/ops/usual_member_list')) {
+          return jsonResponse({ outcome: 'ok', value: { members: [] } })
+        }
         if (path.endsWith('/ops/space_create') && method === 'POST') {
           idempotencyKeys.push(
             new Headers(init?.headers).get('idempotency-key'),
@@ -84,6 +87,8 @@ describe('App Project creation and settings', () => {
     fireEvent.change(screen.getByLabelText('Project key'), {
       target: { value: 'tri' },
     })
+    // It can be made once the page has read who new projects start with.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create project' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The request could not be completed.',

@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 
+import { started } from '../app/clientConfig'
+
 /** The product mark: a person (round) and an agent (square), side by side. */
 export function BrandMark({ size = 40 }: { size?: number }) {
   return (
@@ -12,7 +14,9 @@ export function BrandMark({ size = 40 }: { size?: number }) {
 
 /**
  * Sign-in, setup and invitation pages: the product's name, then the form.
- * Nothing else is on the page; someone here came to sign in.
+ * Nothing else is on the page; someone here came to sign in. The one thing
+ * below it is the source code, where the server's operator says where it is:
+ * its licence has it offered to everyone using the app.
  */
 export function AuthLayout({
   children,
@@ -40,6 +44,13 @@ export function AuthLayout({
         {intro ? <p className="aw-auth__intro">{intro}</p> : null}
         {children}
         {footer ? <div className="aw-auth__footer">{footer}</div> : null}
+        {started.sourceUrl ? (
+          <p className="aw-auth__source">
+            <a href={started.sourceUrl} rel="noreferrer" target="_blank">
+              Source code
+            </a>
+          </p>
+        ) : null}
       </section>
     </main>
   )

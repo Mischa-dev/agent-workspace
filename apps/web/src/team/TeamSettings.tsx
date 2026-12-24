@@ -530,10 +530,15 @@ function ExistingMemberForm({
           Add member
         </Button>
       </form>
-      {chosen?.managedBy?.length ? (
+      {chosen?.managedBy?.length || chosen?.managedElsewhere ? (
         <p className="aw-quiet" role="status">
-          {managersOf(chosen.managedBy)} {chosen.managedBy.length === 1 ? 'manages' : 'manage'} {chosen.displayName} and can act as it. Adding it here
-          shares this project with them.
+          {chosen.managedBy?.length
+            ? `${managersOf(chosen.managedBy)} ${chosen.managedBy.length === 1 ? 'manages' : 'manage'} ${chosen.displayName} and can act as it. `
+            : null}
+          {chosen.managedElsewhere
+            ? `${chosen.managedBy?.length ? 'It is also' : `${chosen.displayName} is`} managed from another workspace, and people who manage it there can act as it. `
+            : null}
+          Adding it here shares this project with them.
         </p>
       ) : null}
     </Section>

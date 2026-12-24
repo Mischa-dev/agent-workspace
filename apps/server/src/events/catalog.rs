@@ -172,6 +172,12 @@ pub static MESSAGE_REMOVED: EventType = fact(
     Some("message"),
     "A message was removed",
 );
+pub static MESSAGE_REACTED: EventType = addressed(
+    "message.reacted",
+    "messages",
+    Some("message"),
+    "Someone reacted to your message",
+);
 pub static MESSAGE_REACTIONS_CHANGED: EventType = signal(
     "message.reactions_changed",
     "messages",
@@ -1003,6 +1009,12 @@ pub static BUDGETS_CHANGED: EventType = signal(
     None,
     "A workspace's budgets changed",
 );
+pub static USUAL_MEMBERS_CHANGED: EventType = signal(
+    "usual_members.changed",
+    "workspace",
+    None,
+    "Who a workspace's new projects start with changed",
+);
 
 // --- inbox -----------------------------------------------------------------
 pub static NOTIFICATION_CHANGED: EventType = signal(
@@ -1146,6 +1158,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &MESSAGE_MENTIONED,
         &MESSAGE_EDITED,
         &MESSAGE_REMOVED,
+        &MESSAGE_REACTED,
         &MESSAGE_REACTIONS_CHANGED,
         &CONVERSATION_PINS_CHANGED,
         &MESSAGE_DRAFT_CHANGED,
@@ -1268,6 +1281,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WORKSPACE_THEMES_CHANGED,
         &GUARDS_CHANGED,
         &BUDGETS_CHANGED,
+        &USUAL_MEMBERS_CHANGED,
         &NOTIFICATION_CHANGED,
         &REPLY_REQUESTED,
         &REPLY_FOLLOWUP,
