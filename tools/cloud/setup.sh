@@ -120,6 +120,13 @@ SELECT format('CREATE ROLE %I LOGIN CREATEDB PASSWORD %L', '${db_user}', '${db_p
 SELECT format('CREATE DATABASE %I OWNER %I', '${db_name}', '${db_user}')
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${db_name}') \gexec
 SQL
+  # As CI's databases are (tools/ci/postgres-role.sh): nothing here has to
+  # survive a crash, and compiling queries makes the big sweeps take minutes.
+  local setting
+  for setting in fsync synchronous_commit full_page_writes jit; do
+    as_postgres "${psql[@]}" -c "ALTER SYSTEM SET ${setting} = off"
+  done
+  as_postgres "${psql[@]}" -c "SELECT pg_reload_conf()" >/dev/null
   # Search's full-text match, marked as deploy/redhat/app-role.sql marks it
   # on a host, in template1 (so every test database made later has it) and
   # in the test database.
