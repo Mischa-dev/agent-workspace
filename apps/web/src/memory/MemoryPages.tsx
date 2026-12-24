@@ -229,7 +229,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
       <PageHeader
         actions={
           <>
-            {space ? (
+            {space && experience.shows('area.decisions') ? (
               <ButtonLink icon="check" to={spaceHref(projectId, '/decisions')} variant="ghost">
                 Decisions
               </ButtonLink>
