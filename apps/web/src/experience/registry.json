@@ -818,6 +818,13 @@
       "label": "Spending limits",
       "description": "Limits on what each account, space and conversation may spend, under Usage in settings.",
       "default": true
+    },
+    {
+      "id": "workspace.usual_members",
+      "group": "workspace",
+      "label": "Added to new projects",
+      "description": "Who every new project starts with, under Members in settings.",
+      "default": true
     }
   ],
   "nouns": [

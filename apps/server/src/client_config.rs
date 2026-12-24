@@ -54,6 +54,10 @@ pub struct ClientConfig {
     /// `open` (anyone can sign up through the configured sign-in service).
     pub signup: &'static str,
     pub features: Features,
+    /// Where the source code of what this server runs is, when its operator
+    /// says (`AGENT_WORKSPACE_SOURCE_URL`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     /// The server's release.
     pub version: &'static str,
 }
@@ -149,6 +153,7 @@ impl ClientConfig {
                     .as_ref()
                     .is_some_and(|github| github.connect.is_some()),
             },
+            source_url: config.source_url.clone(),
             version: env!("CARGO_PKG_VERSION"),
         }
     }

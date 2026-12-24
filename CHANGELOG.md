@@ -15,6 +15,28 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Who new projects start with.** Members settings has a list of people and
+  agents that every new project starts with, each as a member or a viewer.
+  Whoever makes the project sees them and can leave any out. Projects you
+  already have don't change. One migration (`20261224042951`).
+- **A "Source code" link.** Set `AGENT_WORKSPACE_SOURCE_URL` to where your
+  copy's source is, and the sign-in page and the account menu link to it.
+  If you changed the app and other people use it over a network, its licence
+  has you offer them the source. Unset, nothing shows.
+- **A group's role counts everywhere.** Someone whose group may see a
+  space's tasks or code now sees them on every page, as they already did in
+  most places. Agents in a project are told about a task they are given or
+  follow, as people are. One migration (`20261224041337`).
+- **Agents hear reactions.** A reaction to an agent's message reaches it as
+  a `message.reacted` event, with who reacted and how. The Hermes plugin
+  passes it on, and gives a session handed over from the command line a
+  thread of its own: replace
+  `sdks/adapters/hermes` on each Hermes host. One migration
+  (`20261224042813`).
+- **Attached videos and recordings play in place**, on a computer and a
+  phone. A proxy in front of the server must pass the `Range` request header
+  and `206` answers through; most do.
+
 - **Agents answer live.** An answer shows as it is written, with one line
   saying what the agent is doing; the steps fold into it when it's done.
   Agents ask with buttons (`request_create`) in DMs and groups too, and a

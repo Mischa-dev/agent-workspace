@@ -419,7 +419,7 @@ async fn members_never_read_what_they_are_not_in() {
 
 /// Gives `actor` a custom workspace role that keeps everything a member has
 /// except tasks and code, applied to their projects.
-async fn narrow(setup: &Setup, actor: Uuid) {
+pub(super) async fn narrow(setup: &Setup, actor: Uuid) {
     let (status, role) = setup
         .browser
         .op_in(

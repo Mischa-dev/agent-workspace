@@ -100,10 +100,14 @@ Rust, Node and pnpm versions are pinned (`rust-toolchain.toml`,
   or set afterwards. `main` requires an up-to-date branch: merge
   `origin/main` into yours, never rebase or force-push a shared branch.
 - **Merging.** Sessions working for the maintainer merge their own pull
-  request when CI is green and the review has no open P1. One review round:
-  check each finding against the code, fix what is real, answer the rest,
-  merge. If `main` goes red, whoever merged last fixes it. Merging doesn't
-  deploy (`docs/operations/alpha-deploy.md`).
+  request when CI is green and a review has arrived with no open P1. No
+  review yet is not a pass: wait for one until 30 minutes after the pull
+  request is ready and CI is green, then merge without it and say so on the
+  task. One review round: check each finding against the code, fix what is
+  real, reply on every finding with the commit that fixes it or why it
+  stays, merge. A finding that arrives after the merge becomes a follow-up
+  task (the `steward` skill). If `main` goes red, whoever merged last fixes
+  it. Merging doesn't deploy (`docs/operations/alpha-deploy.md`).
 - **Tracking.** Open work is the task list of the project's own workspace
   (its AWD project). A session that can reach it finds or creates its task
   first and keeps the status true as the work moves.

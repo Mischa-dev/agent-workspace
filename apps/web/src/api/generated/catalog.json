@@ -6693,7 +6693,8 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "space.created"
+      "space.created",
+      "space.member.changed"
     ],
     "idempotent": true,
     "kind": "create",
@@ -8047,6 +8048,52 @@
     "preview": false,
     "proposable": false,
     "title": "Usage windows"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List who new projects start with"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "usual_members.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_remove",
+    "permission": "members.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "usual_members.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_set",
+    "permission": "members.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Add an account to every new project"
   },
   {
     "automation": true,

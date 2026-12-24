@@ -22,10 +22,7 @@ use rmcp::{
     service::RequestContext,
     transport::{
         StreamableHttpServerConfig, StreamableHttpService,
-        streamable_http_server::session::{
-            local::LocalSessionManager,
-            store::{SessionState, SessionStore, SessionStoreError},
-        },
+        streamable_http_server::session::store::{SessionState, SessionStore, SessionStoreError},
     },
 };
 use serde::Serialize;
@@ -93,6 +90,7 @@ pub(crate) mod resources;
 pub(crate) mod run_pages;
 pub(crate) mod runs;
 pub(crate) mod search_answer;
+mod sessions;
 pub(crate) mod sheet_tools;
 pub(crate) mod talk;
 pub(crate) mod task_batch;
@@ -1176,7 +1174,7 @@ pub fn router(state: AppState) -> Router<AppState> {
     config.session_store = Some(std::sync::Arc::new(ResumeAnySession {
         pool: state.pool.clone(),
     }));
-    let service: StreamableHttpService<McpServer, LocalSessionManager> =
+    let service: StreamableHttpService<McpServer, sessions::BoundedSessions> =
         StreamableHttpService::new(move || Ok(handler.clone()), Default::default(), config);
 
     Router::new()

@@ -7,6 +7,13 @@
 //! share one signal: the wake listener (`wake`) says so when the sequencer
 //! announces new positions, and every waiter hears it at once.
 //!
+//! The announcement names the workspaces the new positions are in, and a
+//! waiter reads on only when one of its own is among them: a busy workspace
+//! costs the connections waiting in another nothing. What is kept for that
+//! is a fixed number of counters, not one per workspace: a workspace counts
+//! on the one its id falls on, and two sharing one only wake each other's
+//! waiters once in a while.
+//!
 //! A notification is never the only way to learn of an event (ruling R24
 //! rule 3): a waiter also looks at the head itself, every [`LOOK_LISTENING`]
 //! while the listener is connected and every [`LOOK_POLLING`] while it
@@ -21,7 +28,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -31,6 +38,7 @@ use tokio::{
     sync::{Mutex, watch},
     time::Instant,
 };
+use uuid::Uuid;
 
 use crate::error::AppError;
 
@@ -50,6 +58,14 @@ const SHARE: Duration = Duration::from_millis(400);
 /// reaches a waiting connection this much later at most.
 const MIN_GAP: Duration = Duration::from_millis(250);
 
+/// How many counters the workspaces share.
+const COUNTERS: usize = 64;
+
+/// The counter `workspace` counts on. Ids are random in their last bytes.
+fn counter_of(workspace: Uuid) -> usize {
+    usize::from(workspace.as_bytes()[15]) % COUNTERS
+}
+
 #[derive(Clone)]
 pub struct LogMoved {
     inner: Arc<Inner>,
@@ -58,6 +74,9 @@ pub struct LogMoved {
 struct Inner {
     /// Counts wakes; its value means nothing, a change means "look".
     moved: watch::Sender<u64>,
+    /// How often each counter's workspaces were announced; a change in one
+    /// of a waiter's own means the wake is for it.
+    announced: [AtomicU64; COUNTERS],
     /// Whether the wake listener is connected.
     listening: AtomicBool,
     /// The last shared look at the head, and when.
@@ -69,6 +88,7 @@ impl Default for LogMoved {
         Self {
             inner: Arc::new(Inner {
                 moved: watch::channel(0).0,
+                announced: std::array::from_fn(|_| AtomicU64::new(0)),
                 listening: AtomicBool::new(false),
                 looked: Mutex::new(None),
             }),
@@ -77,9 +97,32 @@ impl Default for LogMoved {
 }
 
 impl LogMoved {
-    /// New positions were announced, or may have been missed (the listener
-    /// just connected): every waiter looks now.
-    pub fn wake(&self) {
+    /// New positions may be anywhere (the listener just connected, or an
+    /// announcement named no workspaces): every waiter looks now.
+    pub fn wake_all(&self) {
+        for counter in &self.inner.announced {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }
+        self.signal();
+    }
+
+    /// New positions were announced in `workspaces`: whoever waits on one
+    /// of them looks now.
+    pub fn wake(&self, workspaces: &[Uuid]) {
+        for workspace in workspaces {
+            self.inner.announced[counter_of(*workspace)].fetch_add(1, Ordering::Relaxed);
+        }
+        self.signal();
+    }
+
+    /// The counters as they are.
+    fn announced(&self) -> [u64; COUNTERS] {
+        std::array::from_fn(|at| self.inner.announced[at].load(Ordering::Relaxed))
+    }
+
+    /// After the counters: the channel's lock orders them, so a waiter that
+    /// sees this change sees theirs.
+    fn signal(&self) {
         self.inner
             .moved
             .send_modify(|count| *count = count.wrapping_add(1));
@@ -95,6 +138,7 @@ impl LogMoved {
     pub fn subscribe(&self) -> Waiter {
         Waiter {
             moved: self.inner.moved.subscribe(),
+            heard: self.announced(),
             log: self.clone(),
             last_woke: None,
         }
@@ -129,30 +173,43 @@ impl LogMoved {
 /// One read's place in the queue of those waiting for the log to move.
 pub struct Waiter {
     moved: watch::Receiver<u64>,
+    /// The counters when it last read on.
+    heard: [u64; COUNTERS],
     log: LogMoved,
     last_woke: Option<Instant>,
 }
 
 impl Waiter {
     /// Returns when the log may have moved past `seen` (the head as the
-    /// last read saw it), or at `deadline`. `seen` is brought up to date
-    /// when a look finds it moved.
+    /// last read saw it) in one of `workspaces`, or at `deadline`. `seen` is
+    /// brought up to date when a look finds it moved.
     pub async fn wait(
         &mut self,
         pool: &PgPool,
+        workspaces: &[Uuid],
         seen: &mut i64,
         deadline: Instant,
     ) -> Result<(), AppError> {
+        // Not moved by the wakes that are for others: they never put this
+        // waiter's own look off.
+        let mut next_look = Instant::now() + self.log.look_every();
         // A wake that came since the last read counts at once.
         loop {
-            let now = Instant::now();
-            if now >= deadline {
+            if Instant::now() >= deadline {
                 return Ok(());
             }
-            let next_look = now + self.log.look_every();
             tokio::select! {
                 // The sender lives as long as `log`, which this holds.
-                _ = self.moved.changed() => break,
+                _ = self.moved.changed() => {
+                    let announced = self.log.announced();
+                    if workspaces.iter().any(|workspace| {
+                        let at = counter_of(*workspace);
+                        announced[at] != self.heard[at]
+                    }) {
+                        self.heard = announced;
+                        break;
+                    }
+                }
                 () = tokio::time::sleep_until(deadline.min(next_look)) => {
                     if Instant::now() >= deadline {
                         return Ok(());
@@ -162,6 +219,7 @@ impl Waiter {
                         *seen = head;
                         break;
                     }
+                    next_look = Instant::now() + self.log.look_every();
                 }
             }
         }
@@ -176,6 +234,9 @@ impl Waiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HERE: Uuid = Uuid::from_u128(1);
+    const ELSEWHERE: Uuid = Uuid::from_u128(2);
 
     /// A pool that never connects: these waits must end without a query.
     fn no_database() -> PgPool {
@@ -196,7 +257,7 @@ mod tests {
                 let mut seen = 7;
                 let started = Instant::now();
                 waiter
-                    .wait(&pool, &mut seen, started + Duration::from_secs(4))
+                    .wait(&pool, &[HERE], &mut seen, started + Duration::from_secs(4))
                     .await
                     .expect("woken, not looked");
                 (started.elapsed(), seen)
@@ -204,7 +265,7 @@ mod tests {
         });
         let (waited, ()) = tokio::join!(futures_util::future::join_all(waits), async {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            log.wake();
+            log.wake(&[HERE]);
         });
         for (took, seen) in waited {
             assert!(took < Duration::from_secs(2), "woken after {took:?}");
@@ -217,11 +278,16 @@ mod tests {
         let log = LogMoved::default();
         log.listening(true);
         let mut waiter = log.subscribe();
-        log.wake();
+        log.wake(&[HERE]);
         let mut seen = 0;
         let started = Instant::now();
         waiter
-            .wait(&no_database(), &mut seen, started + Duration::from_secs(4))
+            .wait(
+                &no_database(),
+                &[HERE],
+                &mut seen,
+                started + Duration::from_secs(4),
+            )
             .await
             .expect("woken");
         assert!(started.elapsed() < Duration::from_secs(1));
@@ -237,6 +303,7 @@ mod tests {
         waiter
             .wait(
                 &no_database(),
+                &[HERE],
                 &mut seen,
                 started + Duration::from_millis(80),
             )
@@ -255,7 +322,7 @@ mod tests {
             let log = log.clone();
             async move {
                 for _ in 0..200 {
-                    log.wake();
+                    log.wake(&[HERE]);
                     tokio::time::sleep(Duration::from_millis(2)).await;
                 }
             }
@@ -265,12 +332,93 @@ mod tests {
             let until = Instant::now() + Duration::from_millis(400);
             let mut seen = 0;
             while Instant::now() < until {
-                waiter.wait(&pool, &mut seen, until).await.expect("woken");
+                waiter
+                    .wait(&pool, &[HERE], &mut seen, until)
+                    .await
+                    .expect("woken");
                 wake_ups += 1;
             }
             wake_ups
         };
         let ((), wake_ups) = tokio::join!(noisy, counting);
         assert!(wake_ups <= 3, "{wake_ups} wake-ups for 200 wakes in 0.4 s");
+    }
+
+    /// Events elsewhere never end a wait here, however many there are, and
+    /// one here still does.
+    #[tokio::test]
+    async fn another_workspaces_events_wake_nobody_here() {
+        let log = LogMoved::default();
+        log.listening(true);
+        let mut waiter = log.subscribe();
+        let pool = no_database();
+        let mut seen = 0;
+        let noisy = async {
+            for _ in 0..50 {
+                log.wake(&[ELSEWHERE]);
+                tokio::time::sleep(Duration::from_millis(4)).await;
+            }
+            log.wake(&[ELSEWHERE, HERE]);
+        };
+        let started = Instant::now();
+        let (woken, ()) = tokio::join!(
+            waiter.wait(&pool, &[HERE], &mut seen, started + Duration::from_secs(4)),
+            noisy
+        );
+        woken.expect("woken");
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(200) && took < Duration::from_secs(2),
+            "woken after {took:?}"
+        );
+    }
+
+    /// While others are busy a waiter still looks for itself on time: the
+    /// look is what finds a wake that was lost. (Here it asks a database
+    /// that isn't there, which is how the test knows it asked.)
+    #[tokio::test(start_paused = true)]
+    async fn a_waiters_own_look_is_not_put_off_by_others() {
+        let log = LogMoved::default();
+        log.listening(true);
+        let mut waiter = log.subscribe();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy("postgres://nobody@127.0.0.1:1/none")
+            .expect("a lazy pool");
+        let started = Instant::now();
+        let mut seen = 0;
+        let looked = tokio::select! {
+            looked = waiter.wait(&pool, &[HERE], &mut seen, started + Duration::from_secs(60)) => looked,
+            () = async {
+                loop {
+                    log.wake(&[ELSEWHERE]);
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            } => unreachable!("the noise never ends"),
+        };
+        assert!(looked.is_err(), "it looked");
+        assert!(started.elapsed() < LOOK_LISTENING * 2);
+    }
+
+    #[tokio::test]
+    async fn waking_everyone_wakes_every_workspaces_waiters() {
+        let log = LogMoved::default();
+        log.listening(true);
+        let pool = no_database();
+        for workspace in [HERE, ELSEWHERE] {
+            let mut waiter = log.subscribe();
+            log.wake_all();
+            let started = Instant::now();
+            waiter
+                .wait(
+                    &pool,
+                    &[workspace],
+                    &mut 0,
+                    started + Duration::from_secs(4),
+                )
+                .await
+                .expect("woken");
+            assert!(started.elapsed() < Duration::from_secs(1));
+        }
     }
 }

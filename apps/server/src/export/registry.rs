@@ -1090,6 +1090,13 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &[],
             },
             KindDecl {
+                kind: "usual_members",
+                table: "usual_members",
+                references: &[("account_id", "actors"), ("added_by_account_id", "actors")],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "work_item_acceptance_criteria",
                 table: "work_item_acceptance_criteria",
                 references: &[

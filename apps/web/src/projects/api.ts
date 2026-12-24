@@ -136,6 +136,8 @@ export async function createProject(input: {
   /** The project it goes inside, and whether it takes that project's people. */
   parentId?: string
   people?: 'parent' | 'own'
+  /** Which of the accounts new projects start with join it; left out, all of them. */
+  usualMembers?: string[]
   idempotencyKey: string
 }): Promise<Project> {
   const space = await callOp(
@@ -147,6 +149,7 @@ export async function createProject(input: {
       ...(input.description ? { description: input.description } : {}),
       ...(input.templateId ? { templateId: input.templateId } : {}),
       ...(input.parentId ? { parentId: input.parentId, people: input.people ?? 'parent' } : {}),
+      ...(input.usualMembers ? { usualMembers: input.usualMembers } : {}),
     },
     { workspaceId: input.organizationId, requestId: input.idempotencyKey },
   )

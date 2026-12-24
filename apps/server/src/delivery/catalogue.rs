@@ -88,6 +88,15 @@ pub const ENTRIES: &[Entry] = &[
         "A task was handed to you to do",
         "task.delegated",
     ),
+    // Its author's alone, and no wake-up: heard by a subscription that
+    // hears what the account follows (`Reason::Reacted`).
+    entry(
+        "message.reacted",
+        "message",
+        false,
+        "Someone reacted to your message",
+        "message.reacted",
+    ),
     entry(
         "task.triaged",
         "task",

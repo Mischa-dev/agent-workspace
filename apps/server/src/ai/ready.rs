@@ -234,14 +234,12 @@ async fn load(
     let edges = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, bool)>(
             r#"
+        -- not null: project_id: joined below to its blocked task, whose project is never empty
         SELECT dependency.blocking_work_item_id, dependency.blocked_work_item_id,
                dependency.blocking_project_id, dependency.project_id,
                dependency.blocking_project_id = dependency.project_id
                  OR (actor_can_access_project($2, $3, other.project_id)
-                     AND EXISTS (SELECT 1 FROM project_memberships sees_task
-                         WHERE sees_task.project_id = other.project_id
-                           AND sees_task.actor_id = $2 AND sees_task.enabled
-                           AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view')))
+                     AND space_seat_allows($2, other.project_id, 'tasks.view'))
                  AS visible
         FROM task_dependencies dependency
         -- The end of the dependency outside this project, if any.
@@ -718,10 +716,7 @@ pub async fn readiness_of(
           AND item.archived_at IS NULL
           AND status.semantic_category NOT IN ('completed', 'canceled')
           AND (item.project_id = $1 OR (actor_can_access_project($3, $4, item.project_id)
-               AND EXISTS (SELECT 1 FROM project_memberships sees_task
-                   WHERE sees_task.project_id = item.project_id
-                     AND sees_task.actor_id = $3 AND sees_task.enabled
-                     AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view'))))
+               AND space_seat_allows($3, item.project_id, 'tasks.view')))
         "#
         ))
         .bind(project_id)
