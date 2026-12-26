@@ -920,11 +920,13 @@ async fn a_call_s_own_subscription_stays_and_a_self_assignment_starts_nothing() 
 
     // One that asks for its own doings gets the call, and a receipt its
     // claim can name.
-    sqlx::query("UPDATE event_subscriptions SET echoes = true, reasons = NULL WHERE connection_id = $1")
-        .bind(connection)
-        .execute(world.pool())
-        .await
-        .expect("echoes");
+    sqlx::query(
+        "UPDATE event_subscriptions SET echoes = true, reasons = NULL WHERE connection_id = $1",
+    )
+    .bind(connection)
+    .execute(world.pool())
+    .await
+    .expect("echoes");
     let task = take("Rook's own, echoed").await;
     let wake = wake_of(&world, &task, rook.actor).await;
     let claimed = as_agent(

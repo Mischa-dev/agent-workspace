@@ -243,6 +243,78 @@ mod tests {
     use super::*;
     use crate::ai::providers::{ModelMessage, ModelTool, ModelTurn};
 
+    /// Every keyword in a schema, wherever it is. Names of properties
+    /// aren't keywords.
+    fn keywords(schema: &Value, found: &mut Vec<(String, Value)>) {
+        for (keyword, value) in schema.as_object().into_iter().flatten() {
+            found.push((keyword.clone(), value.clone()));
+            match keyword.as_str() {
+                "properties" => {
+                    for property in value.as_object().into_iter().flatten() {
+                        keywords(property.1, found);
+                    }
+                }
+                "items" => keywords(value, found),
+                _ => {}
+            }
+        }
+    }
+
+    /// The API answers 400 to a request whose schema has a range or a list
+    /// size in it, so one left in turns the whole feature off.
+    #[test]
+    fn no_prompt_sends_a_schema_the_api_refuses() {
+        for prompt in crate::ai::prompts::all() {
+            let sent = body(&CompletionRequest {
+                model: "m",
+                system: prompt.system,
+                input: "{}",
+                prompt_id: prompt.id,
+                schema: prompt.schema(),
+                max_output_tokens: 1,
+                api_key: None,
+                base_url: None,
+                timeout: std::time::Duration::from_secs(1),
+            });
+            let schema = &sent["output_config"]["format"]["schema"];
+            let mut found = Vec::new();
+            keywords(schema, &mut found);
+            for (keyword, value) in found {
+                let taken = match keyword.as_str() {
+                    "type" | "properties" | "required" | "items" | "enum" | "description" => true,
+                    "additionalProperties" => value == json!(false),
+                    "minItems" => value == json!(0) || value == json!(1),
+                    _ => false,
+                };
+                assert!(taken, "{}: {keyword}: {value}", prompt.id);
+            }
+        }
+    }
+
+    #[test]
+    fn limits_the_api_refuses_are_told_to_the_model() {
+        let sent = sent_schema(&json!({
+            "type": "object",
+            "properties": {
+                "maximum": {"type": "integer", "minimum": 1, "maximum": 20},
+                "names": {"type": "array", "minItems": 1, "maxItems": 8,
+                          "description": "Who.", "items": {"type": "string", "maxLength": 5}},
+            },
+        }));
+        assert_eq!(
+            sent,
+            json!({
+                "type": "object",
+                "properties": {
+                    "maximum": {"type": "integer", "description": "(minimum: 1, maximum: 20)"},
+                    "names": {"type": "array", "minItems": 1,
+                              "description": "Who. (maxItems: 8)",
+                              "items": {"type": "string", "description": "(maxLength: 5)"}},
+                },
+            })
+        );
+    }
+
     #[test]
     fn a_turn_with_tools_round_trips() {
         let turn = ModelTurn {

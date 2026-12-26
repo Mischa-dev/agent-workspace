@@ -19,8 +19,8 @@ use uuid::Uuid;
 use super::{
     McpPrincipal,
     common::{
-        ToolResult, conversation_path, insert_audit, link_url, mark_via, parse_id, project_role, public_url,
-        resolve_conversation_members, resolve_direct_people,
+        ToolResult, conversation_path, insert_audit, link_url, mark_via, parse_id, project_role,
+        public_url, resolve_conversation_members, resolve_direct_people,
     },
 };
 use crate::{
