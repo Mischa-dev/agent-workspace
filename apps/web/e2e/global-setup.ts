@@ -221,6 +221,11 @@ async function seed(password: string, databaseUrl: string) {
       { conversationId: channelId, content: { version: 1, nodes: [{ type: 'text', text: 'Hello from the smoke tests.' }] } },
       'post a message',
     )
+    // Many specs share this project, each with agents of its own: what one
+    // writes must not be put to another's agent.
+    for (const key of ['pickups.messages', 'pickups.tasks', 'pickups.checks']) {
+      await write(`/api/v2/w/${organizationId}/ops/setting_update`, { key, spaceId: project.id, value: false }, `turn off ${key}`)
+    }
     // So the list and board screenshots show a card, whichever spec runs first.
     await write(
       '/api/v2/ops/task_create',

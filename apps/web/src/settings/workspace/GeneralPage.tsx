@@ -94,6 +94,15 @@ export default function GeneralPage({ session, workspace: summary }: SettingsPag
             />
           </Section>
           {workspace.data.capabilities.rename && <RenameSection workspace={workspace.data} />}
+          {experience.moduleOn('agents') ? (
+            <Section
+              description="Nobody has to be tagged. Agents are asked one at a time, until one takes it. A project can choose otherwise in its Agents settings."
+              id="finding-someone"
+              title="Finding someone"
+            >
+              <ScopedSettings prefixes={['pickups.']} target={{ scope: 'workspace', organizationId: summary.id }} />
+            </Section>
+          ) : null}
           <Section
             description="When it’s allowed, each person still turns it on for themselves, in their account’s Security settings."
             id="workspace-offline-heading"

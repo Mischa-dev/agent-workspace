@@ -447,7 +447,16 @@ async fn create(
     )
     .await?;
     Ok(match outcome {
-        CreateWorkItemOutcome::Created { work_item_id, .. } => Ok(work_item_id),
+        CreateWorkItemOutcome::Created { work_item_id, .. } => {
+            Box::pin(crate::pickups::task_changed(
+                transaction,
+                actor.actor_id,
+                work_item_id,
+                None,
+            ))
+            .await?;
+            Ok(work_item_id)
+        }
         CreateWorkItemOutcome::InvalidAssignee => Err(invalid(
             &format!("values.{}", tasks::ASSIGNEE),
             "The assignee must be someone in the project who can hold tasks.",

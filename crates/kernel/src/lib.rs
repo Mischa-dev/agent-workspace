@@ -37,6 +37,7 @@ pub mod holding;
 pub mod leases;
 pub mod model_check;
 pub mod permissions;
+pub mod pickups;
 #[cfg(kani)]
 mod proofs;
 pub mod receipts;

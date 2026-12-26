@@ -1956,6 +1956,38 @@ pub(crate) async fn delete(
     Ok(())
 }
 
+/// Removes a rule something else made and owns (a space's manager's morning
+/// look), in the transaction that ends it. One already gone is fine.
+pub(crate) async fn remove_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    project_id: Uuid,
+    rule_id: Uuid,
+) -> Result<(), AppError> {
+    let removed = sqlx::query_as::<_, (Uuid, String)>(
+        "DELETE FROM automation_rules WHERE project_id = $1 AND id = $2 \
+         RETURNING organization_id, name",
+    )
+    .bind(project_id)
+    .bind(rule_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some((organization_id, name)) = removed {
+        events::audit(
+            &mut **transaction,
+            caller,
+            organization_id,
+            Some(project_id),
+            "automation.deleted",
+            "automation_rule",
+            rule_id,
+            json!({ "name": name }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunNow {

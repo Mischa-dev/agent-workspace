@@ -551,13 +551,15 @@ export function ChannelPage() {
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []
             const requests = entry.message && !entry.message.removed ? (agents.requestsByMessage.get(entry.message.id) ?? []) : []
+            const pickup = entry.message && !entry.message.removed ? agents.pickupsByMessage.get(entry.message.id) : undefined
             return [
-              requests.length ? (
+              requests.length || pickup ? (
                 <ReplyStatusList
                   conversationId={channelId}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
+                  pickup={pickup}
                   requests={requests}
                 />
               ) : null,

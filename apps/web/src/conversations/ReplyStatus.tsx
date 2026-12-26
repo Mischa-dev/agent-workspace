@@ -5,7 +5,7 @@ import { useWorkspaceId } from '../app/workspace'
 import { opQuery } from '../api/ops'
 import { Button, Dots, Icon, describeError, formatRelative } from '../ui'
 import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyRequests } from './replyStatusModel'
-import type { ReplyRequest } from './types'
+import type { Pickup, ReplyRequest } from './types'
 import '../styles/conversation.css'
 
 const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
@@ -26,6 +26,7 @@ export function ReplyStatusList({
   conversationId,
   onRetry,
   onStop,
+  pickup,
   requests,
 }: {
   /** Where the message is, for "Why?". Without it, no "Why?". */
@@ -33,13 +34,26 @@ export function ReplyStatusList({
   onRetry: (requestId: string) => unknown
   /** Without it, no Stop button (people who can't post here can't stop agents). */
   onStop?: (requestId: string) => Promise<unknown>
+  /** The message names nobody: whether an agent is still being found for it. */
+  pickup?: Pickup
   requests: ReplyRequest[]
 }) {
   const [busy, setBusy] = useState<{ requestId: string; action: 'stop' | 'retry' } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const visible = requests.filter((request) => request.status !== 'replied' && !quietReplyRequest(request))
-  if (!visible.length) return null
+  if (!visible.length) {
+    return pickup ? (
+      <div className="aw-replies">
+        <div className="aw-reply">
+          {pickup.state === 'open' ? <Dots /> : <Icon className="aw-reply__icon" name="clock" size={14} />}
+          <span className="aw-reply__text" role="status">
+            {pickup.state === 'open' ? 'Finding someone for this' : 'No agent took this. Tag one to ask it.'}
+          </span>
+        </div>
+      </div>
+    ) : null
+  }
   const run = (requestId: string, action: 'stop' | 'retry', request: () => unknown, failure: string) => {
     setBusy({ requestId, action })
     setError(null)

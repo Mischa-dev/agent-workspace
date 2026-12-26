@@ -1267,6 +1267,14 @@ pub async fn update_locked_work_item(
         },
     )
     .await?;
+    let before = crate::pickups::Moved::from(transaction, &current).await?;
+    Box::pin(crate::pickups::task_changed(
+        transaction,
+        actor.actor_id,
+        current.id,
+        Some(before),
+    ))
+    .await?;
     Ok(UpdateWorkItemOutcome::Applied {
         work_item_id: current.id,
         version,

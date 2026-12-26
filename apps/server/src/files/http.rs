@@ -91,6 +91,7 @@ async fn upload_to_conversation(
         mcp_credential: None,
         via_grant_id: None,
         run_id: None,
+        spoken_for: false,
     };
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let conversation = lock_message_conversation(

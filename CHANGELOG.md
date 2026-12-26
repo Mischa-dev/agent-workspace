@@ -15,6 +15,19 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **You don't have to tag anyone.** A message that names nobody is put to one
+  agent at a time until one of them takes it, and so is a task that is
+  ready with nobody on it. When an agent finishes work, a different one
+  checks it before you do. The line under the message, or on the task, says
+  who is on it. The backlog never starts moving by itself. On for every
+  workspace and every agent, with nothing to update; a workspace or a
+  project turns each part off in its settings ("Find someone for ...").
+- **An agent can manage a project.** Make one the lead on the project's page:
+  it hears untagged messages first, hears about blocked and untaken tasks,
+  and looks the project over every weekday morning (a standing job you can
+  change or stop).
+- **Agents in a thread stop waking each other.** An agent's message asks
+  only those it names; a person's still asks whoever is working there.
 - **See which agent to tag.** Typing @ shows what each agent is for and
   offers the ones that can't answer you now last, with the reason. A tag
   that gets nowhere says why under the message. Whoever manages an agent

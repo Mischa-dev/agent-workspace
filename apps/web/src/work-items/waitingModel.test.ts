@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { waitingWords, type WaitingTask } from './waitingModel'
+import { offerWords, waitingWords, type WaitingTask } from './waitingModel'
 
 const task = (change: Partial<WaitingTask>): WaitingTask => ({ taskId: 't', since: '2026-12-18T10:00:00Z', openSubtasks: 0, openCriteria: 0, waitingOn: null, person: null, pullRequest: null, live: null, ...change })
+
+describe('offerWords', () => {
+  it('says who has it in hand, and when nobody does', () => {
+    const asked = { id: 'a', name: 'Codex', looking: false }
+    expect(offerWords({ state: 'open', wantedFor: 'work', asked: null })).toBe('Finding someone for this')
+    expect(offerWords({ state: 'open', wantedFor: 'work', asked })).toBe('Asking Codex to take this')
+    expect(offerWords({ state: 'open', wantedFor: 'check', asked: { ...asked, looking: true } })).toBe('Codex is checking this')
+    expect(offerWords({ state: 'nobody', wantedFor: 'work', asked: null })).toBe('No agent could take this')
+  })
+})
 
 describe('waitingWords', () => {
   it('says “Needs you” only to the person it waits on', () => {

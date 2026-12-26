@@ -8743,6 +8743,10 @@
               }
             ]
           },
+          "managed": {
+            "description": "The lead is an agent that manages the space.",
+            "type": "boolean"
+          },
           "offer": {
             "anyOf": [
               {
@@ -12201,6 +12205,70 @@
           "hostId",
           "hostName",
           "offer"
+        ],
+        "type": "object"
+      },
+      "OfferFor": {
+        "description": "What someone is wanted for.",
+        "oneOf": [
+          {
+            "const": "work",
+            "description": "To do the task.",
+            "type": "string"
+          },
+          {
+            "const": "check",
+            "description": "To check what was done.",
+            "type": "string"
+          }
+        ]
+      },
+      "OfferTeammate": {
+        "description": "Someone an agent could hand something to.",
+        "properties": {
+          "about": {
+            "description": "What it is for, where someone said.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handle": {
+            "type": "string"
+          },
+          "manages": {
+            "description": "It manages this project.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "handle",
+          "manages"
+        ],
+        "type": "object"
+      },
+      "OfferedTo": {
+        "description": "An account asked to take a task.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "looking": {
+            "description": "It has picked it up and is looking, rather than only being told.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "looking"
         ],
         "type": "object"
       },
@@ -19270,6 +19338,10 @@
               }
             ]
           },
+          "managed": {
+            "description": "The lead is an agent that manages the space.",
+            "type": "boolean"
+          },
           "offer": {
             "anyOf": [
               {
@@ -20382,6 +20454,43 @@
           "key",
           "title",
           "status"
+        ],
+        "type": "object"
+      },
+      "TaskOfferView": {
+        "description": "A task someone is wanted for.",
+        "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfferedTo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose turn it is now."
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "open: someone is being looked for. nobody: everyone who could take\nit was asked and none did.",
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "wantedFor": {
+            "$ref": "#/components/schemas/OfferFor"
+          }
+        },
+        "required": [
+          "taskId",
+          "wantedFor",
+          "state",
+          "since"
         ],
         "type": "object"
       },
@@ -164739,7 +164848,7 @@
                         "value": {
                           "properties": {
                             "askedBecause": {
-                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in or note.",
+                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in, note or\noffered (nobody was named, and it is your turn to look).",
                               "type": [
                                 "string",
                                 "null"
@@ -164816,6 +164925,13 @@
                                 }
                               ],
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
+                            },
+                            "teammates": {
+                              "description": "When nobody was named and it is your turn to look: the other agents\nhere you could hand it to, by @handle.",
+                              "items": {
+                                "$ref": "#/components/schemas/OfferTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -164959,7 +165075,7 @@
                         "value": {
                           "properties": {
                             "askedBecause": {
-                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in or note.",
+                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in, note or\noffered (nobody was named, and it is your turn to look).",
                               "type": [
                                 "string",
                                 "null"
@@ -165036,6 +165152,13 @@
                                 }
                               ],
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
+                            },
+                            "teammates": {
+                              "description": "When nobody was named and it is your turn to look: the other agents\nhere you could hand it to, by @handle.",
+                              "items": {
+                                "$ref": "#/components/schemas/OfferTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -165193,6 +165316,11 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "nobodyNeeded": {
+                    "default": false,
+                    "description": "For something nobody was named for: true when it needs no agent at\nall (thanks, news, people talking to each other), so nobody else is\nasked either. Leave it out when another agent might take it.",
+                    "type": "boolean"
                   },
                   "reason": {
                     "description": "Optional note on why you have nothing to add. Not shown as a message.",
@@ -207273,6 +207401,10 @@
                                 }
                               ]
                             },
+                            "managed": {
+                              "description": "The lead is an agent that manages the space.",
+                              "type": "boolean"
+                            },
                             "offer": {
                               "anyOf": [
                                 {
@@ -207491,6 +207623,10 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "managed": {
+                              "description": "The lead is an agent that manages the space.",
+                              "type": "boolean"
                             },
                             "offer": {
                               "anyOf": [
@@ -207686,7 +207822,7 @@
                     ]
                   },
                   "lead": {
-                    "description": "\"me\", a member's ID or handle; \"none\" clears it.",
+                    "description": "\"me\", a member's ID or handle; \"none\" clears it. An agent that leads\na space manages it: it sees messages that name nobody first, hears\nwhat is stuck, and is asked to look the space over every weekday\nmorning (a standing job that comes and goes with the lead).",
                     "type": [
                       "string",
                       "null"
@@ -207699,6 +207835,13 @@
                   },
                   "targetDate": {
                     "description": "YYYY-MM-DD; \"\" clears it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "timeZone": {
+                    "description": "With lead: whose morning that is, as an IANA time zone such as\nEurope/London. Left out, the one in your profile.",
                     "type": [
                       "string",
                       "null"
@@ -207795,6 +207938,10 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "managed": {
+                              "description": "The lead is an agent that manages the space.",
+                              "type": "boolean"
                             },
                             "offer": {
                               "anyOf": [
@@ -208014,6 +208161,10 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "managed": {
+                              "description": "The lead is an agent that manages the space.",
+                              "type": "boolean"
                             },
                             "offer": {
                               "anyOf": [
@@ -221505,6 +221656,710 @@
           "tasks"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/task_offer": {
+      "post": {
+        "description": "Put a task to the agents of its space, one at a time, until one takes it: to do it when it is ready or started with nobody on it, to check it when it is finished or in review. A task that becomes ready is offered by itself, so this is for one nobody took. A task in the backlog has to be moved to a ready status first. To give a task to someone in particular, assign it with task_update instead. Needs \"Edit tasks\" where it acts.",
+        "operationId": "task_offer",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "taskId": {
+                    "description": "The task: its ID, link, or key such as AWD-12.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "taskId"
+                ],
+                "title": "TaskOfferInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "started": {
+                              "description": "False when someone was being looked for already.",
+                              "type": "boolean"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "wantedFor": {
+                              "$ref": "#/components/schemas/OfferFor"
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "wantedFor",
+                            "started"
+                          ],
+                          "title": "TaskOffered",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "started": {
+                              "description": "False when someone was being looked for already.",
+                              "type": "boolean"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "wantedFor": {
+                              "$ref": "#/components/schemas/OfferFor"
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "wantedFor",
+                            "started"
+                          ],
+                          "title": "TaskOffered",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Find someone for a task",
+        "tags": [
+          "tasks"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/task_offer_list": {
+      "post": {
+        "description": "The tasks of a space, or one task, that are waiting for an agent to take them or to check them: whose turn it is now, and the ones nobody took. Offer those again with task_offer, split them, or assign them with task_update. Needs \"See tasks\" where it acts.",
+        "operationId": "task_offer_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "space": {
+                    "description": "The space (project): every task there someone is wanted for. Give\nthis or task.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "task": {
+                    "description": "One task.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "TaskOfferListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "offers": {
+                              "description": "The longest waiting first, at most 200.",
+                              "items": {
+                                "$ref": "#/components/schemas/TaskOfferView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "offers"
+                          ],
+                          "title": "TaskOfferListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "offers": {
+                              "description": "The longest waiting first, at most 200.",
+                              "items": {
+                                "$ref": "#/components/schemas/TaskOfferView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "offers"
+                          ],
+                          "title": "TaskOfferListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Tasks someone is wanted for",
+        "tags": [
+          "tasks"
+        ],
+        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/task_ready_list": {

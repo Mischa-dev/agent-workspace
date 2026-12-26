@@ -5,10 +5,11 @@ import { opQuery, useOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { Banner, Button, Dialog, SegmentedControl, Section, StatusChip, TextArea, TextField, describeError, formatRelative, showToast } from '../ui'
-import { DatePicker, formatDateLabel } from '../ui/pickers'
+import { DatePicker, Popover, formatDateLabel } from '../ui/pickers'
 import { relativeDay } from '../ui/time'
 import { AskAgent } from '../pieces/AskAgent'
 import { HEALTHS, freshText, healthTone, type Health, type OfferedUpdate } from './projectStatusModel'
+import { AssigneeOptions } from './FieldPicker'
 import { UpdateLine } from './UpdateLine'
 import './projectStatus.css'
 
@@ -71,8 +72,26 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
           ) : data.targetDate ? (
             <span className="aw-project-status__fact">Target {formatDateLabel(data.targetDate)}</span>
           ) : null}
-          {data.lead ? <span className="aw-project-status__fact">Lead: {data.lead.name}</span> : null}
+          {canUpdate ? (
+            <LeadPicker
+              busy={setStatus.isPending}
+              lead={data.lead ?? null}
+              managed={Boolean(data.managed)}
+              onPick={(lead) =>
+                setStatus.mutate(
+                  { spaceId: projectId, lead: lead ?? 'none', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, expectedVersion: data.version },
+                  { onError: (error) => showToast({ title: 'The lead didn’t change', description: describeError(error).message, tone: 'danger' }) },
+                )
+              }
+              projectId={projectId}
+            />
+          ) : data.lead ? (
+            <span className="aw-project-status__fact">{leadWords(data.lead.name, Boolean(data.managed))}</span>
+          ) : null}
         </div>
+        {data.managed && data.lead ? (
+          <p className="aw-project-status__empty">{data.lead.name} keeps this project moving: it sees untagged messages first, hears what gets stuck and looks everything over on weekday mornings.</p>
+        ) : null}
         {data.offer ? <OfferedUpdateCard offer={data.offer} onEdit={() => setPosting({ offer: data.offer ?? undefined })} projectId={projectId} workspaceId={workspaceId} /> : null}
         {data.latestUpdate ? (
           <UpdateLine showHealth={false} spaceId={projectId} update={data.latestUpdate} />
@@ -83,6 +102,33 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
       {posting ? <PostUpdateDialog current={data.health as Health | undefined} offer={posting.offer} onClose={() => setPosting(null)} projectId={projectId} workspaceId={workspaceId} /> : null}
       {asking ? <AskAgent onClose={() => setAsking(false)} text={freshText(projectName)} title="Ask for an update" /> : null}
     </Section>
+  )
+}
+
+const leadWords = (name: string, managed: boolean) => `${managed ? 'Managed by' : 'Lead:'} ${name}`
+
+/** Who runs the project. A person is named as its lead; an agent manages it. */
+function LeadPicker({ busy, lead, managed, onPick, projectId }: { busy: boolean; lead: { id: string; name: string } | null; managed: boolean; onPick: (lead: string | null) => void; projectId: string }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const close = () => setAnchor(null)
+  return (
+    <>
+      <Button aria-expanded={anchor !== null} aria-haspopup="dialog" disabled={busy} onClick={(event) => setAnchor(anchor ? null : event.currentTarget)} size="sm" variant="ghost">
+        {lead ? leadWords(lead.name, managed) : 'Add a lead or manager'}
+      </Button>
+      <Popover anchor={anchor} label="Lead or manager" onClose={close} open={anchor !== null} width={300}>
+        <AssigneeOptions
+          current={{ assigneeId: lead?.id ?? null }}
+          label="Lead or manager"
+          noneLabel="Nobody"
+          onClose={close}
+          onPick={(picked) => {
+            if (picked.field === 'assignee' && (picked.actor?.id ?? null) !== (lead?.id ?? null)) onPick(picked.actor?.id ?? null)
+          }}
+          projectId={projectId}
+        />
+      </Popover>
+    </>
   )
 }
 

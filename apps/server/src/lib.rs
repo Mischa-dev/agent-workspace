@@ -104,6 +104,7 @@ pub mod packages;
 pub mod page_blocks;
 pub mod page_docs;
 pub mod password_reset;
+pub(crate) mod pickups;
 pub mod policy;
 pub mod policy_inventory;
 pub mod preflight;
