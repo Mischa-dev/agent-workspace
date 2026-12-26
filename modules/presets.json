@@ -17,6 +17,7 @@
       "runs",
       "code",
       "agents",
+      "knowledge",
       "inbox",
       "automations",
       "suggestions"
@@ -26,7 +27,7 @@
     "id": "chat_with_agents",
     "name": "Chat with my agents",
     "description": "Messages with people and agents, the inbox and Later. No projects, so no channels, tasks or runs.",
-    "on": ["messages", "agents", "inbox", "suggestions"]
+    "on": ["messages", "agents", "knowledge", "inbox", "suggestions"]
   },
   {
     "id": "pages_only",

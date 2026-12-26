@@ -1129,6 +1129,18 @@ pub static DOC_TREE_CHANGED: EventType = signal(
     None,
     "A folder changed, a document moved, or who may see one changed",
 );
+// --- knowledge: notes an account keeps about itself ------------------------
+
+/// Someone's private notes changed (a note saved or forgotten, or who reads
+/// them). Heard by the account they are about and each account it let in,
+/// one by one; it carries ids only, never a note's words.
+pub static KNOWLEDGE_CHANGED: EventType = addressed(
+    "knowledge.changed",
+    "knowledge",
+    None,
+    "Private notes you keep or read changed",
+);
+
 // --- suggestions: drafts and analyses from the workspace's model ----------
 
 /// Someone had a task written up from their words (AWD-231): nothing was
@@ -1287,6 +1299,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &REPLY_FOLLOWUP,
         &REPLY_CANCELLED,
         &SCHEDULE_DUE,
+        &KNOWLEDGE_CHANGED,
         &AGENT_PAUSED,
         &AGENT_RESUMED,
         &SCHEDULE_CHANGED,

@@ -472,6 +472,12 @@ export type JobState = "failed" | "working" | "fine" | "new" | "off"
 
 export type JoinableAccount = { accountId: string; displayName: string; handle: string; handleTaken: boolean; kind: string }
 
+export type KnowledgeAccount = { id: string; kind: string; name: string }
+
+export type KnowledgeNote = { about: string; body: string; createdAt: string; id: string; source?: string | null; topic: string; updatedAt: string; updatedBy?: KnowledgeAccount | null; version: number }
+
+export type KnowledgeReaderLine = { access: string; account: KnowledgeAccount; since: string }
+
 export type LabelLine = { archived: boolean; color: string; description?: string; id: string; name: string; taskCount: number; version: number }
 
 export type LastMessage = { at: string; author: string; removed?: boolean; text: string }
@@ -725,6 +731,8 @@ export type RaisedRequestOutput = { activityId: string; clientRequestId?: string
 export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
 
 export type ReactionSummary = { byYou: boolean; count: number; customEmojiId?: string | null; emoji: string; name: string; people: string[] }
+
+export type ReaderAccess = "read" | "write" | "none"
 
 export type ReadyAgent = { about?: string | null; accountId: string; canAnswer: boolean; handle: string; lastSeenAt?: string | null; name: string; reach: Reach; reason?: string | null; why?: NotReady | null }
 
@@ -2147,6 +2155,22 @@ export type InviteLinkRevokeOutput = { active: boolean; createdAt: string; creat
 export type JobGetInput = { jobId: string }
 
 export type JobGetOutput = { createdAt: string; jobId: string; op: string; pollIntervalMs?: number | null; result?: unknown; status: string; updatedAt: string }
+
+export type KnowledgeForgetInput = { about?: string | null; everything?: boolean; noteId?: string | null }
+
+export type KnowledgeForgetOutput = { forgotten: number }
+
+export type KnowledgeListInput = { about?: string | null; limit?: number | null; query?: string | null }
+
+export type KnowledgeListOutput = { about: KnowledgeAccount; alsoOpen: KnowledgeAccount[]; canWrite: boolean; notes: KnowledgeNote[]; readers?: KnowledgeReaderLine[] | null }
+
+export type KnowledgeReaderSetInput = { about?: string | null; access: ReaderAccess; readerId: string }
+
+export type KnowledgeReaderSetOutput = { readers: KnowledgeReaderLine[] }
+
+export type KnowledgeSaveInput = { about?: string | null; body: string; expectedVersion?: number | null; noteId?: string | null; source?: string | null; topic: string }
+
+export type KnowledgeSaveOutput = { about: string; body: string; createdAt: string; id: string; source?: string | null; topic: string; updatedAt: string; updatedBy?: KnowledgeAccount | null; version: number }
 
 export type LabelCreateInput = { color?: string | null; description?: string | null; name?: string | null; projectId: string }
 
@@ -3681,6 +3705,10 @@ export type Operations = {
   invite_link_list: { input: InviteLinkListInput; output: InviteLinkListOutput }
   invite_link_revoke: { input: InviteLinkRevokeInput; output: InviteLinkRevokeOutput }
   job_get: { input: JobGetInput; output: JobGetOutput }
+  knowledge_forget: { input: KnowledgeForgetInput; output: KnowledgeForgetOutput }
+  knowledge_list: { input: KnowledgeListInput; output: KnowledgeListOutput }
+  knowledge_reader_set: { input: KnowledgeReaderSetInput; output: KnowledgeReaderSetOutput }
+  knowledge_save: { input: KnowledgeSaveInput; output: KnowledgeSaveOutput }
   label_create: { input: LabelCreateInput; output: LabelCreateOutput }
   label_list: { input: LabelListInput; output: LabelListOutput }
   label_update: { input: LabelUpdateInput; output: LabelUpdateOutput }

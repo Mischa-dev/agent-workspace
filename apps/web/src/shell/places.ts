@@ -23,7 +23,7 @@ export type Place = {
  * Everything else a workspace can hold is reached from one of them.
  */
 const PLACES: readonly Place[] = [
-  { id: 'home', label: 'Home', icon: 'home', path: '/home', first: 'Overview', holds: /^\/(home|inbox|later)(\/|$)/ },
+  { id: 'home', label: 'Home', icon: 'home', path: '/home', first: 'Overview', holds: /^\/(home|inbox|later|knowledge)(\/|$)/ },
   { id: 'chats', label: 'Chats', icon: 'message', path: '/messages', first: 'All chats', holds: /^\/(messages(?!\/agents)|threads)(\/|$)/, module: 'messages' },
   { id: 'tasks', label: 'Tasks', icon: 'checklist', path: '/my-work', first: 'My tasks', holds: /^\/(my-work|initiatives)(\/|$)/, parts: ['workspace.my_work'] },
   { id: 'docs', label: 'Docs', icon: 'folder', path: '/docs', first: 'All docs', holds: /^\/(docs|pages|whiteboards)(\/|$)/, parts: ['area.docs', 'area.pages', 'area.whiteboards'] },

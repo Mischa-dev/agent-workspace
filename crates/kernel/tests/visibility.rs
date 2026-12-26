@@ -12,9 +12,9 @@ use agent_workspace_kernel::{
     permissions::{Permission, PermissionSet},
     roles::MembershipRole,
     visibility::{
-        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id, Page,
-        Place, Reach, Record, Role, Row, Seat, Sheet, Space, SpaceKind, SpaceMember, Subject, Task,
-        Whiteboard, WorkspaceMember, World,
+        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id,
+        KnowledgeReader, Owner, Page, Place, Reach, Record, Role, Row, Seat, Sheet, Space,
+        SpaceKind, SpaceMember, Subject, Task, Whiteboard, WorkspaceMember, World,
     },
 };
 use proptest::prelude::*;
@@ -268,6 +268,30 @@ fn grants() -> impl Strategy<Value = Vec<Grant>> {
     })
 }
 
+fn owners() -> impl Strategy<Value = Vec<Owner>> {
+    proptest::collection::vec((one_of(&ACCOUNTS), one_of(&ACCOUNTS)), 0..3).prop_map(|rows| {
+        rows.into_iter()
+            .map(|(account, owner)| Owner { account, owner })
+            .collect()
+    })
+}
+
+fn knowledge_readers() -> impl Strategy<Value = Vec<KnowledgeReader>> {
+    proptest::collection::vec(
+        (one_of(&WORKSPACES), one_of(&ACCOUNTS), one_of(&ACCOUNTS)),
+        0..4,
+    )
+    .prop_map(|rows| {
+        rows.into_iter()
+            .map(|(workspace, owner, reader)| KnowledgeReader {
+                workspace,
+                owner,
+                reader,
+            })
+            .collect()
+    })
+}
+
 /// Any rows at all.
 fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value = World> {
     let people = (
@@ -287,11 +311,13 @@ fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value 
         any::<bool>(),
         one_of(&WORKSPACES),
     );
-    (people, talk, things).prop_map(
+    let knowing = (owners(), knowledge_readers());
+    (people, talk, things, knowing).prop_map(
         |(
             (active, roles, workspace_members, spaces, space_members, group_roles),
             (conversations, seats),
             (places, grants, in_space, memory_of, like_tasks, board_workspace),
+            (owners, knowledge_readers),
         )| World {
             accounts: ACCOUNTS
                 .into_iter()
@@ -341,6 +367,8 @@ fn world_with(places: impl Strategy<Value = Vec<Place>>) -> impl Strategy<Value 
                 workspace: board_workspace,
                 space: in_space[5],
             }],
+            owners,
+            knowledge_readers,
         },
     )
 }
@@ -696,6 +724,36 @@ proptest! {
                 world.row_shown(viewer, &[workspace], row),
                 world.doc_open(doc, viewer)
             );
+        }
+    }
+
+    #[test]
+    fn nobody_reads_knowledge_notes_but_their_account_its_owner_and_who_it_let_in(
+        world in world()
+    ) {
+        for workspace in WORKSPACES {
+            for owner in ACCOUNTS {
+                for viewer in ACCOUNTS {
+                    let named = viewer == owner
+                        || world.owners.iter().any(|known| known.account == owner && known.owner == viewer)
+                        || world.knowledge_readers.iter().any(|reader| {
+                            reader.workspace == workspace && reader.owner == owner && reader.reader == viewer
+                        });
+                    let open = world.knowledge_open(workspace, owner, viewer);
+                    // Whatever role they hold: only those named read.
+                    prop_assert!(!open || named);
+                    // And only while both can sign in and are in the workspace.
+                    let here = |account: Id| {
+                        world.accounts.iter().any(|known| known.id == account && known.active)
+                            && world
+                                .workspace_members
+                                .iter()
+                                .find(|member| member.workspace == workspace && member.account == account)
+                                .is_some_and(|member| member.enabled)
+                    };
+                    prop_assert_eq!(open, named && here(viewer) && here(owner));
+                }
+            }
         }
     }
 }

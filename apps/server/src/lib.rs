@@ -73,6 +73,7 @@ pub mod incoming_hooks;
 pub mod invitations;
 pub mod jobs;
 pub mod keywords;
+pub mod knowledge;
 pub mod later;
 pub mod launch;
 pub mod layouts;

@@ -252,7 +252,7 @@ describe('layout registry', () => {
       view.unmount()
       return names
     }
-    expect(tabs('/home', [])).toEqual(['Overview', 'Inbox', 'Later'])
+    expect(tabs('/home', [])).toEqual(['Overview', 'Inbox', 'Later', 'Private notes'])
     expect(tabs('/messages', [])).toEqual(['All chats', 'Threads'])
     expect(tabs('/my-work', [])).toEqual(['My tasks', 'Initiatives'])
     expect(tabs('/docs', [])).toEqual(['All docs', 'Pages', 'Whiteboards'])

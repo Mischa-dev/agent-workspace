@@ -97,6 +97,7 @@ export const PART_IDS = [
   'workspace.project_updates',
   'workspace.threads',
   'workspace.later',
+  'workspace.knowledge',
   'workspace.jobs',
   'workspace.my_space',
   'workspace.templates',
