@@ -125,6 +125,7 @@ export default function ThingComments({ kind, thingId, viewerId }: ThingComments
           searchActors={async (query) =>
             spaceId ? (await searchMentionableActors(spaceId, query)).actors.filter((actor) => actor.id !== viewerId) : []
           }
+          spaceId={spaceId || undefined}
           submitLabel="Comment"
         />
       ) : (

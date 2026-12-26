@@ -600,6 +600,8 @@ export type NewTask = { acceptanceCriteria?: string[]; assignee?: string | null;
 
 export type NextTask = { key: string; priority: string; taskId: string; title: string; url: string; why: string[] }
 
+export type NotReady = "turned_off" | "never_connected" | "not_running" | "takes_no_requests" | "not_for_you" | "cant_start_runs" | "no_account" | "no_repository" | "not_picking_up"
+
 export type NotificationLine = { at: string; count: number; id: string; kind: string; preview?: string | null; project: string; read: boolean; snoozedUntil?: string | null; subject: string; subjectId: string; subjectKind: string; title: string; untilActivity?: boolean; url: string }
 
 export type NotificationPointer = { about: string; aboutId: string; at: string; id: string; kind: string; title: string }
@@ -723,6 +725,8 @@ export type RaisedRequestOutput = { activityId: string; clientRequestId?: string
 export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
 
 export type ReactionSummary = { byYou: boolean; count: number; customEmojiId?: string | null; emoji: string; name: string; people: string[] }
+
+export type ReadyAgent = { about?: string | null; accountId: string; canAnswer: boolean; handle: string; lastSeenAt?: string | null; name: string; reach: Reach; reason?: string | null; why?: NotReady | null }
 
 export type ReadyLine = { count: number; space: string; spaceId: string; top: string }
 
@@ -1263,6 +1267,10 @@ export type AgentProfileListOutput = { agents: Array<Record<string, unknown>>; h
 export type AgentProfileSetInput = { allowedTools?: string[] | null; avatar?: string | null; color?: string | null; description?: string | null; enabled?: boolean | null; environmentId?: string | null; expectedVersion?: number | null; handle?: string | null; harness?: string | null; instructions?: string | null; name?: string | null; profile?: string | null; projectId: string; remove?: boolean | null; runDefaults?: Record<string, unknown> | null; template?: string | null }
 
 export type AgentProfileSetOutput = { done: string; profile?: Record<string, unknown> | null }
+
+export type AgentReadyListInput = { accounts?: string[] | null; spaceId?: string | null }
+
+export type AgentReadyListOutput = { agents: ReadyAgent[] }
 
 export type AgentRecipeListInput = Record<string, never>
 
@@ -3453,6 +3461,7 @@ export type Operations = {
   agent_place_set: { input: AgentPlaceSetInput; output: AgentPlaceSetOutput }
   agent_profile_list: { input: AgentProfileListInput; output: AgentProfileListOutput }
   agent_profile_set: { input: AgentProfileSetInput; output: AgentProfileSetOutput }
+  agent_ready_list: { input: AgentReadyListInput; output: AgentReadyListOutput }
   agent_recipe_list: { input: AgentRecipeListInput; output: AgentRecipeListOutput }
   agent_ref_decide: { input: AgentRefDecideInput; output: AgentRefDecideOutput }
   agent_ref_remove: { input: AgentRefRemoveInput; output: AgentRefRemoveOutput }

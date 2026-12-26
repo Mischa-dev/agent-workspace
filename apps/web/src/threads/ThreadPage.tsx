@@ -546,6 +546,7 @@ export function ThreadPage() {
           placeholder="Reply in thread"
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
+          spaceId={projectId}
           toolbar={modeSwitch && agents.toolbar ? <>{modeSwitch}{agents.toolbar}</> : (modeSwitch ?? agents.toolbar)}
           whileWorking={agents.whileWorking}
           attachLinks

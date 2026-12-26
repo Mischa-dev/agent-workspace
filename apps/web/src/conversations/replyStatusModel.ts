@@ -10,6 +10,7 @@ export const REPLY_ICONS: Partial<Record<ReplyRequest['status'], IconName>> = {
   released: 'undo',
   expired: 'clock',
   cancelled: 'stop',
+  not_started: 'circle-alert',
 }
 
 /** What a status line says about one agent and one request. */
@@ -24,11 +25,15 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
     case 'pending': {
       if (request.queued) return `${name} will do this next`
       if (request.followsRequestId) return `Passed on to ${name} while it works`
-      if (request.unresponsiveAt) return `${name} hasn’t picked this up`
-      if (!request.agentLastSeenAt) return `Waiting for ${name} to connect`
-      const seen = Date.parse(request.agentLastSeenAt)
-      if (Number.isNaN(seen) || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`
-      return `Waiting for ${name} · last seen ${formatRelative(request.agentLastSeenAt)}`
+      const seen = request.agentLastSeenAt ? Date.parse(request.agentLastSeenAt) : NaN
+      const lastSeen = Number.isNaN(seen) ? '' : `last seen ${formatRelative(request.agentLastSeenAt!)}`
+      if (request.agentReach === 'off') return `${name} is turned off`
+      if (request.agentReach === 'never_connected') return `${name} has never connected`
+      if (request.agentReach === 'offline') return `${name} isn’t running${lastSeen ? ` · ${lastSeen}` : ''}`
+      if (request.unresponsiveAt) return request.agentReach === 'asleep' ? `${name} was called but didn’t pick this up` : `${name} hasn’t picked this up`
+      if (request.agentReach === 'asleep') return `Waiting for ${name} to start`
+      if (!lastSeen || request.agentReach === 'online' || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`
+      return `Waiting for ${name} · ${lastSeen}`
     }
     case 'passed':
       return `${name} passed`
@@ -38,12 +43,14 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
       return `${name} didn’t answer in time`
     case 'cancelled':
       return `${name} was stopped`
+    case 'not_started':
+      return `${name} didn’t start`
     default:
       return `${name} replied`
   }
 }
 
-const SETTLED = new Set<ReplyRequest['status']>(['passed', 'released', 'expired', 'cancelled'])
+const SETTLED = new Set<ReplyRequest['status']>(['passed', 'released', 'expired', 'cancelled', 'not_started'])
 
 /**
  * What still says something about each agent. One that ended without an
@@ -81,18 +88,25 @@ export function quietReplyRequest(request: ReplyRequest) {
   return !request.required && (request.status === 'passed' || request.status === 'expired')
 }
 
-/** One line for several agents: who is working, then how many wait or stopped. */
+/** Asked, but nothing will come of it until someone does something about the agent. */
+function stuck(request: ReplyRequest) {
+  return request.status === 'pending' && (Boolean(request.unresponsiveAt) || ['off', 'never_connected', 'offline'].includes(request.agentReach ?? ''))
+}
+
+/** One line for several agents: who is working, then how many wait, can't answer or stopped. */
 export function summarizeReplyRequests(requests: ReplyRequest[]) {
   const names = (list: ReplyRequest[]) => {
     const shown = list.map((request) => request.agent.displayName)
     return shown.length <= 2 ? shown.join(' and ') : `${shown[0]}, ${shown[1]} and ${shown.length - 2} more`
   }
   const working = requests.filter((request) => request.status === 'claimed')
-  const waiting = requests.filter((request) => request.status === 'pending')
-  const stopped = requests.filter((request) => request.status !== 'claimed' && request.status !== 'pending')
+  const waiting = requests.filter((request) => request.status === 'pending' && !stuck(request))
+  const silent = requests.filter((request) => stuck(request) || request.status === 'not_started')
+  const stopped = requests.filter((request) => !['claimed', 'pending', 'not_started'].includes(request.status))
   const parts: string[] = []
   if (working.length) parts.push(`${names(working)} ${working.length === 1 ? 'is' : 'are'} working`)
   if (waiting.length) parts.push(working.length ? `${waiting.length} waiting` : `Waiting for ${names(waiting)}`)
+  if (silent.length) parts.push(`${silent.length} can’t answer now`)
   if (stopped.length) parts.push(`${stopped.length} didn’t answer`)
   return parts.join(' · ')
 }

@@ -19,7 +19,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
   const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
   const agents = [...new Map(people.filter((person) => actorKind(person.kind) === 'agent').map((person) => [person.id, person])).values()]
   const query = filter.trim().toLowerCase().replace(/^@/, '')
-  const shown = agents.filter((person) => [person.displayName, person.handle].some((word) => word.toLowerCase().includes(query)))
+  const shown = agents.filter((person) => [person.displayName, person.handle, overview.agents[person.id]?.about ?? ''].some((word) => word.toLowerCase().includes(query)))
   // The first page already covers smaller directories. Filtering those is entirely local.
   const activityQuery = agents.length > 100 ? query : ''
   const activity = useQuery({
@@ -69,6 +69,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                     ) : person.displayName}
                   </strong>
                   <span>@{person.handle}</span>
+                  {presence?.about ? <span className="aw-agenttile__about">{presence.about}</span> : null}
                 </div>
                 <p className="aw-agenttile__now">
                   {claim ? (
