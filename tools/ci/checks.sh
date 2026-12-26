@@ -10,12 +10,15 @@
 # GitHub runs the checks as parallel jobs (.github/workflows/ci.yml), each
 # asking for one part with CI_PART; unset, every part runs here in turn:
 #   lint        the quick checks, cargo fmt, clippy and cargo deny
-#   rust-build  the Rust tests built once into a nextest archive (with the
-#               server binary the browser tests use), doc tests, schema snapshot
+#   server-build  the server binary the browser tests drive
+#   rust-unit   the unit tests (`--lib`), built and run, and the schema snapshot
+#   rust-build  every other Rust test built once into a nextest archive with
+#               its list of tests, and the doc tests
 #   rust-tests  one slice of that archive's tests (CI_SHARD=k/n)
 #   web         web licences, lint, types, tests, build and budgets
 #   e2e         one shard of the browser smoke tests (CI_SHARD=k/n), against
-#               a server binary already built
+#               a server binary already built; CI_E2E_LANES=2 runs the shard
+#               as two halves side by side, each with its own server
 # Expects from run.sh: CI_RUN_ID,
 # CI_DATABASE_BASE (a PostgreSQL URL without a database) and optionally
 # CI_TARGET_DIR, CI_LOCK_DIR, CI_MEMORY_MAX, CI_CPU_WEIGHT and CI_BUILD_LOCK.
@@ -34,8 +37,8 @@ esac
 has() { [[ ",${areas}," == *",$1,"* ]]; }
 part="${CI_PART:-all}"
 case "${part}" in
-  all|lint|rust-build|rust-tests|web|e2e) ;;
-  *) echo "ci: invalid CI_PART '${part}' (expected lint, rust-build, rust-tests, web or e2e)" >&2; exit 2 ;;
+  all|lint|server-build|rust-unit|rust-build|rust-tests|web|e2e) ;;
+  *) echo "ci: invalid CI_PART '${part}' (expected lint, server-build, rust-unit, rust-build, rust-tests, web or e2e)" >&2; exit 2 ;;
 esac
 # `runs <part>...`: whether this run includes any of those parts.
 runs() { [ "${part}" = all ] || [[ " $* " == *" ${part} "* ]]; }
@@ -44,8 +47,15 @@ if [ -n "${shard}" ] && ! [[ "${shard}" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
   echo "ci: invalid CI_SHARD '${shard}' (expected k/n)" >&2
   exit 2
 fi
-# Where the rust-build part leaves the tests for the rust-tests part.
+e2e_lanes="${CI_E2E_LANES:-1}"
+if ! [[ "${e2e_lanes}" =~ ^[1-9]$ ]]; then
+  echo "ci: invalid CI_E2E_LANES '${e2e_lanes}' (expected 1 to 9)" >&2
+  exit 2
+fi
+# Where the rust-build part leaves the tests for the rust-tests part, and the
+# list of them (`cargo nextest list`), beside the archive.
 nextest_archive="${CI_NEXTEST_ARCHIVE:-}"
+nextest_listing="${nextest_archive%.tar.zst}.json"
 # CI_UI_TOUR=channel (run.sh --host redhat --ui-tour channel, never the
 # default): after the browser smoke tests, the UI tour's seed and its channel
 # screens, in the same step (run_ui_tour).
@@ -438,20 +448,25 @@ run_browser_smoke() {
   database_name="aw_e2e_$(printf '%s' "${CI_RUN_ID:-$$}" | tr -c 'a-zA-Z0-9' '_' | tr 'A-Z' 'a-z')"
   # The static-host spec serves this run's web build when there is one, and
   # builds its own otherwise (apps/web/e2e/static-host.spec.ts).
-  # One shard of the specs (CI_SHARD=k/n) when GitHub splits them across jobs;
-  # each shard seeds its own server and database in the global setup. The
-  # tests are dealt out in turn (tools/ci/e2e_shard.py), not split by file or
-  # into runs of neighbours, which left one shard with all the slow sweeps.
+  # One shard of the specs (CI_SHARD=k/n) when GitHub splits them across jobs,
+  # chosen by how long each test takes (tools/ci/e2e_shard.py). One browser
+  # at a time leaves half a runner idle, so a shard can run as several lanes
+  # side by side (CI_E2E_LANES): each is a smaller shard with a server,
+  # database, ports and output folder of its own.
   if [ -n "${shard}" ]; then
-    local listing test_list
-    listing="$(mktemp)" test_list="$(mktemp)"
+    local listing lane failed="" pids=()
+    listing="$(mktemp)"
     PLAYWRIGHT_JSON_OUTPUT_NAME="${listing}" \
       pnpm --filter @agent-workspace/web exec playwright test --list --reporter=json || return
-    python3 -I tools/ci/e2e_shard.py "${shard}" <"${listing}" >"${test_list}" || return
-    head -n 1 "${test_list}"
-    E2E_SERVER_BINARY="${binary}" E2E_DATABASE_BASE="${CI_DATABASE_BASE}" CI=1 \
-      E2E_DATABASE_NAME="${database_name}" E2E_STATIC_DIST="${web_built:+dist}" \
-      pnpm --filter @agent-workspace/web exec playwright test --test-list "${test_list}" || return
+    for ((lane = 1; lane <= e2e_lanes; lane++)); do
+      browser_smoke_lane "${lane}" "${listing}" "${binary}" "${database_name}" > "${listing}.${lane}" 2>&1 &
+      pids+=("$!")
+    done
+    for lane in "${!pids[@]}"; do
+      wait "${pids[${lane}]}" || failed=1
+      cat "${listing}.$((lane + 1))"
+    done
+    [ -z "${failed}" ] || return 1
   else
     E2E_SERVER_BINARY="${binary}" E2E_DATABASE_BASE="${CI_DATABASE_BASE}" CI=1 \
       E2E_DATABASE_NAME="${database_name}" E2E_STATIC_DIST="${web_built:+dist}" \
@@ -459,6 +474,21 @@ run_browser_smoke() {
   fi
   [ "${CI_UI_TOUR:-}" = channel ] || return 0
   run_ui_tour "${binary}" "${database_name}"
+}
+
+# `browser_smoke_lane <lane> <listing> <server> <database name>`: lane i of
+# shard k/n is shard ((k-1) * lanes + i) of (n * lanes).
+browser_smoke_lane() {
+  local lane="$1" listing="$2" index="${shard%/*}" count="${shard#*/}" test_list part
+  part="$(((index - 1) * e2e_lanes + lane))/$((count * e2e_lanes))"
+  test_list="${listing}.${lane}.tests"
+  python3 -I tools/ci/e2e_shard.py "${part}" tools/ci/e2e-test-times.tsv <"${listing}" >"${test_list}" || return
+  head -n 1 "${test_list}"
+  E2E_SERVER_BINARY="$3" E2E_DATABASE_BASE="${CI_DATABASE_BASE}" CI=1 \
+    E2E_DATABASE_NAME="$4_${lane}" E2E_STATIC_DIST="${web_built:+dist}" E2E_RUN="lane-${lane}" \
+    E2E_SERVER_PORT="$((${E2E_SERVER_PORT:-3190} + (lane - 1) * 10))" \
+    E2E_WEB_PORT="$((${E2E_WEB_PORT:-5190} + (lane - 1) * 10))" \
+    pnpm --filter @agent-workspace/web exec playwright test --test-list "${test_list}"
 }
 
 # `run_ui_tour <server> <database name>`: the opt-in UI tour (CI_UI_TOUR=channel)
@@ -589,31 +619,42 @@ if has rust && [ "${part}" = all ]; then
   if web_failed; then report_web; fi
 fi
 
-# The rust-build part: every test binary built once, into an archive the
-# rust-tests jobs each run a slice of, and the server binary the browser
-# tests use (cargo builds a package's binaries for its integration tests).
-if runs rust-build && [ "${part}" != all ]; then
+# The parts that build on GitHub, each on a runner of its own. The server
+# crate takes most of a build on one core, and a build with the tests can't
+# share a plain build's library (a dev-dependency turns on a tokio feature),
+# so one job building the binary, the unit tests and the integration tests
+# compiled the server three times in a row while everything waited. Any two of
+# those side by side also run a 16 GB runner out of memory, which shows as a
+# job that times out with no log.
+#
+# server-build: the binary the browser tests drive.
+if runs server-build && [ "${part}" != all ]; then
+  step "server build" cargo build -p agent-workspace-server --bin agent-workspace-server
+fi
+
+# rust-unit: every crate's unit tests. Few of them wait on anything, so the
+# job that builds them runs them. Together with rust-build's `--bins --test`
+# this is every test `cargo nextest run --workspace` runs.
+if has rust && runs rust-unit && [ "${part}" != all ]; then
+  step "install cargo-nextest" install_tool cargo-nextest
+  test_database
+  step "rust unit test build" cargo test --no-run --workspace --lib
+  step "rust unit tests" cargo nextest run --workspace --lib --profile ci
+  step "schema snapshot" tools/db/schema-snapshot.sh
+fi
+
+# rust-build: every other test binary built once, into an archive the
+# rust-tests jobs each run a slice of, with the list they choose from.
+list_rust_tests() {
+  cargo nextest list --workspace --bins --test '*' --message-format json > "${nextest_listing}"
+}
+if has rust && runs rust-build && [ "${part}" != all ]; then
   : "${nextest_archive:?the rust-build part needs CI_NEXTEST_ARCHIVE}"
   mkdir -p "$(dirname "${nextest_archive}")"
   step "install cargo-nextest" install_tool cargo-nextest
-  # The three big compiles each get the runner to themselves: the server
-  # library (about 9 GB at its peak), its unit tests (about 9 GB) and its
-  # integration tests (about 6 GB). Any two side by side get a 16 GB runner
-  # shut down, which shows as a job that times out with no log; with swap
-  # added they built no faster than in order. The archive step finds the
-  # library and the unit tests built and compiles only the rest.
-  if has rust; then
-    step "rust build" cargo build --workspace
-    step "rust unit test build" cargo test --no-run --workspace --lib
-    step "rust test build" cargo nextest archive --workspace --archive-file "${nextest_archive}"
-  fi
-  # Built with the tests already (cargo builds a package's binaries for its
-  # integration tests); on its own for a web-only change.
-  step "server build" cargo build -p agent-workspace-server --bin agent-workspace-server
-  if has rust; then
-    step "doc tests" cargo test --workspace --doc --quiet
-    step "schema snapshot" tools/db/schema-snapshot.sh
-  fi
+  step "rust test build" cargo nextest archive --workspace --bins --test '*' --archive-file "${nextest_archive}"
+  step "list rust tests" list_rust_tests
+  step "doc tests" cargo test --workspace --doc --quiet
 fi
 
 # The rust-tests part: one slice of the archive's tests. cargo-nextest is
@@ -629,13 +670,9 @@ if has rust && runs rust-tests && [ "${part}" != all ]; then
   # so the slices finish together instead of one waiting on all the slow ones.
   slice=()
   if [ -n "${shard}" ]; then
-    listing="$(mktemp)"
-    # Listing unpacks the archive too (a few seconds), so it waits its turn
-    # like any step; the run then unpacks over it.
-    admitted "list rust tests" "${nextest[@]}" list "${archived[@]}" --message-format json >"${listing}"
-    filter="$(python3 -I tools/ci/rust_shard.py "${shard}" tools/ci/rust-test-times.tsv <"${listing}")" ||
+    filter="$(python3 -I tools/ci/rust_shard.py "${shard}" tools/ci/rust-test-times.tsv <"${nextest_listing}")" ||
       { echo "ci: couldn't choose slice ${shard}'s tests" >&2; exit 1; }
-    slice=(--extract-overwrite -E "${filter}")
+    slice=(-E "${filter}")
   fi
   step "rust tests${shard:+ (slice ${shard})}" \
     "${nextest[@]}" run "${archived[@]}" --profile ci "${slice[@]}"
@@ -650,8 +687,8 @@ fi
 report_web
 if [ -n "${web_later:-}" ]; then run_web_checks; fi
 # The browser smoke tests drive the server as much as the web app, so a change
-# on the Rust side alone runs them too (they need the web dependencies and
-# Vite's dev server, not the web build).
+# on the Rust side alone runs them too (with no web build made, against Vite's
+# dev server).
 if [ "${part}" = all ] && has rust && ! has web; then
   step "pnpm install" pnpm install --frozen-lockfile --reporter=silent
   step "web browser smoke" run_browser_smoke
@@ -659,6 +696,11 @@ fi
 # The e2e part runs them for a change on either side, as above.
 if [ "${part}" = e2e ]; then
   web_toolchain
+  # The specs open the built app, as people do: Vite's dev server serves every
+  # module on its own, which made each page load the slow part of a test. The
+  # web job checks the types.
+  step "web build" pnpm --filter @agent-workspace/web exec vite build
+  web_built=1
   step "web browser smoke${shard:+ (shard ${shard})}" run_browser_smoke
 fi
 echo "All checks passed (${areas}${CI_PART:+, ${part}${shard:+ ${shard}}})."
