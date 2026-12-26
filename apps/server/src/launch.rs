@@ -2138,14 +2138,38 @@ async fn start_launch(
     // names, else the profile's; its host runs it when it has one. Else a
     // connected runner for the harness, or the named agent connecting by
     // itself, is handed the task; else the built-in host runs it.
-    let agent = launch
-        .agent_account_id
-        .or_else(|| profile.as_ref().map(|profile| profile.actor_id));
-    if let Some(agent) = agent
-        && crate::hosts::dispatch::binding_of(crate::db::scoped(&state.pool), agent)
+    //
+    // A project's own worker, which a tag names, is no connected agent: the
+    // built-in host runs it. Handed the task, it would only be tagged again.
+    let named = match launch.agent_account_id {
+        Some(account) if is_worker(state, launch.project_id, account).await? => None,
+        named => named,
+    };
+    // The agent the launch names does the work; a harness's runner only
+    // when none is named.
+    let runner = named.or_else(|| {
+        harness
+            .as_deref()
+            .and_then(|harness| known.runner_for(harness))
+    });
+    let mut on_host = None;
+    for account in [
+        named,
+        profile.as_ref().map(|profile| profile.actor_id),
+        runner,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if crate::hosts::dispatch::binding_of(crate::db::scoped(&state.pool), account)
             .await?
             .is_some()
-    {
+        {
+            on_host = Some(account);
+            break;
+        }
+    }
+    if let Some(agent) = on_host {
         let settings = [
             ("harness", harness.clone()),
             ("model", overrides.model.clone()),
@@ -2166,13 +2190,6 @@ async fn start_launch(
         )
         .await;
     }
-    // The agent the launch names does the work; a harness's runner only
-    // when none is named.
-    let runner = launch.agent_account_id.or_else(|| {
-        harness
-            .as_deref()
-            .and_then(|harness| known.runner_for(harness))
-    });
     if let Some(runner) = runner {
         return hand_off(
             state, caller, launch, thread_id, runner, &prompt, &overrides,
@@ -2223,6 +2240,17 @@ async fn start_launch(
     mark_started(&mut transaction, caller, launch, run_id, thread_id, None).await?;
     transaction.commit().await?;
     Ok(run_id)
+}
+
+/// Whether the account is a built-in worker of the space.
+async fn is_worker(state: &AppState, space_id: Uuid, account: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM execution_workers WHERE project_id = $1 AND actor_id = $2)",
+    )
+    .bind(space_id)
+    .bind(account)
+    .fetch_one(crate::db::scoped(&state.pool))
+    .await?)
 }
 
 /// The launch started run `run_id` in its thread.
@@ -2391,7 +2419,7 @@ async fn hand_off(
         text.push_str(&format!("\n\nSettings: {}", settings.join(" ")));
     }
     let actor_kind = crate::accounts::actor_kind_key(caller.actor_kind);
-    let outcome = crate::conversations::append_message_command(
+    let outcome = crate::conversations::append_message_command_with(
         state,
         crate::conversations::MessageCommandActor {
             automated: true,
@@ -2412,7 +2440,12 @@ async fn hand_off(
                 { "type": "text", "text": text }
             ]
         }),
+        &[],
         None,
+        crate::conversations::AppendExtras {
+            hand_off: true,
+            ..Default::default()
+        },
     )
     .await?;
     let message_id = outcome.body.message.id;
@@ -3228,7 +3261,8 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     })
     .bind(profile.as_ref().map(|profile| profile.id))
     .bind(payload.made_through_app)
-    // An agent with no profile is one a host runs: the launch goes to it.
+    // An agent with no profile is one a host runs, or the project's own
+    // worker (`start_launch` tells them apart).
     .bind(profile.is_none().then_some(payload.worker_actor_id))
     .execute(&mut *transaction)
     .await?

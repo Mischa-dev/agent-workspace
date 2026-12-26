@@ -465,6 +465,7 @@ async fn may_tell(
         reply_to_message_id: None,
         asker: Some(asker),
         while_working: None,
+        hand_off: false,
         by_hand: false,
     };
     let shape = wakes::Message {

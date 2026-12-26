@@ -96,6 +96,8 @@ pub(crate) struct NewMessage<'a> {
     pub asker: Option<Uuid>,
     /// What the sender wants of an agent that is at work here already.
     pub while_working: Option<WhileWorking>,
+    /// A launch's own message to its runner: it never starts a launch.
+    pub hand_off: bool,
 }
 
 /// What a message sent while an agent works is for (AWD-350). Left out, the
@@ -644,7 +646,7 @@ async fn launch_asked(
     considered: &[Considered],
     depth: i32,
 ) -> Result<(), AppError> {
-    if depth != 0 {
+    if depth != 0 || message.hand_off {
         return Ok(());
     }
     let in_channel = matches!(message.conversation_kind, "channel" | "thread");
@@ -1604,6 +1606,7 @@ pub(crate) async fn continue_conversation_in(
             reply_to_message_id: None,
             asker: Some(actor_id),
             while_working: None,
+            hand_off: false,
             by_hand: false,
         };
         let shape = wakes::Message {

@@ -752,6 +752,64 @@ async fn agents_are_made_by_managers_tagged_into_runs_and_turned_off() {
         "a turned-off agent launched"
     );
 
+    // Tagging the project's own worker starts one run on the built-in host.
+    // Handed to it as a message, the task would tag it again, and again.
+    let worker = sqlx::query_scalar::<_, Uuid>(
+        "SELECT worker.actor_id FROM execution_workers worker WHERE worker.project_id = $1 \
+         AND NOT EXISTS (SELECT 1 FROM agent_profiles profile \
+                         WHERE profile.execution_worker_id = worker.id)",
+    )
+    .bind(seed.project_id)
+    .fetch_one(&pool)
+    .await
+    .expect("the project's worker");
+    let sent = send(
+        &application,
+        owner,
+        "POST",
+        &format!("/api/v1/conversations/{channel}/messages"),
+        "tag-worker",
+        json!({"content": {"version": 1, "nodes": [
+            {"type": "text", "text": "Plan the tablet app, please "},
+            {"type": "mention", "actorId": worker}
+        ]}}),
+    )
+    .await;
+    assert_eq!(sent.0, StatusCode::CREATED, "{}", sent.1);
+    for _ in 0..3 {
+        jobs::run_due(&state, &jobs::default_registry(), &options())
+            .await
+            .expect("run the tag job");
+    }
+    // The message, and the prompt of its run, which tags nobody.
+    let (messages, tags) = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT count(*), count(*) FILTER (WHERE content::text LIKE '%' || $1::text || '%') \
+         FROM messages WHERE plain_text LIKE '%Plan the tablet app%'",
+    )
+    .bind(worker)
+    .fetch_one(&pool)
+    .await
+    .expect("messages");
+    assert_eq!(
+        (messages, tags),
+        (2, 1),
+        "tagging the worker tagged it again"
+    );
+    let started = sqlx::query_as::<_, (String, Option<String>, Option<Uuid>)>(
+        r#"
+        SELECT launch.state, launch.status_reason, worker.actor_id
+        FROM launches launch
+        LEFT JOIN agent_runs run ON run.id = launch.run_id
+        LEFT JOIN execution_workers worker ON worker.id = run.execution_worker_id
+        WHERE launch.source = 'tag' AND launch.agent_account_id = $1
+        "#,
+    )
+    .bind(worker)
+    .fetch_all(&pool)
+    .await
+    .expect("tag launches");
+    assert_eq!(started, [("started".to_owned(), None, Some(worker))]);
+
     // Harness registration is for workspace managers, and a command harness
     // needs the server owner's allowed folders.
     let harnesses = format!("/api/v1/organizations/{}/harnesses", seed.organization_id);
