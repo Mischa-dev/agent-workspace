@@ -279,8 +279,10 @@ describe('layout registry', () => {
     // its own saved views, made by people, not parts of the app. A new
     // sidebar or tab bar takes part in layouts: gate its entries on parts,
     // test it here, and add it to this list. Your own sidebar sections
-    // show only where a sidebar above shows talk.sidebar_sections.
+    // show only where a sidebar above shows talk.sidebar_sections; an
+    // agent's home and pinned agents only where it shows talk.agent_homes.
     expect(users).toEqual([
+      'agent-home/SidebarAgentHomes.tsx',
       'collections/CollectionPage.tsx',
       'conversations/SidebarSections.tsx',
       'shell/BuiltModuleRows.tsx',

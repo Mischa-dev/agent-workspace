@@ -31,6 +31,16 @@
   },
   {
     "kind": "change",
+    "name": "agent_home_pin_set",
+    "title": "Pin an agent"
+  },
+  {
+    "kind": "change",
+    "name": "agent_home_views_set",
+    "title": "Declare an agent's home views"
+  },
+  {
+    "kind": "change",
     "name": "agent_managers_set",
     "title": "Set agent managers"
   },

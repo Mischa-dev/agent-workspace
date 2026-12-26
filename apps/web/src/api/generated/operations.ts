@@ -30,17 +30,27 @@ export type ActivityEntry = { actor?: string | null; actorId?: string | null; at
 
 export type ActivityLine = { kind: string; occurredAt: string; parentRef?: string | null; payload: unknown; seq: number; stepRef?: string | null; summary: string }
 
+export type AgentActivityEntry = { at: string; changed: string[]; conversationId?: string | null; conversationKind?: string | null; conversationParentId?: string | null; place?: string | null; position: number; spaceId?: string | null; summary: string; thingId?: string | null; thingKind?: string | null; title?: string | null; type: string }
+
+export type AgentCard = { id: string; name: string }
+
 export type AgentChange = { action: string; at: string; by?: string | null; byName?: string | null; id: string; renamed?: AgentRenamed | null }
 
 export type AgentClaim = { claimedAt: string; expiresAt: string; key: string; note?: string | null; project: string; taskId: string; title: string }
 
 export type AgentConnection = { access: string; canRequestRuns: boolean; connectsThrough: string[]; lastError?: string | null; manageUrl: string; runtime: string; wakeups: boolean }
 
+export type AgentHomePanel = { module: string; panel: string }
+
+export type AgentHomeView = { href?: string | null; icon?: string | null; key: string; label: string; panel?: AgentHomePanel | null }
+
 export type AgentLine = { actorId: string; claims?: AgentClaim[]; connection?: AgentConnection | null; handle: string; lastCheckIn?: string | null; name: string; projects: AgentProject[]; replyRequests: ReplyLoad; status: string }
 
 export type AgentProject = { id: string; key: string; name: string; role?: string | null }
 
 export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: string; toName: string }
+
+export type AgentRunView = { conversationId?: string | null; createdAt: string; finishedAt?: string | null; id: string; spaceId?: string | null; state: string; statusLine?: string | null; taskId?: string | null; title: string; waitingOnRequestId?: string | null }
 
 export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null }
 
@@ -608,6 +618,8 @@ export type Offer = { hostId: string; hostName: string; offer: Record<string, un
 
 export type OnComputer = { hostAgentRef: string; hostId: string }
 
+export type OpenReply = { askedAt: string; conversationId: string; conversationKind: string; id: string; messageId: string; parentId?: string | null; place?: string | null; spaceId?: string | null; status: string }
+
 export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 
 export type OperationResult = { ids: string[]; op: string }
@@ -673,6 +685,8 @@ export type Piece = { actions?: string[]; fields?: string[]; groupBy?: string | 
 export type PieceType = "list" | "table" | "board" | "detail" | "fields" | "form" | "card" | "actions"
 
 export type PinItem = { id: string; kind: string; text: string; title: string }
+
+export type PinnedAgent = { agentId: string; chatId?: string | null; name: string }
 
 export type PlaceHit = { detail?: string | null; id: string; kind: string; path?: string | null; title: string }
 
@@ -1116,6 +1130,8 @@ export type WaitingPerson = { id: string; name: string }
 
 export type WaitingPullRequest = { checks: string; id: string; number: number; url: string }
 
+export type WaitingRequest = { mayAnswer: boolean; request: RequestView }
+
 export type WaitingTask = { live?: LiveWork | null; openCriteria: number; openSubtasks: number; person?: WaitingPerson | null; pullRequest?: WaitingPullRequest | null; since: string; taskId: string; waitingOn?: WaitingOn | null }
 
 export type WakeAccount = { id: string; name: string }
@@ -1178,6 +1194,8 @@ export type WorkingAnswer = { agent: Worker; asked: Asked; conversationId: strin
 
 export type WorkingClaim = { href: string; note?: string | null; startedAt: string; task: WorkedTask; worker: Worker }
 
+export type WorkingTask = { id: string; spaceId?: string | null; status?: string | null; title?: string | null; updatedAt: string }
+
 export type WorkspaceStoreView = { bucket: string; endpoint: string; pathStyle: boolean; prefix: string; region: string; storeId: string; verifiedAt: string }
 
 export type WorkspaceTemplateView = { builtIn: boolean; definition: unknown; description: string; id: string; name: string; savedAt?: string | null; savedBy?: string | null; whatItDoes: string[] }
@@ -1216,6 +1234,10 @@ export type AgentActionRunInput = { account?: string | null; actionId: string; h
 
 export type AgentActionRunOutput = { commandId: string; panel?: ModulePanelRef | null; reply?: Record<string, unknown> | null; state: string }
 
+export type AgentActivityListInput = { agent?: string | null; before?: number | null; limit?: number | null }
+
+export type AgentActivityListOutput = { agent: AgentCard; entries: AgentActivityEntry[]; nextBefore?: number | null; replies: OpenReply[]; runs: AgentRunView[]; tasks: WorkingTask[]; waiting: WaitingRequest[] }
+
 export type AgentConnectionGetInput = { agent?: string | null }
 
 export type AgentConnectionGetOutput = { agent: string; checks: Check[]; displayName: string; handle: string; reach: Reach; state: Standing }
@@ -1231,6 +1253,26 @@ export type AgentHelloAskOutput = { agent: string; conversationId: string; messa
 export type AgentHistoryListInput = { agent: string }
 
 export type AgentHistoryListOutput = { changes: AgentChange[] }
+
+export type AgentHomeGetInput = { agent?: string | null }
+
+export type AgentHomeGetOutput = { agent: AgentCard; chatId?: string | null; mayDeclareViews: boolean; pinned: boolean; views: AgentHomeView[]; viewsVersion: number }
+
+export type AgentHomeListInput = Record<string, never>
+
+export type AgentHomeListOutput = { agents: AgentCard[] }
+
+export type AgentHomePinListInput = Record<string, never>
+
+export type AgentHomePinListOutput = { agents: PinnedAgent[] }
+
+export type AgentHomePinSetInput = { agent: string; pinned: boolean; position?: number | null }
+
+export type AgentHomePinSetOutput = { agents: PinnedAgent[] }
+
+export type AgentHomeViewsSetInput = { agent?: string | null; expectedVersion?: number | null; views: AgentHomeView[] }
+
+export type AgentHomeViewsSetOutput = { views: AgentHomeView[]; viewsVersion: number }
 
 export type AgentListInput = { cursor?: string | null; includeDisabled?: boolean | null; limit?: number | null; projectId?: string | null; query?: string | null }
 
@@ -3441,10 +3483,16 @@ export type Operations = {
   activity_list: { input: ActivityListInput; output: ActivityListOutput }
   agent_action_get: { input: AgentActionGetInput; output: AgentActionGetOutput }
   agent_action_run: { input: AgentActionRunInput; output: AgentActionRunOutput }
+  agent_activity_list: { input: AgentActivityListInput; output: AgentActivityListOutput }
   agent_connection_get: { input: AgentConnectionGetInput; output: AgentConnectionGetOutput }
   agent_create: { input: AgentCreateInput; output: AgentCreateOutput }
   agent_hello_ask: { input: AgentHelloAskInput; output: AgentHelloAskOutput }
   agent_history_list: { input: AgentHistoryListInput; output: AgentHistoryListOutput }
+  agent_home_get: { input: AgentHomeGetInput; output: AgentHomeGetOutput }
+  agent_home_list: { input: AgentHomeListInput; output: AgentHomeListOutput }
+  agent_home_pin_list: { input: AgentHomePinListInput; output: AgentHomePinListOutput }
+  agent_home_pin_set: { input: AgentHomePinSetInput; output: AgentHomePinSetOutput }
+  agent_home_views_set: { input: AgentHomeViewsSetInput; output: AgentHomeViewsSetOutput }
   agent_list: { input: AgentListInput; output: AgentListOutput }
   agent_managers_set: { input: AgentManagersSetInput; output: AgentManagersSetOutput }
   agent_offer_list: { input: AgentOfferListInput; output: AgentOfferListOutput }

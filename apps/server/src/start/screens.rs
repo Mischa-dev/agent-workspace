@@ -217,6 +217,7 @@ impl Page {
                 reads.extend([
                     op("agent_list", json!({ "limit": 100 })),
                     op("host_list", json!({})),
+                    op("agent_home_list", json!({})),
                 ]);
                 if let Some(space) = known.own_space {
                     reads.push(get(format!("/api/v1/projects/{space}/external-agents")));
@@ -324,6 +325,8 @@ impl Page {
             op("profile_avatar_list", json!({})),
             op("status_list", json!({ "accounts": [known.account] })),
             op("sidebar_list", json!({})),
+            // The agents pinned in the sidebar (the agent_home module).
+            op("agent_home_pin_list", json!({})),
             op("setting_list", json!({})),
             get("/api/v1/notification-settings".into()),
             get("/api/v1/account/appearance".into()),

@@ -1016,6 +1016,20 @@ pub static USUAL_MEMBERS_CHANGED: EventType = signal(
     "Who a workspace's new projects start with changed",
 );
 
+// --- agent homes ---------------------------------------------------------
+pub static AGENT_HOME_PINS_CHANGED: EventType = signal(
+    "agent_home.pins_changed",
+    "agent_home",
+    None,
+    "Someone's pinned agents changed",
+);
+pub static AGENT_HOME_VIEWS_CHANGED: EventType = fact(
+    "agent_home.views_changed",
+    "agent_home",
+    None,
+    "An agent changed the views in its home",
+);
+
 // --- inbox -----------------------------------------------------------------
 pub static NOTIFICATION_CHANGED: EventType = signal(
     "notification.changed",
@@ -1165,6 +1179,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &NOTIFICATION_KEYWORDS_CHANGED,
         &SERVER_FIRST_LOOK_CHANGED,
         &SIDEBAR_CHANGED,
+        &AGENT_HOME_PINS_CHANGED,
+        &AGENT_HOME_VIEWS_CHANGED,
         &SAVED_SEARCHES_CHANGED,
         &FOLLOWS_CHANGED,
         &INBOX_VIEWS_CHANGED,

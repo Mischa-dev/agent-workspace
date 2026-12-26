@@ -8,6 +8,8 @@ import { thingHref } from '../app/thingHref'
 import { AgentReach } from '../agents/AgentReach'
 import { useHomeExperience } from '../experience/layout'
 import { Avatar, Banner, ButtonLink, EmptyState, TextField, actorKind, countLabel, faceColor, formatRelative } from '../ui'
+import { useAgentsWithHomes } from '../agent-home/api'
+import { agentHomePath } from '../agent-home/paths'
 import type { DirectOverview } from './api'
 import './agentDirectory.css'
 
@@ -15,6 +17,8 @@ import './agentDirectory.css'
 export default function AgentDirectory({ overview }: { overview: DirectOverview }) {
   const [filter, setFilter] = useState('')
   const experience = useHomeExperience()
+  // An agent's row opens its home where homes are on: its chat first, then Activity and views.
+  const withHomes = useAgentsWithHomes()
   const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
   const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
   const agents = [...new Map(people.filter((person) => actorKind(person.kind) === 'agent').map((person) => [person.id, person])).values()]
@@ -52,8 +56,13 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
             const answering = agent?.replyRequests.answering ?? 0
             const waiting = agent?.replyRequests.waiting ?? 0
             const chat = messages.find((dm) => dm.members.some((member) => member.id === person.id))
-            const to = chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages/new?to=${encodeURIComponent(person.id)}`)
-            const canMessage = chat || overview.capabilities.startConversation
+            // A home lives in this workspace: an agent met through another
+            // one keeps its DM link.
+            const home = withHomes?.has(person.id) ?? false
+            const to = home
+              ? here(agentHomePath(person.id))
+              : chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages/new?to=${encodeURIComponent(person.id)}`)
+            const canMessage = home || chat || overview.capabilities.startConversation
             const shared = agent?.projects.filter((project) => project.id !== overview.workspaceSpaceId)
             const presence = overview.agents[person.id]
             const working = Boolean(claim || answering)

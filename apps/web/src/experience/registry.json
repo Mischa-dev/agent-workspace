@@ -418,6 +418,13 @@
       "default": true
     },
     {
+      "id": "talk.agent_homes",
+      "group": "talk",
+      "label": "Agent homes",
+      "description": "Pinning agents in Messages. A pinned agent opens as its own place: its chat, side chats, Activity and the views it adds.",
+      "default": true
+    },
+    {
       "id": "talk.replies",
       "group": "talk",
       "label": "Replies",
