@@ -11,6 +11,8 @@ export default {
       space: 'project',
       page: () => import('./ProjectOverviewPage').then((module) => ({ default: module.ProjectOverviewPage })),
     },
+    // A connected module's tab in this space (M1.14): its panel, drawn in Workspace's blocks.
+    { path: '/projects/:projectId/apps/:moduleId/:panel', space: 'project', page: () => import('../modules/panels/ModulePanelPage') },
   ],
   sidebar: [{ id: 'docs', space: 'project', rank: 20, part: 'area.docs', icon: 'folder', label: 'Docs', path: '/docs' }],
   capture: [{ id: 'project', label: 'New project', icon: 'plus', path: '/projects/new' }],

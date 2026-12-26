@@ -185,6 +185,11 @@ impl Page {
                 in_space(""),
                 in_space("/layout"),
                 op("module_list", json!({ "projectId": space })),
+                // Connected modules' tabs in the sidebar.
+                op(
+                    "module_panel_list",
+                    json!({ "slot": "space.tab", "spaceId": space }),
+                ),
             ]);
         }
 
@@ -201,6 +206,8 @@ impl Page {
                     "/api/v1/projects?limit=100&workspaceId={workspace}"
                 )),
                 get(format!("/api/v1/organizations/{workspace}/onboarding")),
+                // Connected modules' cards.
+                op("module_panel_list", json!({ "slot": "home.card" })),
             ]),
             (["inbox"], _) if self.query.is_empty() => reads.extend([
                 get("/api/v1/inbox?view=inbox&category=all&limit=50".into()),
@@ -313,6 +320,10 @@ impl Page {
                 in_project("/conversation-sidebar"),
                 in_project("/collections"),
                 op("module_list", json!({ "projectId": unfolded })),
+                op(
+                    "module_panel_list",
+                    json!({ "slot": "space.tab", "spaceId": unfolded }),
+                ),
             ]);
         }
         if let Some(collection) = known.tasks_collection {

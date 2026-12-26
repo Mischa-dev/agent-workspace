@@ -26,6 +26,8 @@ import {
   showToast,
 } from '../../ui'
 
+import { PanelHost } from '../../modules/panels/PanelHost'
+import { useModulePanels, type PanelEntry } from '../../modules/panels/usePanels'
 import './modules.css'
 
 // M1.12: Settings › Modules › Installed › Connected. Outside apps installed
@@ -66,6 +68,9 @@ export function ConnectedModules({ workspaceId }: { workspaceId: string }) {
   const [connecting, setConnecting] = useState(false)
   const [reviewing, setReviewing] = useState<Connected | null>(null)
   const [revoking, setRevoking] = useState<Connected | null>(null)
+  // An app's own settings (its `settings.module` panels), opened from its menu.
+  const settingsPanels = useModulePanels('settings.module', { workspaceId })
+  const [settingUp, setSettingUp] = useState<PanelEntry | null>(null)
   const settle = () => {
     void refreshLayouts(queryClient)
     void invalidateOps(queryClient, [...LIST], workspaceId)
@@ -148,6 +153,13 @@ export function ConnectedModules({ workspaceId }: { workspaceId: string }) {
                   ) : null}
                   <Menu
                     items={[
+                      ...settingsPanels.panels
+                        .filter((panel) => panel.moduleId === module.moduleId)
+                        .map((panel) => ({
+                          label: `${panel.title}…`,
+                          icon: 'settings' as const,
+                          onSelect: () => window.requestAnimationFrame(() => setSettingUp(panel)),
+                        })),
                       ...(module.pending
                         ? [{ label: 'Review changes…', icon: 'checklist' as const, onSelect: () => window.requestAnimationFrame(() => setReviewing(module)) }]
                         : []),
@@ -224,6 +236,19 @@ export function ConnectedModules({ workspaceId }: { workspaceId: string }) {
           pending={reviewing.pending}
           workspaceId={workspaceId}
         />
+      ) : null}
+      {settingUp ? (
+        <Dialog onClose={() => setSettingUp(null)} open title={settingUp.title} width={560}>
+          <PanelHost
+            label={settingUp.title}
+            onClose={() => setSettingUp(null)}
+            onDone={({ message }) => {
+              setSettingUp(null)
+              if (message) showToast({ tone: 'success', title: message })
+            }}
+            place={{ moduleId: settingUp.moduleId, panel: settingUp.panel, workspaceId }}
+          />
+        </Dialog>
       ) : null}
       <ConfirmDialog
         busy={revoke.isPending}

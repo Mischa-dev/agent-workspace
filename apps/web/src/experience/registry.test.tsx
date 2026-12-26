@@ -284,6 +284,8 @@ describe('layout registry', () => {
       'collections/CollectionPage.tsx',
       'conversations/SidebarSections.tsx',
       'shell/BuiltModuleRows.tsx',
+      // A connected module's tabs: each is the part `panel.<module>.<panel>`, filtered by useModulePanels.
+      'shell/ModulePanelRows.tsx',
       'shell/PlaceTabs.tsx',
       'shell/ProjectPlaces.tsx',
       'shell/ProjectTabs.tsx',

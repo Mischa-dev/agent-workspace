@@ -14,6 +14,7 @@ import { SidebarLink, type SidebarAttention } from './SidebarParts'
 
 const PinnedViews = lazy(() => import('./PinnedViews'))
 const BuiltModuleRows = lazy(() => import('./BuiltModuleRows'))
+const ModulePanelRows = lazy(() => import('./ModulePanelRows'))
 const ProjectsInside = lazy(() => import('./ProjectsInside'))
 
 const attentionMarks: Partial<Record<SidebarThread['attention'], SidebarAttention>> = {
@@ -75,6 +76,7 @@ export function ProjectPlaces({
       ))}
       <Suspense fallback={null}>
         <BuiltModuleRows onNavigate={onNavigate} project={project} />
+        <ModulePanelRows onNavigate={onNavigate} project={project} />
         {experience.shows('area.tasks') ? <PinnedViews inside={inside} onNavigate={onNavigate} projectId={project.id} /> : null}
       </Suspense>
       {chat

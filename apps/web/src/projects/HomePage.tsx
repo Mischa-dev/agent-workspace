@@ -27,6 +27,7 @@ import '../styles/pages.css'
 
 // Home as the conversation list, when only chat is on (C2.40).
 const ChatHome = lazy(() => import('./ChatHome'))
+const ModulePanelCards = lazy(() => import('../modules/panels/ModulePanelCards'))
 // One question at a time, for the looks that choose it.
 const HomeDeck = lazyPart(() => import('./HomeDeck'))
 
@@ -70,6 +71,11 @@ export function HomePage() {
         </Banner>
       ) : null}
       {workspace ? <SetupCard organizationId={workspace.id} /> : null}
+      {workspace ? (
+        <Suspense fallback={null}>
+          <ModulePanelCards experience={experience} workspaceId={workspace.id} />
+        </Suspense>
+      ) : null}
       {chatOnly ? (
         <Suspense fallback={<ListSkeleton label="Loading your conversations" rows={4} />}>
           <ChatHome />
