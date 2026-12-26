@@ -306,7 +306,7 @@ mod tests {
             json!({
                 "type": "object",
                 "properties": {
-                    "maximum": {"type": "integer", "description": "(minimum: 1, maximum: 20)"},
+                    "maximum": {"type": "integer", "description": "(maximum: 20, minimum: 1)"},
                     "names": {"type": "array", "minItems": 1,
                               "description": "Who. (maxItems: 8)",
                               "items": {"type": "string", "description": "(maxLength: 5)"}},

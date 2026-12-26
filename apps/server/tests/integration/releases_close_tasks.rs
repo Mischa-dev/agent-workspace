@@ -138,21 +138,21 @@ async fn a_reported_release_closes_what_nothing_holds() {
 
     let finished = task(&world, "WORK", "Finished").await;
     let asked = task(&world, "WORK", "Someone was asked").await;
-    let partly = task(&world, "WORK", "Partly checked").await;
+    let unchecked = task(&world, "WORK", "Not checked yet").await;
     let going = task(&world, "WORK", "Still going").await;
     let later = task(&world, "WORK", "Finished later").await;
     give(&world, finished, rook.actor).await;
-    let (_, version) = standing(&world, partly).await;
+    let (_, version) = standing(&world, unchecked).await;
     owner(
         &world,
         "task_criteria_update",
-        json!({ "taskId": partly, "expectedVersion": version, "operations": [
-            { "op": "add", "text": "It works", "completed": true },
+        json!({ "taskId": unchecked, "expectedVersion": version, "operations": [
+            { "op": "add", "text": "It works" },
             { "op": "add", "text": "Someone looked" },
         ] }),
     )
     .await;
-    for done in [finished, asked, partly] {
+    for done in [finished, asked, unchecked] {
         moved(&world, rook, done, "review").await;
     }
     give(&world, asked, world.owner.actor).await;
@@ -178,7 +178,7 @@ async fn a_reported_release_closes_what_nothing_holds() {
     );
 
     let mut notes = Vec::new();
-    for named in [finished, asked, partly, going, later] {
+    for named in [finished, asked, unchecked, going, later] {
         notes.push(format!("Do it ({}) (#1)", key(&world, named).await));
     }
     let reported = call(
@@ -201,7 +201,7 @@ async fn a_reported_release_closes_what_nothing_holds() {
 
     assert_eq!(category(&world, finished).await, "completed");
     assert_eq!(category(&world, asked).await, "review");
-    assert_eq!(category(&world, partly).await, "verification");
+    assert_eq!(category(&world, unchecked).await, "verification");
     assert_eq!(category(&world, going).await, "started");
     assert_eq!(category(&world, later).await, "review");
     let listed = call(&world, rook, "release_list", json!({ "space": space })).await;
@@ -216,8 +216,16 @@ async fn a_reported_release_closes_what_nothing_holds() {
     };
     assert_eq!(outcome(finished), (json!("closed"), Value::Null));
     assert_eq!(outcome(asked), (json!("waiting"), json!("person")));
-    assert_eq!(outcome(partly), (json!("waiting"), json!("criteria")));
+    assert_eq!(outcome(unchecked), (json!("waiting"), json!("criteria")));
     assert_eq!(outcome(later), (json!("left"), Value::Null));
+    // A space is named by its key as well as its id.
+    let key: String = sqlx::query_scalar("SELECT project_key FROM projects WHERE id = $1")
+        .bind(space)
+        .fetch_one(world.pool())
+        .await
+        .expect("key");
+    let by_key = call(&world, rook, "release_list", json!({ "space": key })).await;
+    assert_eq!(by_key["releases"], listed["releases"]);
 
     // The person looks and hands it back: it closes without another release.
     give(&world, asked, rook.actor).await;

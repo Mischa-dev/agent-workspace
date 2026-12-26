@@ -8158,7 +8158,7 @@
           },
           {
             "const": "criteria",
-            "description": "Some of its criteria are ticked and some aren't.",
+            "description": "Some of its criteria aren't ticked.",
             "type": "string"
           },
           {
