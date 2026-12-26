@@ -55,6 +55,11 @@
   margin: 0;
 }
 
+.aw-agenttile__name .aw-agenttile__about {
+  margin-top: var(--space-1);
+  color: var(--content-fg);
+}
+
 .aw-agenttile__facts {
   grid-column-end: -2;
 }

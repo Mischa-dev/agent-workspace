@@ -19,6 +19,7 @@ pub mod asker;
 pub(crate) mod live;
 pub mod ops;
 pub mod reach;
+pub mod ready;
 pub(crate) mod room;
 pub(crate) mod working;
 
@@ -96,6 +97,8 @@ pub(crate) struct NewMessage<'a> {
     pub asker: Option<Uuid>,
     /// What the sender wants of an agent that is at work here already.
     pub while_working: Option<WhileWorking>,
+    /// A launch's own message to its runner: it never starts a launch.
+    pub hand_off: bool,
 }
 
 /// What a message sent while an agent works is for (AWD-350). Left out, the
@@ -644,7 +647,7 @@ async fn launch_asked(
     considered: &[Considered],
     depth: i32,
 ) -> Result<(), AppError> {
-    if depth != 0 {
+    if depth != 0 || message.hand_off {
         return Ok(());
     }
     let in_channel = matches!(message.conversation_kind, "channel" | "thread");
@@ -1357,6 +1360,8 @@ pub struct ReplyRequestView {
     pub updated_at: String,
     /// When the agent last used any of its connections.
     pub agent_last_seen_at: Option<String>,
+    /// While it waits: whether the agent can pick it up at all (`reach`).
+    pub agent_reach: Option<reach::Reach>,
     /// Where the agent answers a channel tag: the thread started from the
     /// message, once the agent picked it up.
     pub thread_id: Option<Uuid>,
@@ -1489,7 +1494,7 @@ pub(crate) async fn timeline_requests(
     .fetch_optional(crate::db::scoped(pool))
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
-    let views = rows
+    let mut views: Vec<ReplyRequestView> = rows
         .into_iter()
         .map(|row| ReplyRequestView {
             id: row.id,
@@ -1509,6 +1514,7 @@ pub(crate) async fn timeline_requests(
             progress_at: row.progress_at,
             updated_at: row.updated_at,
             agent_last_seen_at: row.agent_last_seen_at,
+            agent_reach: None,
             thread_id: row.thread_id,
             follows_request_id: row.follows_request_id,
             unresponsive_at: row.unresponsive_at,
@@ -1523,7 +1529,134 @@ pub(crate) async fn timeline_requests(
             steps: row.steps,
         })
         .collect();
+    add_reach(pool, conversation_id, &mut views).await?;
+    views.extend(unstarted(pool, conversation_id, viewer_actor_id).await?);
     Ok((views, remaining))
+}
+
+/// Say on each request still waiting whether its agent can pick it up.
+async fn add_reach(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    views: &mut [ReplyRequestView],
+) -> Result<(), AppError> {
+    let mut waiting: Vec<Uuid> = views
+        .iter()
+        .filter(|view| view.status == "pending")
+        .map(|view| view.agent.id)
+        .collect();
+    waiting.sort_unstable();
+    waiting.dedup();
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let (workspace, reached) = crate::db::scoped_one(pool, async |connection| {
+        // `None` for a DM or group kept in no workspace.
+        let workspace = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT NULLIF(workspace_id, direct_scope_id()) FROM conversations \
+             -- visibility: where the conversation just read for the viewer is kept\n \
+             WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten();
+        Ok::<_, AppError>((
+            workspace,
+            reach::reach_of(connection, workspace, &waiting).await?,
+        ))
+    })
+    .await?;
+    for view in views.iter_mut().filter(|view| view.status == "pending") {
+        view.agent_reach = reached
+            .iter()
+            .find(|(account, _)| *account == view.agent.id)
+            .map(|(_, reached)| reached.reach)
+            // Outside any workspace, only some of its connections are seen
+            // from here: none of them having been in touch proves nothing.
+            .filter(|reach| workspace.is_some() || *reach != reach::Reach::NeverConnected);
+    }
+    Ok(())
+}
+
+#[derive(FromRow)]
+struct UnstartedRow {
+    id: Uuid,
+    message_id: Uuid,
+    agent_id: Uuid,
+    agent_name: String,
+    agent_handle: String,
+    reason: Option<String>,
+    updated_at: String,
+    thread_id: Option<Uuid>,
+}
+
+/// Runs a tag here asked for that never started, each shown like a request
+/// with the status `not_started` and the reason: a tag is never met with
+/// silence (AWD-363).
+async fn unstarted(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    viewer_actor_id: Uuid,
+) -> Result<Vec<ReplyRequestView>, AppError> {
+    let rows = sqlx::query_as::<_, UnstartedRow>(
+        r#"
+        SELECT launch.id, tagged.id AS message_id, agent.id AS agent_id,
+               named.display_name AS agent_name, named.handle AS agent_handle,
+               launch.status_reason AS reason, launch.updated_at::text AS updated_at,
+               NULLIF(launch.conversation_id, tagged.conversation_id) AS thread_id
+        FROM launches launch
+        JOIN messages tagged ON tagged.id = launch.source_message_id
+        LEFT JOIN agent_profiles profile ON profile.id = launch.agent_profile_id
+        JOIN actors agent ON agent.id = COALESCE(launch.agent_account_id, profile.actor_id)
+        CROSS JOIN LATERAL place_profile(tagged.project_id, agent.id) named
+        WHERE launch.source = 'tag' AND launch.state IN ('failed', 'cancelled')
+          AND (tagged.conversation_id = $1 OR launch.conversation_id = $1)
+          AND tagged.removed_at IS NULL
+          AND conversation_visible_to($1, $2)
+        ORDER BY launch.created_at DESC, launch.id
+        LIMIT 20
+        "#,
+    )
+    .bind(conversation_id)
+    .bind(viewer_actor_id)
+    .fetch_all(crate::db::scoped(pool))
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ReplyRequestView {
+            id: row.id,
+            message_id: row.message_id,
+            agent: ActorView {
+                id: row.agent_id,
+                kind: "execution_worker".to_owned(),
+                display_name: row.agent_name,
+                handle: row.agent_handle,
+                avatar_url: None,
+            },
+            required: true,
+            mentioned: true,
+            status: "not_started".to_owned(),
+            reason: row.reason,
+            progress: None,
+            progress_at: None,
+            settled_at: Some(row.updated_at.clone()),
+            updated_at: row.updated_at,
+            agent_last_seen_at: None,
+            agent_reach: None,
+            thread_id: row.thread_id,
+            follows_request_id: None,
+            unresponsive_at: None,
+            while_working: None,
+            queued: false,
+            generation: 0,
+            claimed_at: None,
+            reply_message_id: None,
+            draft: None,
+            step_count: 0,
+            steps: serde_json::json!([]),
+        })
+        .collect())
 }
 
 /// What `continue_conversation_in` did.
@@ -1604,6 +1737,7 @@ pub(crate) async fn continue_conversation_in(
             reply_to_message_id: None,
             asker: Some(actor_id),
             while_working: None,
+            hand_off: false,
             by_hand: false,
         };
         let shape = wakes::Message {

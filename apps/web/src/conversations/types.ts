@@ -265,6 +265,8 @@ export type ReplyRequestStatus =
   | 'released'
   | 'expired'
   | 'cancelled'
+  /** A tag asked for a run that never started; `reason` says why. */
+  | 'not_started'
 
 export type ReplyRequest = {
   id: string
@@ -278,6 +280,8 @@ export type ReplyRequest = {
   progressAt?: string | null
   updatedAt: string
   agentLastSeenAt: string | null
+  /** While it waits: whether the agent can pick it up at all. */
+  agentReach?: AgentReachKey | null
   /** A channel tag is answered in this thread, once the agent picks it up. */
   threadId?: string | null
   /** A follow-up queued behind the request the agent is working on. */
@@ -296,6 +300,9 @@ export type ReplyRequest = {
   steps?: LiveStep[]
   stepCount?: number
 }
+
+/** How an agent can be reached: see `AgentReach`. */
+export type AgentReachKey = 'online' | 'asleep' | 'offline' | 'never_connected' | 'off'
 
 /** How a message sent while an agent works reaches it. */
 export type WhileWorking = 'steer' | 'queue'

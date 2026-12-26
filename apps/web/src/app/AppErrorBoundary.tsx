@@ -4,19 +4,20 @@ import { reportError } from '../telemetry/reportErrors'
 import { Button } from '../ui'
 import { failingComponent } from './failingComponent'
 import { CURRENT_WORKSPACE, workspaceHref } from './href'
+import { reloadBringsIt, reloadForCode } from './missingCode'
 
 type Props = {
   children: ReactNode
   /** The page's address: going somewhere else clears the error, so Back and links work again. */
   resetKey?: string
 }
-type State = { failed: boolean }
+type State = { failed: boolean; reloading?: boolean }
 
 export class AppErrorBoundary extends Component<Props, State> {
   state: State = { failed: false }
 
-  static getDerivedStateFromError(): State {
-    return { failed: true }
+  static getDerivedStateFromError(error: unknown): State {
+    return { failed: true, reloading: reloadBringsIt(error) }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -24,10 +25,11 @@ export class AppErrorBoundary extends Component<Props, State> {
     // component that threw and the route path. No props, state or bodies.
     const component = failingComponent(info.componentStack)
     reportError(error.message || error.name, component ? `react:${component}` : 'react')
+    if (this.state.reloading) reloadForCode()
   }
 
   componentDidUpdate(previous: Props) {
-    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false })
+    if (this.state.failed && previous.resetKey !== this.props.resetKey) this.setState({ failed: false, reloading: false })
   }
 
   private readonly retry = () => {
@@ -35,6 +37,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   render() {
+    if (this.state.reloading) return <main aria-busy="true" className="aw-boot" />
     if (this.state.failed) {
       return (
         <main className="aw-boot">

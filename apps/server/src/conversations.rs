@@ -1566,6 +1566,9 @@ pub(crate) struct AppendExtras {
     pub(crate) links: Vec<crate::link_attachments::CleanLink>,
     /// What it is for where an agent is at work already (AWD-350).
     pub(crate) while_working: Option<replies::WhileWorking>,
+    /// A launch wrote it to hand its task to a runner: it asks the runner,
+    /// and starts no launch itself, or the two would go round for ever.
+    pub(crate) hand_off: bool,
 }
 
 /// `append_message_command` with files the sender uploaded to this
@@ -2088,6 +2091,7 @@ pub(crate) async fn append_message_command_with(
                 && actor.run_id.is_none(),
             asker: None,
             while_working: extras.while_working,
+            hand_off: extras.hand_off,
         },
     ))
     .await?;

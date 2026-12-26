@@ -52,6 +52,7 @@ export function MessageEditor({
   onSaved,
   searchActors,
   searchWorkItems,
+  spaceId,
 }: {
   conversationId: string
   expectedRevision: number
@@ -60,6 +61,8 @@ export function MessageEditor({
   onSaved: (entry: ConversationTimelineEntry) => void
   searchActors: (query: string) => Promise<ConversationActor[]>
   searchWorkItems?: (query: string) => Promise<ConversationWorkItemReference[]>
+  /** The space of the conversation; none for a DM or group. */
+  spaceId?: string
 }) {
   const [draft] = useState(() => draftFromContent(message))
   return (
@@ -89,6 +92,7 @@ export function MessageEditor({
       }}
       placeholder="Edit message"
       searchActors={searchActors}
+      spaceId={spaceId}
       searchWorkItems={searchWorkItems}
       submitIcon="check"
       submitLabel="Save"

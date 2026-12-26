@@ -8158,7 +8158,7 @@
           },
           {
             "const": "criteria",
-            "description": "Some of its criteria are ticked and some aren't.",
+            "description": "Some of its criteria aren't ticked.",
             "type": "string"
           },
           {
@@ -12121,6 +12121,56 @@
         ],
         "type": "object"
       },
+      "NotReady": {
+        "description": "Why an agent won't answer you now.",
+        "oneOf": [
+          {
+            "const": "turned_off",
+            "description": "It is paused or turned off.",
+            "type": "string"
+          },
+          {
+            "const": "never_connected",
+            "description": "It has never been in touch.",
+            "type": "string"
+          },
+          {
+            "const": "not_running",
+            "description": "It isn't in touch and nothing here can wake it.",
+            "type": "string"
+          },
+          {
+            "const": "takes_no_requests",
+            "description": "It doesn't answer messages.",
+            "type": "string"
+          },
+          {
+            "const": "not_for_you",
+            "description": "Its settings don't let you ask it.",
+            "type": "string"
+          },
+          {
+            "const": "cant_start_runs",
+            "description": "It starts a run, and your role here can't start runs.",
+            "type": "string"
+          },
+          {
+            "const": "no_account",
+            "description": "It starts a run, and there is no signed-in account of yours to\nrun it on.",
+            "type": "string"
+          },
+          {
+            "const": "no_repository",
+            "description": "It starts a run, and its space has no code repository to work in.",
+            "type": "string"
+          },
+          {
+            "const": "not_picking_up",
+            "description": "It was told of its latest messages and picked none of them up.",
+            "type": "string"
+          }
+        ]
+      },
       "NotificationLine": {
         "properties": {
           "at": {
@@ -14694,6 +14744,69 @@
           "none"
         ],
         "type": "string"
+      },
+      "ReadyAgent": {
+        "description": "One agent, as the caller could ask it now.",
+        "properties": {
+          "about": {
+            "description": "What it is for, in a few words.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "canAnswer": {
+            "description": "Whether tagging it now should get you an answer.",
+            "type": "boolean"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "description": "When it was last in touch, to within five minutes.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "reach": {
+            "$ref": "#/components/schemas/Reach",
+            "description": "online, asleep (it starts when asked), offline, never_connected or off."
+          },
+          "reason": {
+            "description": "Why not, in words.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotReady"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not."
+          }
+        },
+        "required": [
+          "accountId",
+          "name",
+          "handle",
+          "reach",
+          "canAnswer"
+        ],
+        "type": "object"
       },
       "ReadyLine": {
         "properties": {
@@ -31748,6 +31861,356 @@
           "agents"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_ready_list": {
+      "post": {
+        "description": "Before you ask or tag an agent: what each one is for, whether it can answer you now, and in words why not (it isn't running, it is set to answer only some people, it hasn't picked up its latest messages, or you have no signed-in account to run it on). Pass spaceId for every agent in a space, or accounts for the ones you name.",
+        "operationId": "agent_ready_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accounts": {
+                    "description": "Only these agents, at most 50. Accounts that aren't agents here are\nleft out of the answer. Left out: every agent in `spaceId`.",
+                    "items": {
+                      "description": "an id, or a link to it",
+                      "maxLength": 2048,
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "Only agents that work in this space.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "AgentReadyListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "agents": {
+                              "description": "Those that can answer you first, each part by name.",
+                              "items": {
+                                "$ref": "#/components/schemas/ReadyAgent"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "agents"
+                          ],
+                          "title": "AgentReadyListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "agents": {
+                              "description": "Those that can answer you first, each part by name.",
+                              "items": {
+                                "$ref": "#/components/schemas/ReadyAgent"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "agents"
+                          ],
+                          "title": "AgentReadyListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "See which agents can answer you now",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/agent_recipe_list": {
