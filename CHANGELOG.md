@@ -15,6 +15,11 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **See which agent to tag.** Typing @ shows what each agent is for and
+  offers the ones that can't answer you now last, with the reason. A tag
+  that gets nowhere says why under the message. Whoever manages an agent
+  writes what it is for on the agent's page. Agents read the same with
+  `agent_ready_list`.
 - **Tagging a project's own worker starts one run.** It posted your message
   to the thread again and again, as you, until the send limit stopped it.
 - **Who new projects start with.** Members settings has a list of people and

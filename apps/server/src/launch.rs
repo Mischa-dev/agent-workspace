@@ -1931,6 +1931,9 @@ pub(crate) fn failure_reason(error: &AppError) -> String {
         AppError::ExecutionProfileRequired => {
             "No signed-in provider account for this harness; sign in under your accounts and launch again.".to_owned()
         }
+        AppError::RepositoryChoiceRequired { repository_ids } if repository_ids.is_empty() => {
+            "The project has no code repository to work in; connect one in its settings.".to_owned()
+        }
         AppError::RepositoryChoiceRequired { .. } => {
             "The project has several repositories; pick one in the environment or the project's run settings.".to_owned()
         }
@@ -1980,27 +1983,31 @@ async fn start_or_record(
             Ok(None)
         }
         Err(error) => {
+            let mut transaction = crate::db::scoped_tx(&state.pool).await?;
             finish_launch(
-                &state.pool,
+                &mut transaction,
                 launch.id,
                 "failed",
                 &failure_reason(&error),
                 None,
             )
             .await?;
+            transaction.commit().await?;
             Ok(None)
         }
     }
 }
 
+/// Ends a launch that never started. One a tag asked for says so under the
+/// message (`replies::timeline_requests`), so open pages read it again.
 async fn finish_launch(
-    executor: impl PgExecutor<'_>,
+    transaction: &mut Transaction<'_, Postgres>,
     launch_id: Uuid,
     state: &str,
     reason: &str,
     cancelled_by: Option<Uuid>,
 ) -> Result<bool, AppError> {
-    Ok(sqlx::query(
+    let ended = sqlx::query(
         r#"
         UPDATE launches
         SET state = $2, status_reason = $3, cancelled_by_actor_id = $4, updated_at = now()
@@ -2011,10 +2018,37 @@ async fn finish_launch(
     .bind(state)
     .bind(reason.chars().take(500).collect::<String>())
     .bind(cancelled_by)
-    .execute(executor)
+    .execute(&mut **transaction)
     .await?
     .rows_affected()
-        == 1)
+        == 1;
+    if ended {
+        tell_tag_ended(transaction, launch_id).await?;
+    }
+    Ok(ended)
+}
+
+/// Has pages open on the message that tagged an agent, and on the thread its
+/// run was to be in, read the message's status lines again. Nothing for a
+/// launch no tag asked for.
+async fn tell_tag_ended(
+    transaction: &mut Transaction<'_, Postgres>,
+    launch_id: Uuid,
+) -> Result<(), AppError> {
+    let tagged = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
+        "SELECT COALESCE(message.project_id, direct_scope_id()), message.conversation_id, \
+                launch.conversation_id \
+         -- visibility: the places of an event, which carries no content\n \
+         FROM launches launch JOIN messages message ON message.id = launch.source_message_id \
+         WHERE launch.id = $1 AND launch.source = 'tag'",
+    )
+    .bind(launch_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some((place, conversation, thread)) = tagged {
+        crate::replies::notify_request(transaction, place, conversation, thread).await?;
+    }
+    Ok(())
 }
 
 async fn set_reason(
@@ -2840,7 +2874,7 @@ async fn cancel_from_queue(
     reason: &str,
 ) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    if finish_launch(&mut *transaction, launch.id, "cancelled", reason, None).await? {
+    if finish_launch(&mut transaction, launch.id, "cancelled", reason, None).await? {
         let caller = LaunchCaller {
             actor_id: launch.requested_by_actor_id,
             actor_kind: ActorKind::System,
@@ -2963,7 +2997,7 @@ pub(crate) async fn cancel(
     }
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     if !finish_launch(
-        &mut *transaction,
+        &mut transaction,
         launch.id,
         "cancelled",
         "Cancelled before it started.",
@@ -3044,7 +3078,8 @@ pub(crate) async fn queue_tag_launches(
         JOIN actors actor ON actor.id = membership.actor_id
         LEFT JOIN execution_workers worker
           ON worker.project_id = membership.project_id AND worker.actor_id = actor.id
-         AND worker.enabled
+         -- One nobody has signed in an account for yet is told of too, to say so.
+         AND (worker.enabled OR worker.pending_setup)
         WHERE membership.project_id = $1 AND membership.enabled
           AND actor.status = 'active'
           AND actor.id = ANY($2)
@@ -3120,6 +3155,34 @@ struct TagMessage {
     removed: bool,
 }
 
+/// The harness a run started by tagging the space's own worker would use:
+/// its profile's, or its profile's environment's, else the space's default,
+/// as `launch_from_tag` and `start_launch` choose.
+pub(crate) async fn tag_harness(
+    connection: &mut PgConnection,
+    space_id: Uuid,
+    asker: Uuid,
+    worker: Uuid,
+) -> Result<Option<String>, AppError> {
+    if let Some(profile) =
+        crate::agent_profiles::profile_for_actor(&mut *connection, worker).await?
+    {
+        if profile.harness.is_some() {
+            return Ok(profile.harness);
+        }
+        if let Some(environment) = profile.environment_id {
+            return Ok(
+                environments::active_environment(&mut *connection, space_id, environment)
+                    .await?
+                    .map(|environment| environment.harness),
+            );
+        }
+    }
+    Ok(run_defaults(connection, space_id, asker)
+        .await?
+        .preferred_harness())
+}
+
 async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), AppError> {
     let Some(message) = sqlx::query_as::<_, TagMessage>(
         r#"
@@ -3192,7 +3255,30 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
             message_id = %payload.message_id,
             "tag launch skipped: its author, or the app it came through, can no longer start runs here"
         );
+        // An app held to less than its person is told what it may do by its
+        // own calls; the person did nothing wrong.
+        if visible && !payload.made_through_app {
+            let name =
+                sqlx::query_scalar::<_, String>("SELECT display_name FROM place_profile($1, $2)")
+                    .bind(message.project_id)
+                    .bind(caller.actor_id)
+                    .fetch_one(crate::db::scoped(&state.pool))
+                    .await?;
+            let reason = format!("{name} can't start runs in this space.");
+            refuse_tag(state, &payload, &message, &reason).await?;
+        }
         return Ok(());
+    }
+    let waits_for_setup = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM execution_workers \
+         WHERE project_id = $1 AND actor_id = $2 AND pending_setup)",
+    )
+    .bind(message.project_id)
+    .bind(payload.worker_actor_id)
+    .fetch_one(crate::db::scoped(&state.pool))
+    .await?;
+    if waits_for_setup {
+        return refuse_tag(state, &payload, &message, NOT_SET_UP).await;
     }
     let thread_id = if message.conversation_kind == "thread" {
         message.conversation_id
@@ -3294,6 +3380,58 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
         return Ok(());
     }
     start_or_record(state, &caller, &launch).await?;
+    Ok(())
+}
+
+/// Why a tag of a worker nobody has signed in an account for starts nothing.
+const NOT_SET_UP: &str =
+    "It isn't set up yet: nobody has signed in an account for its runs in this space.";
+
+/// A tag that can't start a run is kept as a launch that failed, so the
+/// message says why nobody came (AWD-363) and `launch_list` shows it.
+async fn refuse_tag(
+    state: &AppState,
+    payload: &TagPayload,
+    message: &TagMessage,
+    reason: &str,
+) -> Result<(), AppError> {
+    let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("launches:{}", message.project_id))
+        .execute(&mut *transaction)
+        .await?;
+    let refused = sqlx::query_scalar::<_, Uuid>(
+        r#"
+        INSERT INTO launches (
+            id, organization_id, project_id, conversation_id, source_message_id,
+            requested_by_actor_id, source, start_when, state, status_reason, position,
+            made_through_app, agent_account_id
+        )
+        VALUES (
+            $1, $2, $3, $4, $5, $6, 'tag', 'now', 'failed', left($9, 500),
+            (SELECT COALESCE(max(position), 0) + 1 FROM launches WHERE project_id = $3),
+            $7, $8
+        )
+        ON CONFLICT (source_message_id, (COALESCE(agent_profile_id, agent_account_id)))
+            WHERE source = 'tag' DO NOTHING
+        RETURNING id
+        "#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(message.organization_id)
+    .bind(message.project_id)
+    .bind(message.conversation_id)
+    .bind(payload.message_id)
+    .bind(message.author_actor_id)
+    .bind(payload.made_through_app)
+    .bind(payload.worker_actor_id)
+    .bind(reason)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if let Some(launch_id) = refused {
+        tell_tag_ended(&mut transaction, launch_id).await?;
+    }
+    transaction.commit().await?;
     Ok(())
 }
 

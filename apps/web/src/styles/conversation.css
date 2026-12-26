@@ -837,7 +837,8 @@ a.aw-workref:hover {
   color: var(--content-fg);
 }
 
-.aw-reply--expired .aw-reply__icon {
+.aw-reply--expired .aw-reply__icon,
+.aw-reply--not_started .aw-reply__icon {
   color: var(--warning);
 }
 
@@ -1286,12 +1287,39 @@ h2.aw-card__title {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 34px;
-  padding: 0 var(--space-2);
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--content-fg);
   font: var(--t-ui);
   cursor: pointer;
+}
+
+/* A name, with what an agent is for (or why it can't answer) under it. */
+.aw-mentions__who {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.aw-mentions__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aw-mentions__about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-mentions__item.is-silent .aw-mentions__name {
+  color: var(--content-fg-muted);
 }
 
 .aw-mentions__item.is-active {

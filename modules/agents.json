@@ -59,6 +59,7 @@
     "agent_setup_report": "change",
     "agent_setup_get": "query",
     "agent_settings_get": "query",
+    "agent_ready_list": "query",
     "agent_settings_set": "change",
     "connection_delivery_list": "query",
     "connection_redeliver": "change",

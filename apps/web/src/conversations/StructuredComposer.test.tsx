@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render as plainRender, screen, waitFor } from 
 import type { ReactElement, ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { opKey } from '../api/ops'
 import { SLASH_COMMANDS } from '../later/slashCommands'
 import { StructuredComposer } from './StructuredComposer'
 
@@ -70,6 +71,28 @@ describe('StructuredComposer', () => {
     back.focus()
     await act(async () => finish())
     expect(back).toHaveFocus()
+  })
+
+  it('says what each agent after @ is for, and offers those that can’t answer last, with why', async () => {
+    const agent = (id: string, displayName: string) => ({ ...worker, id, displayName, handle: displayName.toLowerCase(), kind: 'external_agent' as const })
+    const [anvil, rook] = [agent('a-1', 'Anvil'), agent('a-2', 'Rook')]
+    queryClient.setQueryData(opKey('agent_ready_list', { accounts: ['a-1', 'a-2'] }), {
+      agents: [
+        { accountId: 'a-2', name: 'Rook', handle: 'rook', about: 'Reviews pull requests', reach: 'online', canAnswer: true },
+        { accountId: 'a-1', name: 'Anvil', handle: 'anvil', about: 'Builds things', reach: 'never_connected', canAnswer: false, why: 'never_connected', reason: 'Never connected yet' },
+      ],
+    })
+    render(<StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn().mockResolvedValue([anvil, human, rook])} />)
+    type('@')
+    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3))
+    const options = screen.getAllByRole('option')
+    expect(options[0]).toHaveTextContent('Mischa Nelson')
+    expect(options[1]).toHaveTextContent('Reviews pull requests')
+    expect(options[2]).toHaveTextContent('Never connected yet')
+    expect(screen.getByText('Not answering now')).toBeVisible()
+    // One that can't answer can still be named.
+    fireEvent.mouseDown(options[2])
+    expect(screen.getByLabelText('Message')).toHaveValue('@anvil ')
   })
 
   it('leaves the final Enter of an input method to the editor', () => {

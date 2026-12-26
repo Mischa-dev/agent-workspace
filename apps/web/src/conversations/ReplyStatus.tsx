@@ -8,7 +8,9 @@ import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyReq
 import type { ReplyRequest } from './types'
 import '../styles/conversation.css'
 
-const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled'])
+const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
+/** The reason is the agent's own words. */
+const SAID_BY_IT = new Set<ReplyRequest['status']>(['passed', 'released'])
 const CAN_RETRY = new Set<ReplyRequest['status']>(['expired', 'released', 'cancelled'])
 const CAN_STOP = new Set<ReplyRequest['status']>(['pending', 'claimed'])
 
@@ -116,7 +118,7 @@ function ReplyLine({
         {describeReplyRequest(request)}
       </span>
       {request.reason && SHOWS_REASON.has(request.status) ? (
-        <span className="aw-reply__reason">{request.status === 'cancelled' ? request.reason : `“${request.reason}”`}</span>
+        <span className="aw-reply__reason">{SAID_BY_IT.has(request.status) ? `“${request.reason}”` : request.reason}</span>
       ) : null}
       {onStop && CAN_STOP.has(request.status) && !passedOn ? (
         <Button
@@ -143,7 +145,8 @@ function ReplyLine({
           Ask again
         </Button>
       ) : null}
-      {conversationId && !queued && !passedOn ? (
+      {/* A run that didn’t start has its whole reason on the line already. */}
+      {conversationId && !queued && !passedOn && request.status !== 'not_started' ? (
         <button aria-expanded={why} className="aw-reply__why" onClick={() => setWhy(!why)} type="button">
           Why?
         </button>
