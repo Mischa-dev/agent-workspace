@@ -35,6 +35,10 @@ an open source licence.
 - **Drop a file anywhere on a conversation.** A file dropped on the messages
   is attached to what you are writing; before, the browser left the app to
   open it.
+- **One dropped download doesn't take a page down.** When a part of the app
+  doesn't arrive (a blink in the connection, or a deploy while a tab was
+  open), the page loads again by itself, once, instead of showing "Something
+  went wrong".
 - **Codex accounts stop rewriting a large file.** Every look at an account
   saved Codex's whole plugin catalogue again. It isn't fetched any more, and
   backups leave it out. To get the space back, delete
