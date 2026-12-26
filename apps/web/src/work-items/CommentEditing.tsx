@@ -57,6 +57,7 @@ export function CommentEditor({
       keepDraftWhileSaving
       label="Edit comment"
       note={COMMENT_HISTORY_HINT}
+      spaceId={projectId}
       onCancel={onDone}
       onSubmit={async (submission) => {
         try {

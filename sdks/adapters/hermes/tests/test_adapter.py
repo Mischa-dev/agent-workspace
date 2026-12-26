@@ -6,8 +6,8 @@ the delivery fixtures' envelope, as the stream carries it.
 """
 
 import asyncio
-import dataclasses
 import copy
+import dataclasses
 import enum
 import importlib.util
 import json
@@ -1490,6 +1490,17 @@ class LiveTest(PluginCase):
         self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks", "Two tasks are"])
         self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
 
+    async def test_an_answer_hermes_writes_by_editing_is_shown_as_it_is_written(self):
+        # streaming.transport: edit in Hermes's config.
+        event = await self.working()
+        sent = await self.adapter.send(CONVERSATION, "Two ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are left.", finalize=True)
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks are"])
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
+        self.assertEqual(self.workspace.named("message_update"), [])
+
     async def test_tools_and_what_was_said_before_them_are_steps_and_not_messages(self):
         event = await self.working()
         await self.adapter.send_draft(CONVERSATION, 1, "I'll check the notes first.")
@@ -1777,6 +1788,33 @@ class RegistrationTest(unittest.TestCase):
         self.assertEqual(registered["name"], "agent_workspace")
         self.assertEqual(registered["required_env"], ["AGENT_WORKSPACE_MCP_URL", "AGENT_WORKSPACE_TOKEN"])
         self.assertIsInstance(registered["adapter_factory"](Config()), adapter_module.AgentWorkspaceAdapter)
+
+    def test_answers_stream_here_though_hermes_streams_nowhere_by_default(self):
+        @dataclasses.dataclass
+        class Streaming:
+            enabled: bool = False
+            transport: str = "auto"
+
+        def streams(platform, config, hermes=Streaming()):
+            loaders = types.ModuleType("gateway.run_config_loaders")
+            loaders.streaming_config_for_source = lambda runner, source: hermes
+            run = types.ModuleType("gateway.run")
+            run._load_gateway_config = lambda: config
+            with mock.patch.dict(
+                sys.modules, {"gateway.run_config_loaders": loaders, "gateway.run": run}
+            ), mock.patch.object(sys.modules["gateway"], "run_config_loaders", loaders, create=True):
+                adapter_module._stream_answers_here()
+                adapter_module._stream_answers_here()
+                source = types.SimpleNamespace(platform=types.SimpleNamespace(value=platform))
+                return loaders.streaming_config_for_source(None, source).enabled
+
+        self.assertTrue(streams("agent_workspace", {}))
+        self.assertTrue(streams("agent_workspace", {"streaming": {"transport": "edit"}}))
+        # Another platform keeps Hermes's switch, and so does a person's own
+        # choice here.
+        self.assertFalse(streams("discord", {}))
+        self.assertFalse(streams("agent_workspace", {"streaming": {"enabled": False}}))
+        self.assertFalse(streams("agent_workspace", {"gateway": {"streaming": {"mode": "off"}}}))
 
     def test_the_manifest_matches_the_registration(self):
         with open(os.path.join(PLUGIN, "plugin.yaml"), encoding="utf-8") as file:

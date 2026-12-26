@@ -635,6 +635,7 @@ pub(crate) async fn apply_edit(
             by_hand: false,
             asker: None,
             while_working: None,
+            hand_off: false,
         },
     )
     .await?;

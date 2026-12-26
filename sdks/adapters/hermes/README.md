@@ -37,8 +37,12 @@ Optional settings:
   plugin gives the same answer.
 - **Answers show as they are written.** People see the words as Hermes writes
   them (`send_draft`); the last message of the turn is the answer that closes
-  the request and takes their place. It is on by default here
-  (`display.platforms.agent_workspace.streaming`).
+  the request and takes their place. It is on by default here, whichever
+  `streaming.transport` Hermes's config names, even though newer Hermes
+  streams nowhere until it is told to. To turn it off, set
+  `display.platforms.agent_workspace.streaming: false`; a `streaming.enabled`
+  in Hermes's config counts here too. With `display.show_reasoning` on, Hermes
+  sends the reasoning and the answer as one message, so nothing streams.
 - **What it's doing** is one line, with a step for each tool ("Searching the
   web for flights") and for what the agent says on the way to one. They fold
   into the answer. Hermes's own tool and "still working" messages are left
@@ -146,7 +150,8 @@ Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit
 `send_slash_confirm`), the answers to those cards
 (`tools.approval.resolve_gateway_approval` with the queue beside it,
 `tools.clarify_gateway`, `tools.slash_confirm`), the platform defaults in
-`gateway.display_config`, `MessageEvent` (with `channel_context`; on a
+`gateway.display_config`, the streaming switch in
+`gateway.run_config_loaders` (newer Hermes), `MessageEvent` (with `channel_context`; on a
 Hermes without that field the background goes above the message's text),
 `SendResult`, `gateway.session.build_session_key`,
 `hermes_constants.get_hermes_home` and `ctx.register_platform`. Newer Hermes

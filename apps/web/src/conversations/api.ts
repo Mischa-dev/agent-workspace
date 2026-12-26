@@ -9,6 +9,7 @@ import {
   parseMessageContent,
 } from './messageContentModel'
 import type {
+  AgentReachKey,
   AnswerWork,
   ConversationActor,
   ConversationKind,
@@ -352,7 +353,10 @@ const replyStatuses: ReplyRequestStatus[] = [
   'released',
   'expired',
   'cancelled',
+  'not_started',
 ]
+
+const reaches: AgentReachKey[] = ['online', 'asleep', 'offline', 'never_connected', 'off']
 
 function normalizeReplyRequest(value: unknown): ReplyRequest | null {
   const record = asRecord(value)
@@ -376,6 +380,7 @@ function normalizeReplyRequest(value: unknown): ReplyRequest | null {
     progressAt: nullableString(record.progressAt),
     updatedAt: string(record.updatedAt),
     agentLastSeenAt: nullableString(record.agentLastSeenAt),
+    agentReach: reaches.find((reach) => reach === record.agentReach) ?? null,
     threadId: nullableString(record.threadId),
     followsRequestId: nullableString(record.followsRequestId),
     whileWorking: record.whileWorking === 'steer' || record.whileWorking === 'queue' ? record.whileWorking : null,

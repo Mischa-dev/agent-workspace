@@ -33,7 +33,10 @@ use crate::{
 
 /// The settings, in the agents module.
 pub fn register_ops(registry: &mut Registry) {
-    registry.add::<AgentSettingsGet>().add::<AgentSettingsSet>();
+    registry
+        .add::<AgentSettingsGet>()
+        .add::<AgentSettingsSet>()
+        .add::<super::ready::AgentReadyList>();
 }
 
 /// The most instructions an account keeps for itself, in characters.
@@ -761,8 +764,17 @@ impl Operation for ReplyReasonGet {
                     reply_to_message_id: reply_to,
                     asker: None,
                     while_working: None,
+                    hand_off: false,
                     by_hand: false,
                 };
+                // A tag of one that answers by a run made a launch instead.
+                if let Some(launch) = launch_of(tx, message_id, agent).await? {
+                    view.asked = true;
+                    view.because = Some(Because::Named.key().to_owned());
+                    view.summary = launch_summary(&view.display_name, &launch);
+                    view.reason = launch.reason;
+                    return Ok(view);
+                }
                 let outcome = crate::replies::explain(tx, &message, agent).await?;
                 // A casual room (AWD-269) tells a few of its agents to look
                 // and leaves the rest be: one its own settings would let be
@@ -808,6 +820,46 @@ impl Operation for ReplyReasonGet {
         }
         Ok(view)
     }
+}
+
+/// The run a tag asked for.
+#[derive(FromRow)]
+struct TagLaunch {
+    state: String,
+    reason: Option<String>,
+}
+
+async fn launch_of(
+    connection: &mut PgConnection,
+    message_id: Uuid,
+    agent: Uuid,
+) -> Result<Option<TagLaunch>, OpError> {
+    Ok(sqlx::query_as::<_, TagLaunch>(
+        r#"
+        SELECT launch.state, launch.status_reason AS reason
+        FROM launches launch
+        LEFT JOIN agent_profiles profile ON profile.id = launch.agent_profile_id
+        WHERE launch.source_message_id = $1 AND launch.source = 'tag'
+          AND COALESCE(launch.agent_account_id, profile.actor_id) = $2
+        ORDER BY launch.created_at DESC LIMIT 1
+        "#,
+    )
+    .bind(message_id)
+    .bind(agent)
+    .fetch_optional(connection)
+    .await
+    .map_err(AppError::from)?)
+}
+
+fn launch_summary(name: &str, launch: &TagLaunch) -> String {
+    let reason = launch.reason.as_deref().unwrap_or_default();
+    match launch.state.as_str() {
+        "started" => format!("{name} started a run for it."),
+        "queued" => format!("A run of {name} is waiting to start. {reason}"),
+        _ => format!("{name} didn't start. {reason}"),
+    }
+    .trim_end()
+    .to_owned()
 }
 
 /// How the request was carried to each of the agent's connections.
@@ -912,6 +964,12 @@ fn asked_summary(
             None if matches!(reach, Reach::Offline | Reach::NeverConnected | Reach::Off) => {
                 format!("{name} was asked. {}", Reach::silence(reach.key()))
             }
+            // Told, the time to pick it up has passed, and nothing came.
+            None if carried && request.unresponsive_at.is_some() => format!(
+                "{name} was told, and the call arrived, but it never picked the message up. \
+                 Look at what it does when it is started: its own instructions there may tell \
+                 it to leave this conversation alone."
+            ),
             None if carried => format!("{name} was told but hasn't picked it up yet."),
             None if view.deliveries.is_empty() => {
                 format!("{name} was asked, and sees this the next time it checks.")
