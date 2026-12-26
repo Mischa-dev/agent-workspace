@@ -1225,7 +1225,7 @@ pub(crate) async fn thread_summaries(
     include_archived: bool,
     limit: i64,
 ) -> Result<Vec<ThreadSummaryView>, AppError> {
-    Ok(sqlx::query_as::<_, ThreadSummaryView>(
+    Ok(sqlx::query_as::<_, ThreadSummaryView>(&format!(
         r#"
         SELECT thread.id, thread.name, thread.thread_status AS status,
                thread.thread_outcome AS outcome, thread.origin_message_id,
@@ -1276,10 +1276,12 @@ pub(crate) async fn thread_summaries(
           AND conversation_visible_to(thread.id, $2)
           AND ($3::text IS NULL OR lower(thread.thread_status) = lower($3))
           AND ($4 OR thread.archived_at IS NULL)
+          AND {not_only_looked}
         ORDER BY COALESCE(last_entry.created_at, thread.created_at) DESC, thread.id
         LIMIT $5
         "#,
-    )
+        not_only_looked = crate::pickups::NOT_ONLY_LOOKED,
+    ))
     .bind(parent_id)
     .bind(viewer_actor_id)
     .bind(status)
@@ -3343,6 +3345,7 @@ async fn project_conversation_sidebar(
         ) latest_run ON true
         WHERE thread.project_id = $1
           AND thread.kind = 'thread'
+          AND {not_only_looked}
           AND ($3 OR (thread.archived_at IS NULL AND parent.archived_at IS NULL))
           AND conversation_visible_to(thread.id, $2)
         ORDER BY latest_activity_sequence DESC, thread.id DESC
@@ -3350,6 +3353,7 @@ async fn project_conversation_sidebar(
         "#,
         last_entry = crate::runs::sql::last_entry_sequence("run.id"),
         newest_run = crate::runs::sql::newest_in("thread.id"),
+        not_only_looked = crate::pickups::NOT_ONLY_LOOKED,
     ))
     .bind(project_id)
     .bind(principal.actor_id)

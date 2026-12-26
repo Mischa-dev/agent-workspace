@@ -58,8 +58,8 @@ pub const ASLEEP_WAIT: u64 = 180;
 pub const MESSAGE_SETTLE: u64 = 5;
 pub const TASK_SETTLE: u64 = 20;
 
-/// How many accounts look at a message and let it go before it is taken to
-/// need nobody. A task or a check is put to everyone who could take it.
+/// How many accounts look at a message and let it go before nobody else is
+/// asked. A task or a check is put to everyone who could take it.
 pub const MESSAGE_LOOKS: usize = 3;
 
 /// How often finished work goes back and forth between the one who did it
@@ -133,12 +133,13 @@ pub fn next(kind: Kind, now: u64, turns: &[Turn], taken: bool, more: bool) -> Ne
         .count();
     match kind {
         Kind::Message => {
-            if turns.contains(&Turn::NobodyNeeded) || looked >= MESSAGE_LOOKS {
+            // Only an account can say that nothing was wanted. Where they
+            // passed without saying so, whoever wrote it is told that none
+            // of them took it.
+            if turns.contains(&Turn::NobodyNeeded) {
                 Next::Quiet
-            } else if more {
+            } else if more && looked < MESSAGE_LOOKS {
                 Next::Ask
-            } else if looked > 0 {
-                Next::Quiet
             } else {
                 Next::Nobody
             }
@@ -282,9 +283,9 @@ mod tests {
     }
 
     #[test]
-    fn small_talk_ends_after_a_few_looks() {
+    fn a_message_is_put_to_a_few_and_no_more() {
         let let_go = [Turn::LetGo; MESSAGE_LOOKS];
-        assert_eq!(next(Kind::Message, NOW, &let_go, false, true), Next::Quiet);
+        assert_eq!(next(Kind::Message, NOW, &let_go, false, true), Next::Nobody);
         assert_eq!(
             next(Kind::Message, NOW, &[Turn::NobodyNeeded], false, true),
             Next::Quiet
@@ -306,7 +307,7 @@ mod tests {
         );
         assert_eq!(
             next(Kind::Message, NOW, &[Turn::LetGo], false, false),
-            Next::Quiet
+            Next::Nobody
         );
     }
 

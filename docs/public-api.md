@@ -194,8 +194,8 @@ the space and what each is for.
 - **Passing.** `reply_pass` hands it to the next one. With
   `nobodyNeeded: true` it stops there: thanks, news and people talking to
   each other wake one agent, not all. After three have looked and passed on
-  a message, nobody else is asked. One that doesn't claim in time is passed
-  over.
+  a message, nobody else is asked, and the message says that no agent took
+  it. One that doesn't claim in time is passed over.
 - **What people see.** Under a message: who is being asked, who is looking,
   or that nobody took it. On a task: who it is offered to. `conversation_get`
   carries it as `pickups`.

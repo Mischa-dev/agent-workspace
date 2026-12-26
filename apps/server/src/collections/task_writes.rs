@@ -448,7 +448,13 @@ async fn create(
     .await?;
     Ok(match outcome {
         CreateWorkItemOutcome::Created { work_item_id, .. } => {
-            crate::pickups::task_changed(transaction, actor.actor_id, work_item_id, None).await?;
+            Box::pin(crate::pickups::task_changed(
+                transaction,
+                actor.actor_id,
+                work_item_id,
+                None,
+            ))
+            .await?;
             Ok(work_item_id)
         }
         CreateWorkItemOutcome::InvalidAssignee => Err(invalid(

@@ -944,8 +944,13 @@ pub(super) async fn create(
                 number,
                 ..
             } => {
-                crate::pickups::task_changed(transaction, actor.actor_id, work_item_id, None)
-                    .await?;
+                Box::pin(crate::pickups::task_changed(
+                    transaction,
+                    actor.actor_id,
+                    work_item_id,
+                    None,
+                ))
+                .await?;
                 created.push(CreatedRow {
                     work_item_id,
                     number,

@@ -1071,6 +1071,7 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("latest_update_id", "conversations"),
                     ("latest_update_by_actor_id", "actors"),
                     ("updated_by_actor_id", "actors"),
+                    ("manager_rule_id", "automation_rules"),
                 ],
                 text_references: &[],
                 exclude: &[],

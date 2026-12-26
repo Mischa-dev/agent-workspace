@@ -179,7 +179,7 @@ pub async fn claim(
         .await?;
         let version = version(transaction, task_id).await?;
         enqueue_update(transaction, project_id, task_id, version).await?;
-        crate::pickups::claimed(transaction, task_id, actor_id).await?;
+        Box::pin(crate::pickups::claimed(transaction, task_id, actor_id)).await?;
     }
     Ok(Claimed::Held { fresh, renewed })
 }
@@ -418,7 +418,13 @@ pub async fn release(
     }
     let version = version(transaction, task_id).await?;
     enqueue_update(transaction, project_id, task_id, version).await?;
-    crate::pickups::claim_ended(transaction, task_id, holder, false).await?;
+    Box::pin(crate::pickups::claim_ended(
+        transaction,
+        task_id,
+        holder,
+        false,
+    ))
+    .await?;
     Ok(Released::Ended { holder })
 }
 

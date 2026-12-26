@@ -81,7 +81,7 @@ describe('ReplyStatusList', () => {
     rerender(list({ messageId: 'message-1', state: 'open' }, [request(offered)]))
     expect(screen.getByText('Codex is looking at this')).toBeVisible()
     rerender(list({ messageId: 'message-1', state: 'nobody' }, [request({ ...offered, status: 'passed' })]))
-    expect(screen.getByText('No agent picked this up. Tag one to ask it.')).toBeVisible()
+    expect(screen.getByText('No agent took this. Tag one to ask it.')).toBeVisible()
     rerender(list(undefined, [request({ ...offered, status: 'passed' })]))
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })

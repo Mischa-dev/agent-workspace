@@ -44,14 +44,14 @@ export function ReplyStatusList({
   const visible = requests.filter((request) => request.status !== 'replied' && !quietReplyRequest(request))
   if (!visible.length) {
     return pickup ? (
-      <ul aria-label="Replies" className="aw-replies">
-        <li className="aw-reply">
+      <div className="aw-replies">
+        <div className="aw-reply">
           {pickup.state === 'open' ? <Dots /> : <Icon className="aw-reply__icon" name="clock" size={14} />}
           <span className="aw-reply__text" role="status">
-            {pickup.state === 'open' ? 'Finding someone for this' : 'No agent picked this up. Tag one to ask it.'}
+            {pickup.state === 'open' ? 'Finding someone for this' : 'No agent took this. Tag one to ask it.'}
           </span>
-        </li>
-      </ul>
+        </div>
+      </div>
     ) : null
   }
   const run = (requestId: string, action: 'stop' | 'retry', request: () => unknown, failure: string) => {

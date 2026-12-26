@@ -164,6 +164,15 @@ impl Pickup {
     }
 }
 
+/// SQL, for a list of threads (`thread`): leaves out one an account opened to
+/// look at a message that names nobody and let go without a word. Nothing was
+/// said there, so there is nothing to open.
+pub(crate) const NOT_ONLY_LOOKED: &str = "NOT (thread.next_entry_sequence = 1 \
+    AND EXISTS (SELECT 1 FROM pickups looked WHERE looked.message_id = thread.origin_message_id) \
+    AND NOT EXISTS (SELECT 1 FROM reply_requests looking \
+                    WHERE looking.thread_id = thread.id \
+                      AND looking.status IN ('pending', 'claimed')))";
+
 /// How one ended.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum End {
@@ -222,6 +231,7 @@ pub(crate) async fn message_written(
     written.between_people = between_people(transaction, message).await?;
     if !rules::waits(&written)
         || !settings::space_flag(transaction, message.project_id, "pickups.messages").await?
+        || !has_agents(transaction, message.project_id).await?
     {
         return Ok(());
     }
@@ -250,6 +260,24 @@ pub(crate) async fn message_written(
     .execute(&mut **transaction)
     .await?;
     Ok(())
+}
+
+/// Whether anyone works in the space who could be asked. Where only people
+/// do, nothing waits and nothing is shown.
+async fn has_agents(
+    transaction: &mut Transaction<'_, Postgres>,
+    space_id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM project_memberships member \
+                        JOIN actors actor ON actor.id = member.actor_id \
+                        WHERE member.project_id = $1 AND member.enabled \
+                          AND actor.status = 'active' AND actor.accepts_reply_requests \
+                          AND actor.speaks_up <> 'only_when_tagged')",
+    )
+    .bind(space_id)
+    .fetch_one(&mut **transaction)
+    .await?)
 }
 
 /// Whether the message is part of people talking to each other: it answers
@@ -1123,8 +1151,9 @@ pub struct PickupView {
     pub state: String,
 }
 
-/// What still waits in a conversation, or ended with nobody taking it. The
-/// viewer's access is checked in the same query.
+/// What still waits in a conversation, or was put to someone lately and
+/// ended with nobody taking it. The viewer's access is checked in the same
+/// query.
 pub(crate) async fn in_conversation(
     pool: &PgPool,
     conversation_id: Uuid,
@@ -1134,7 +1163,11 @@ pub(crate) async fn in_conversation(
         r#"
         SELECT message_id, kind, state FROM pickups
         WHERE conversation_id = $1 AND message_id IS NOT NULL
-          AND state IN ('open', 'nobody') AND kind <> 'notice'
+          AND kind <> 'notice'
+          AND (state = 'open'
+               OR (state = 'nobody' AND updated_at > now() - interval '1 day'
+                   AND EXISTS (SELECT 1 FROM reply_requests asked
+                               WHERE asked.message_id = pickups.message_id)))
           AND conversation_visible_to($1, $2)
         ORDER BY created_at DESC LIMIT 60
         "#,

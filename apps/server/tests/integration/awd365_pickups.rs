@@ -282,6 +282,18 @@ async fn small_talk_wakes_one_agent_and_no_more() {
     later(&world, 600).await;
     assert_eq!(asked(&world, message).await.len(), 1);
     assert_eq!(state_of(&world, message).await.as_deref(), Some("quiet"));
+    // The thread it looked from leaves nothing behind under the message.
+    let (_, page) = send(
+        &world.app,
+        world.owner.browser.request(
+            "GET",
+            &format!("/api/v1/conversations/{place}/threads"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(page["threads"], json!([]), "{page}");
     world.finish().await;
 }
 
@@ -320,15 +332,18 @@ async fn only_what_a_person_says_to_nobody_waits() {
     // Turned off, nobody is looked for.
     owner_does(
         &world,
-        "setting_set",
-        json!({ "key": "pickups.messages", "scope": "project", "scopeId": world.project(SPACE), "value": false }),
+        "setting_update",
+        json!({ "key": "pickups.messages", "spaceId": world.project(SPACE), "value": false }),
     )
     .await;
-    sqlx::query("UPDATE messages SET created_at = created_at - interval '1 hour'")
-        .execute(world.pool())
-        .await
-        .expect("an hour later");
-    let off = owner_says(&world, place, &[], "and now?").await;
+    let elsewhere = owner_does(
+        &world,
+        "channel_create",
+        json!({ "projectId": world.project(SPACE), "name": "elsewhere", "autoJoin": true }),
+    )
+    .await;
+    let elsewhere: Uuid = elsewhere["id"].as_str().expect("id").parse().expect("id");
+    let off = owner_says(&world, elsewhere, &[], "and now?").await;
     assert_eq!(state_of(&world, off).await, None);
     world.finish().await;
 }
