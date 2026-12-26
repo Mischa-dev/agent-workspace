@@ -219,12 +219,13 @@ async fn a_reported_release_closes_what_nothing_holds() {
     assert_eq!(outcome(unchecked), (json!("waiting"), json!("criteria")));
     assert_eq!(outcome(later), (json!("left"), Value::Null));
     // A space is named by its key as well as its id.
-    let key: String = sqlx::query_scalar("SELECT project_key FROM projects WHERE id = $1")
-        .bind(space)
-        .fetch_one(world.pool())
-        .await
-        .expect("key");
-    let by_key = call(&world, rook, "release_list", json!({ "space": key })).await;
+    let space_key: String =
+        sqlx::query_scalar("SELECT project_key FROM projects WHERE id = $1::uuid")
+            .bind(&space)
+            .fetch_one(world.pool())
+            .await
+            .expect("key");
+    let by_key = call(&world, rook, "release_list", json!({ "space": space_key })).await;
     assert_eq!(by_key["releases"], listed["releases"]);
 
     // The person looks and hands it back: it closes without another release.
