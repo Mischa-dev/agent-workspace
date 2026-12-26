@@ -2041,7 +2041,7 @@ impl Operation for ProjectStatusSet {
                 "Change something: health, targetDate or lead.",
             ));
         }
-        let before = crate::pickups::manager::current(tx, space).await?;
+        let before = crate::pickups::manager::before_change(tx, space).await?;
         match status::set(tx, workspace, space, actor, &change, input.expected_version).await? {
             Ok(_) => {}
             Err(StatusRefusal::VersionConflict { current_version }) => {

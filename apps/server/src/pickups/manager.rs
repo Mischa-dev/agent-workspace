@@ -19,7 +19,7 @@ const LOOK: &str = "Time for your look over this project. Get what is stuck movi
     work that comes next, and tell us only what we should know or decide.";
 
 /// Who leads a space now, and the standing job made for it.
-pub(crate) async fn current(
+async fn current(
     connection: &mut PgConnection,
     space_id: Uuid,
 ) -> Result<(Option<Uuid>, Option<Uuid>), AppError> {
@@ -30,6 +30,20 @@ pub(crate) async fn current(
     .fetch_optional(connection)
     .await?
     .unwrap_or_default())
+}
+
+/// The same, read before the lead is changed. Two changes at once take
+/// turns from here, so each removes the job the one before it made. The
+/// space is locked, not its status: there may be no status yet.
+pub(crate) async fn before_change(
+    transaction: &mut Transaction<'_, Postgres>,
+    space_id: Uuid,
+) -> Result<(Option<Uuid>, Option<Uuid>), AppError> {
+    sqlx::query("SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(space_id)
+        .execute(&mut **transaction)
+        .await?;
+    current(transaction, space_id).await
 }
 
 /// The lead of a space changed from `before`: the old one's standing job

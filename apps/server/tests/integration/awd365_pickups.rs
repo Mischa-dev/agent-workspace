@@ -477,6 +477,55 @@ async fn a_ready_task_finds_one_agent_and_its_work_another_to_check_it() {
 }
 
 #[tokio::test]
+async fn finished_work_nobody_checked_stays_listed() {
+    let Some(world) = world("pickups_unchecked", &["rook", "wren"]).await else {
+        return;
+    };
+    let work = task(&world, SPACE, "Fix the export").await;
+    let version = version(&world, work).await;
+    owner_does(
+        &world,
+        "task_criteria_update",
+        json!({ "taskId": work, "expectedVersion": version,
+                "operations": [{ "op": "add", "text": "The file opens" }] }),
+    )
+    .await;
+    moved_by_owner(&world, work, "unstarted").await;
+    let rook = &world.agents["rook"];
+    does(&world, rook, "task_claim", json!({ "taskId": work })).await;
+    does(
+        &world,
+        rook,
+        "task_finish",
+        json!({ "taskId": work, "outcome": "done", "result": "Fixed." }),
+    )
+    .await;
+    later(&world, 21).await;
+    let note = for_task(&world, work, "check")
+        .await
+        .expect("a check")
+        .1
+        .expect("note");
+    let request = request_of(&world, note, "wren").await;
+    let wren = &world.agents["wren"];
+    does(&world, wren, "reply_pass", json!({ "requestId": request })).await;
+    later(&world, 21).await;
+    assert_eq!(
+        for_task(&world, work, "check").await.expect("check").0,
+        "nobody"
+    );
+    let listed = owner_does(
+        &world,
+        "task_offer_list",
+        json!({ "space": world.project(SPACE) }),
+    )
+    .await;
+    assert_eq!(listed["offers"][0]["taskId"], json!(work), "{listed}");
+    assert_eq!(listed["offers"][0]["state"], "nobody", "{listed}");
+    world.finish().await;
+}
+
+#[tokio::test]
 async fn work_is_offered_only_to_those_who_may_do_it() {
     let Some(world) = WorldBuilder::default()
         .project(SPACE)
@@ -577,5 +626,13 @@ async fn an_agent_that_leads_a_project_manages_it() {
     )
     .await;
     assert_eq!(jobs().await, 0);
+
+    // Changed by several at once, the one who ends up leading has the job.
+    let lead = |name: &str| {
+        let input = json!({ "spaceId": space, "lead": world.agents[name].actor });
+        owner_does(&world, "space_status_set", input)
+    };
+    tokio::join!(lead("jay"), lead("wren"), lead("rook"), lead("jay"));
+    assert_eq!(jobs().await, 1);
     world.finish().await;
 }

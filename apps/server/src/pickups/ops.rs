@@ -237,7 +237,11 @@ impl Operation for TaskOfferList {
                OR (waiting.state = 'nobody'
                    -- And it still needs someone.
                    AND CASE WHEN waiting.kind = 'check'
+                            -- Finished work stays finished when nobody checks
+                            -- it, so it is only listed for a week.
                             THEN status.semantic_category IN ('review', 'verification')
+                                 OR (status.semantic_category = 'completed'
+                                     AND waiting.updated_at > now() - interval '7 days')
                             ELSE status.semantic_category IN ('unstarted', 'started')
                                  AND task.assignee_actor_id IS NULL
                                  AND task.delegate_actor_id IS NULL

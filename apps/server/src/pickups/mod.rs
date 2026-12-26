@@ -52,6 +52,8 @@ const LOOK_AGAIN_SECONDS: u64 = 60;
 /// How lately someone else spoke for a place to count as people talking to
 /// each other.
 const TALKING_MINUTES: i32 = 10;
+/// And within how many lines.
+const TALKING_LINES: i64 = 20;
 /// The most teammates an agent is told about.
 const TEAMMATES: i64 = 20;
 
@@ -228,11 +230,15 @@ pub(crate) async fn message_written(
     if !rules::waits(&written) {
         return Ok(());
     }
-    written.between_people = between_people(transaction, message).await?;
-    if !rules::waits(&written)
+    // This runs while the conversation is locked, so what most places can
+    // answer at once is asked first.
+    if !has_agents(transaction, message.project_id).await?
         || !settings::space_flag(transaction, message.project_id, "pickups.messages").await?
-        || !has_agents(transaction, message.project_id).await?
     {
+        return Ok(());
+    }
+    written.between_people = between_people(transaction, message).await?;
+    if !rules::waits(&written) {
         return Ok(());
     }
     // Those who join in were asked just now: the first turn is theirs.
@@ -295,18 +301,22 @@ async fn between_people(
             WHERE answered.id = $3 AND answered.conversation_id = $1
               AND author.id <> $2 AND NOT author.accepts_reply_requests
         ) OR EXISTS (
-            SELECT 1 FROM messages recent
+            SELECT 1 FROM (
+                SELECT said.author_actor_id FROM messages said
+                WHERE said.conversation_id = $1 AND said.removed_at IS NULL
+                  AND said.register = 'message'
+                  AND said.created_at > now() - make_interval(mins => $4)
+                ORDER BY said.created_at DESC LIMIT $5
+            ) recent
             JOIN actors author ON author.id = recent.author_actor_id
-            WHERE recent.conversation_id = $1 AND recent.removed_at IS NULL
-              AND recent.register = 'message'
-              AND recent.created_at > now() - make_interval(mins => $4)
-              AND author.id <> $2 AND NOT author.accepts_reply_requests)
+            WHERE author.id <> $2 AND NOT author.accepts_reply_requests)
         "#,
     )
     .bind(message.conversation_id)
     .bind(message.author_actor_id)
     .bind(message.reply_to_message_id)
     .bind(TALKING_MINUTES)
+    .bind(TALKING_LINES)
     .fetch_one(&mut **transaction)
     .await?)
 }

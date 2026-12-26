@@ -201,7 +201,7 @@ the space and what each is for.
   carries it as `pickups`.
 - `task_offer {taskId}` looks for someone again, or for the first time where
   offers are off. `task_offer_list {space | task}` lists what waits and what
-  nobody took.
+  nobody took. Completed work nobody checked stays on it for a week.
 - **Turning it off.** Three settings, for a workspace or one space:
   `pickups.messages`, `pickups.tasks`, `pickups.checks`.
 
