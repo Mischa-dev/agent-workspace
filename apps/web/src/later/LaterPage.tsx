@@ -159,7 +159,6 @@ export function LaterPage() {
               New reminder
             </Button>
           }
-          icon="bookmark"
           title="Later" />
         <div className="aw-later__tabs">
           <SegmentedControl label="Show" onChange={setTab} options={TABS} value={tab} />

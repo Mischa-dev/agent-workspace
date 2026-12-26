@@ -83,12 +83,6 @@
   container-type: inline-size;
 }
 
-.aw-runs__row .aw-row__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-}
-
 /* Put the state alongside the name. Updates and cost can use the whole
    row, and a long liveness warning moves to its own line. */
 .aw-runs__row .aw-rowlabel__title {
@@ -107,8 +101,7 @@
 }
 
 @container (max-width: 560px) {
-  .aw-runs__row .aw-row__meta {
-    gap: var(--space-half) var(--space-2);
+  .aw-runs__row .aw-row__metaline {
     font: var(--t-caption);
   }
 }

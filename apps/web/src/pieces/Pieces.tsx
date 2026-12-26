@@ -136,7 +136,7 @@ function Meta({ decl, piece, thing, summaries = true }: { decl: ThingDecl; piece
           const by = field.type === 'person' && index > 0 && fieldOf(decl, ids[index - 1]).type === 'date'
           return (
             <div className={by ? 'aw-piece__meta-item aw-piece__meta-item--by' : 'aw-piece__meta-item'} key={id}>
-              <dt className={named ? 'aw-piece__label' : 'visually-hidden'}>{field.label}</dt>
+              <dt className={named ? 'aw-piece__label' : 'visually-hidden'}>{field.type === 'link' && index > 0 ? field.label.toLocaleLowerCase() : field.label}</dt>
               <dd>
                 {by ? <span aria-hidden="true">by </span> : null}
                 <FieldValueView decl={decl} id={id} thing={thing} />

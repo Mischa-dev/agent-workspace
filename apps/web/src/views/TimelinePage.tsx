@@ -37,6 +37,9 @@ type Row =
   | { kind: 'task'; task: TimelineTask }
   | { kind: 'heading'; id: string; name: string }
 
+/** Phones keep more of the chart and less of the names. */
+const nameWidth = () => (window.innerWidth < 640 ? 140 : 260)
+
 function rowsOf(timeline: Timeline): Row[] {
   const rows: Row[] = []
   const byMilestone = new Map<string | null, TimelineTask[]>()
@@ -89,11 +92,12 @@ export function TimelinePage() {
   const [saving, setSaving] = useState(false)
   const drag = useRef<{ x: number; moved: boolean } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
-  // Open on this week, with a few days before it in view.
+  // Open on today, a third of the way in, so what just slipped is in view too.
   const dataFrom = timeline.data?.from
   useEffect(() => {
     if (!dataFrom || !scroller.current) return
-    scroller.current.scrollLeft = Math.max(0, (dayNumber(today()) - dayNumber(dataFrom) - 3) * scale.width)
+    const shown = scroller.current.clientWidth - nameWidth()
+    scroller.current.scrollLeft = Math.max(0, (dayNumber(today()) - dayNumber(dataFrom)) * scale.width - shown / 3)
   }, [dataFrom, scale.width])
 
   const setParameter = (key: string, value: string | null) =>
@@ -123,11 +127,10 @@ export function TimelinePage() {
   }
 
   const canEdit = Boolean(data?.canEdit)
-  // Phones keep more of the chart and less of the names.
-  const labelWidth = typeof window !== 'undefined' && window.innerWidth < 640 ? 140 : 260
   const first = data ? dayNumber(data.from) : 0
   const last = data ? dayNumber(data.to) : 0
   const days = last - first + 1
+  const labelWidth = nameWidth()
   const x = (day: number) => labelWidth + (day - first) * scale.width
   const todayX = x(dayNumber(today()))
   const rowIndex = new Map<string, number>()

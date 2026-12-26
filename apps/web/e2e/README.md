@@ -195,11 +195,18 @@ It fails only when a time is more than 25% over its target.
 
 Playwright starts Vite's dev server itself, with
 `AGENT_WORKSPACE_API_PROXY_TARGET` pointing its `/api` proxy at that server.
+With `E2E_STATIC_DIST=dist` it serves that build of the app instead (make it
+first with `corepack pnpm exec vite build`), which is what CI does: pages load
+faster, and it is what people use.
 On teardown the server stops and the database is dropped.
 
 In CI, `tools/ci/checks.sh` runs this as the last web step ("web browser
 smoke"). It builds the server from the tree first, and skips with a note when
-PostgreSQL or a Chromium for Playwright isn't available on the machine.
+PostgreSQL or a Chromium for Playwright isn't available on the machine. GitHub
+splits the tests over several jobs, and each job runs two lanes side by side,
+each with its own server, database, ports and `e2e-output/lane-<i>` folder.
+`tools/ci/e2e_shard.py` deals the tests out by the times in
+`tools/ci/e2e-test-times.tsv`.
 
 ## TODO
 

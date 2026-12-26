@@ -109,6 +109,7 @@ export function ChatsPage() {
       {all.length ? (
         <div className="aw-chats__tools">
           <TextField
+            compact
             aria-label="Find a chat"
             onChange={(event) => setFind(event.target.value)}
             placeholder="Find a chat"

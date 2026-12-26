@@ -557,7 +557,7 @@ export function InboxPage() {
       }))}
       label="Notification kind"
       trigger={
-        <Button aria-label={category === 'all' ? undefined : `Kind: ${filter.label}`} icon={ListFilter} iconEnd="chevron-down" size="sm" variant="ghost">
+        <Button aria-label={category === 'all' ? undefined : `Kind: ${filter.label}`} icon={ListFilter} iconEnd="chevron-down" className="aw-inbox__view" size="sm" variant="ghost">
           {category === 'all' ? 'All kinds' : filter.label}
         </Button>
       }
@@ -576,7 +576,6 @@ export function InboxPage() {
               </Button>
             ) : null
           }
-          icon="inbox"
           title="Inbox" />
         <div className="aw-inbox__filters">
           <SegmentedControl label="Show" onChange={(value) => setFilter('view', value)} options={VIEWS} value={view} />
