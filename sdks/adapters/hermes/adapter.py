@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import dataclasses
 import datetime
 import functools
 import hashlib
@@ -2037,9 +2038,51 @@ def _set_display_defaults() -> None:
         logger.info("Agent Workspace: Hermes's display defaults stay as they are: %r", error)
 
 
+def _stream_answers_here() -> None:
+    """Newer Hermes streams nowhere until ``streaming.enabled`` is set, and a
+    platform's own setting can then only turn it off. That switch is off for
+    chats where each edit costs a call; here it only hides the words. So it is
+    on for this platform alone, unless Hermes's config sets it either way."""
+    try:
+        from gateway import run_config_loaders as loaders
+
+        hermes_streaming = loaders.streaming_config_for_source
+    except Exception:  # noqa: BLE001  (a Hermes without that switch)
+        return
+    if getattr(hermes_streaming, "_agent_workspace", False):
+        return
+
+    def streaming_config_for_source(runner, source):
+        config = hermes_streaming(runner, source)
+        try:
+            platform = getattr(source, "platform", None)
+            here = getattr(platform, "value", platform) == PLATFORM
+            if here and not config.enabled and not _streaming_is_configured():
+                return dataclasses.replace(config, enabled=True)
+        except Exception as error:  # noqa: BLE001
+            logger.info("Agent Workspace: answers show only once finished: %r", error)
+        return config
+
+    streaming_config_for_source._agent_workspace = True
+    loaders.streaming_config_for_source = streaming_config_for_source
+
+
+def _streaming_is_configured() -> bool:
+    """Whether Hermes's own config turns streaming on or off."""
+    from gateway.run import _load_gateway_config
+
+    config = _load_gateway_config() or {}
+    blocks = (config.get("streaming"), (config.get("gateway") or {}).get("streaming"))
+    return any(
+        isinstance(block, dict) and (block.get("enabled") is not None or block.get("mode") is not None)
+        for block in blocks
+    )
+
+
 def register(ctx):
     """Called by Hermes's plugin loader."""
     _set_display_defaults()
+    _stream_answers_here()
     ctx.register_platform(
         name=PLATFORM,
         label="Agent Workspace",

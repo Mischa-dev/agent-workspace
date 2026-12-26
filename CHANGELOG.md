@@ -23,7 +23,8 @@ an open source licence.
   work goes live it moves to verification instead. Before, a task whose
   criteria nobody had ticked at all was closed.
 - **A Hermes agent's words show as it writes them**, whichever way its
-  gateway streams them: replace `sdks/adapters/hermes` on each Hermes host.
+  gateway streams them, and on newer Hermes, which streams nowhere until it is
+  told to: replace `sdks/adapters/hermes` on each Hermes host.
 - **Taking a task yourself doesn't wake you.** An agent that assigns or
   delegates a task to itself no longer gets a call or a wake for it. One
   that asked to hear its own changes still does.
