@@ -848,6 +848,45 @@ async fn a_let_go_claim_no_longer_takes_the_outcome() {
     world.finish().await;
 }
 
+/// AWD-284: a start call kept to a channel hears what is asked there. An
+/// assignment names a task and no channel, so the setup never says one
+/// arrives.
+#[tokio::test]
+async fn a_call_kept_to_a_channel_hears_requests_there_and_no_assignments() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("assignment_wakes_channel")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, _received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    pointed(&world, &[(connection, &origin)]).await;
+    let kept = channel(&world, "kept").await;
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["reply.requested", "task.assigned"],
+                "reasons": ["reply_required", "assigned"],
+                "conversationIds": [kept],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        setup_wakes(&world, rook.actor).await,
+        json!({ "mentions": true, "assignments": false })
+    );
+    world.finish().await;
+}
+
 /// AWD-283: a start call's own subscription is kept and still hears tasks;
 /// and a task an agent gives itself starts nothing, unless it asked to be
 /// sent what it does itself.

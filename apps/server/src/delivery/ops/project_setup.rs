@@ -133,9 +133,10 @@ async fn start_calls(
     .await?)
 }
 
-/// A call's filters as they read for one space: a filter kept to certain
-/// conversations counts there when one of them is in the space, and says
-/// nothing about it otherwise.
+/// A call's filters as they read for a request made in one space: a filter
+/// kept to certain conversations counts there when one of them is in the
+/// space, and says nothing about it otherwise. Only for what happens in a
+/// conversation: an assignment names a task, so such a filter never hears one.
 async fn in_space(
     connection: &mut PgConnection,
     filters: Vec<connections::Subscription>,
@@ -215,16 +216,21 @@ pub async fn load(
                 .contains(&workspace_id);
         // Filters saved on the call still apply when it is sent.
         let filters = if hears {
-            let filters = connections::subscriptions(connection, &call).await?;
-            in_space(connection, filters, space_id).await?
+            connections::subscriptions(connection, &call).await?
         } else {
             Vec::new()
         };
-        let lets_through = |event_type: &str, reason: Reason| {
-            hears && start_call_hears(&filters, workspace_id, space_id, event_type, reason)
-        };
-        let replies = lets_through(catalog::REPLY_REQUESTED.name, Reason::ReplyRequired);
-        let assignments = lets_through(catalog::TASK_ASSIGNED.name, Reason::Assigned);
+        let lets_through =
+            |filters: &[connections::Subscription], event_type: &str, reason: Reason| {
+                hears && start_call_hears(filters, workspace_id, space_id, event_type, reason)
+            };
+        let assignments = lets_through(&filters, catalog::TASK_ASSIGNED.name, Reason::Assigned);
+        let filters = in_space(connection, filters, space_id).await?;
+        let replies = lets_through(
+            &filters,
+            catalog::REPLY_REQUESTED.name,
+            Reason::ReplyRequired,
+        );
         let hears = replies || assignments;
         if active {
             wakes.mentions |= replies;
