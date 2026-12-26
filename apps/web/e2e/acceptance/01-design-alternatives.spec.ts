@@ -125,10 +125,14 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
     await expect(card.getByRole('button', { name: `Keep ${one.title}` })).toBeVisible()
   }
   await expect(page.locator('iframe.aw-artifact-frame__window')).toHaveCount(0)
-  // Two of them side by side with the talk, to compare.
-  for (const one of made.slice(0, 2)) await cards.filter({ hasText: one.title }).getByRole('button', { name: 'Show here' }).click()
-  await expect(page.frameLocator(`iframe[title="${made[0].title}"]`).getByText('You are offline. Edits are kept on this phone.')).toBeVisible()
-  await expect(page.frameLocator(`iframe[title="${made[1].title}"]`).getByText('Offline: 3 edits waiting to send.')).toBeVisible()
+  // Two of them side by side with the talk, to compare. Each has drawn before
+  // the next is opened: a design taking its placeholder's place moves the
+  // cards under it, and a click made in that moment misses its button.
+  for (const [index, one] of made.slice(0, 2).entries()) {
+    await cards.filter({ hasText: one.title }).getByRole('button', { name: 'Show here' }).click()
+    await expect(page.frameLocator(`iframe[title="${one.title}"]`).getByText(takes[index].words)).toBeVisible()
+  }
+  await expect(page.locator('iframe.aw-artifact-frame__window')).toHaveCount(2)
   await look(page, 'acceptance-1-conversation')
   notBuilt('There is no single view that lays several artifacts side by side: they are compared as cards in the conversation, or each on its own page.')
 
