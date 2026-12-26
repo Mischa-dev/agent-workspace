@@ -901,6 +901,31 @@
   },
   {
     "kind": "create",
+    "name": "opportunity_promote",
+    "title": "Make a task of an opportunity"
+  },
+  {
+    "kind": "create",
+    "name": "opportunity_record",
+    "title": "Record an opportunity"
+  },
+  {
+    "kind": "change",
+    "name": "opportunity_respond",
+    "title": "Give feedback on an opportunity"
+  },
+  {
+    "kind": "create",
+    "name": "opportunity_teach",
+    "title": "Teach with an opportunity"
+  },
+  {
+    "kind": "change",
+    "name": "opportunity_update",
+    "title": "Change an opportunity"
+  },
+  {
+    "kind": "create",
     "name": "package_install",
     "title": "Install a package"
   },

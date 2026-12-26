@@ -97,6 +97,7 @@ pub mod notification_settings;
 pub mod notifications;
 pub mod onboarding;
 pub mod open_files;
+pub mod opportunities;
 pub mod ops;
 pub mod outbound;
 pub mod outside_data;

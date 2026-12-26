@@ -172,6 +172,13 @@ const KINDS: &[(&str, &str)] = &[
            AND (dashboard.owner_actor_id IS NULL OR dashboard.owner_actor_id = $2) \
            AND doc_open_to(dashboard.id, $2)",
     ),
+    // An opportunity: one the caller may see (a private one only by who
+    // recorded it, its holder and who it is for).
+    (
+        "opportunity",
+        "SELECT o.workspace_id, o.space_id FROM opportunities o \
+         WHERE o.id = $1 AND opportunity_open_to(o, $2)",
+    ),
     // Outside data (T1.34): a connection, and a saved query. Who sees which
     // is the operation's to say (data.connect, or a shared query).
     (
@@ -521,6 +528,7 @@ const PRIVATE_KINDS: &[&str] = &[
     "file",
     "link_attachment",
     "run",
+    "opportunity",
     // What an agent says and does while it answers in a conversation.
     "reply_request_seen",
 ];

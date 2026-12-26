@@ -15,7 +15,7 @@ pub struct Entry {
     /// The log's name, such as `reply.requested`.
     pub kind: &'static str,
     /// What it is about: `reply`, `message`, `task`, `request`, `run`,
-    /// `page`, `sheet`, `whiteboard`, `record`, `pull_request`,
+    /// `page`, `sheet`, `whiteboard`, `record`, `opportunity`, `pull_request`,
     /// `workflow_run`, `schedule` or `connection`.
     pub family: &'static str,
     /// Addressed to one account (heard whatever it subscribes to).
@@ -140,6 +140,20 @@ pub const ENTRIES: &[Entry] = &[
         "reminder.due",
     ),
     entry(
+        "opportunity.taught",
+        "opportunity",
+        true,
+        "Someone taught you with an opportunity on your agenda",
+        "opportunity.taught",
+    ),
+    entry(
+        "opportunity.due",
+        "opportunity",
+        true,
+        "An opportunity on your agenda stopped waiting",
+        "opportunity.due",
+    ),
+    entry(
         "agent.paused",
         "account",
         true,
@@ -218,6 +232,27 @@ pub const ENTRIES: &[Entry] = &[
         false,
         "Someone commented on a task",
         "work_item.changed",
+    ),
+    entry(
+        "opportunity.recorded",
+        "opportunity",
+        false,
+        "An opportunity was noticed or taught",
+        "opportunity.recorded",
+    ),
+    entry(
+        "opportunity.updated",
+        "opportunity",
+        false,
+        "An opportunity moved on, changed, expired or became a task",
+        "opportunity.updated",
+    ),
+    entry(
+        "opportunity.responded",
+        "opportunity",
+        false,
+        "Someone gave feedback on an opportunity",
+        "opportunity.responded",
     ),
     entry(
         "request.raised",

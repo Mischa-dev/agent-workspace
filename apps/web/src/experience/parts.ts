@@ -20,6 +20,7 @@ export const PART_IDS = [
   'area.docs',
   'area.runs',
   'area.agents',
+  'area.opportunities',
   'area.automations',
   'area.code',
   'area.bug_reports',

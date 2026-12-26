@@ -601,6 +601,41 @@ pub static DASHBOARD_UPDATED: EventType = fact(
     "A shared dashboard's name or tiles changed, or it was removed",
 );
 
+// --- opportunities ---------------------------------------------------------
+pub static OPPORTUNITY_RECORDED: EventType = fact(
+    "opportunity.recorded",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity was noticed or taught",
+)
+.automatable();
+pub static OPPORTUNITY_UPDATED: EventType = fact(
+    "opportunity.updated",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity moved on, changed, expired or became a task",
+)
+.automatable();
+pub static OPPORTUNITY_RESPONDED: EventType = fact(
+    "opportunity.responded",
+    "opportunities",
+    Some("opportunity"),
+    "Someone gave feedback on an opportunity",
+)
+.automatable();
+pub static OPPORTUNITY_TAUGHT: EventType = addressed(
+    "opportunity.taught",
+    "opportunities",
+    Some("opportunity"),
+    "Someone taught you with an opportunity",
+);
+pub static OPPORTUNITY_DUE: EventType = addressed(
+    "opportunity.due",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity on your agenda stopped waiting",
+);
+
 // --- outside data (T1.34) ---------------------------------------------------
 pub static DATA_CONNECTION_CHANGED: EventType = fact(
     "data_connection.changed",
@@ -1222,6 +1257,11 @@ pub fn catalog() -> &'static [&'static EventType] {
         &ARTIFACT_VIEWED,
         &ARTIFACT_STATE_CHANGED,
         &DASHBOARD_UPDATED,
+        &OPPORTUNITY_RECORDED,
+        &OPPORTUNITY_UPDATED,
+        &OPPORTUNITY_RESPONDED,
+        &OPPORTUNITY_TAUGHT,
+        &OPPORTUNITY_DUE,
         &DATA_CONNECTION_CHANGED,
         &DATA_QUERY_CHANGED,
         &WHITEBOARD_SCENE_CHANGED,
