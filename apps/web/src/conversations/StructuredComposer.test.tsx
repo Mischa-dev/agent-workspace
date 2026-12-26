@@ -76,13 +76,13 @@ describe('StructuredComposer', () => {
   it('says what each agent after @ is for, and offers those that can’t answer last, with why', async () => {
     const agent = (id: string, displayName: string) => ({ ...worker, id, displayName, handle: displayName.toLowerCase(), kind: 'external_agent' as const })
     const [anvil, rook] = [agent('a-1', 'Anvil'), agent('a-2', 'Rook')]
-    queryClient.setQueryData(opKey('agent_ready_list', { accounts: ['a-1', 'a-2'] }), {
+    queryClient.setQueryData(opKey('agent_ready_list', { accounts: ['a-1', 'a-2'], spaceId: 'space-1' }), {
       agents: [
         { accountId: 'a-2', name: 'Rook', handle: 'rook', about: 'Reviews pull requests', reach: 'online', canAnswer: true },
         { accountId: 'a-1', name: 'Anvil', handle: 'anvil', about: 'Builds things', reach: 'never_connected', canAnswer: false, why: 'never_connected', reason: 'Never connected yet' },
       ],
     })
-    render(<StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn().mockResolvedValue([anvil, human, rook])} />)
+    render(<StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn().mockResolvedValue([anvil, human, rook])} spaceId="space-1" />)
     type('@')
     await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(3))
     const options = screen.getAllByRole('option')

@@ -11,12 +11,13 @@ export type ReadyAgent = OpOutput<'agent_ready_list'>['agents'][number]
 const WAIT_MS = 800
 
 /**
- * The agents among `actors` as the reader could ask them now, by account.
+ * The agents among `actors` as the reader could ask them now, by account,
+ * in the space where they are writing: what they may do differs by space.
  * Empty when that didn't load in time: it only adds to the @ list.
  */
 export async function readyAgents(
   queryClient: QueryClient,
-  workspaceId: string | undefined,
+  { workspaceId, spaceId }: { workspaceId?: string; spaceId?: string },
   actors: readonly ConversationActor[],
 ): Promise<Map<string, ReadyAgent>> {
   const accounts = actors.filter((actor) => actorKind(actor.kind) !== 'person').map((actor) => actor.id).sort().slice(0, 50)
@@ -26,7 +27,7 @@ export async function readyAgents(
     timer = window.setTimeout(() => resolve([]), WAIT_MS)
   })
   const read = queryClient
-    .fetchQuery({ ...opQuery('agent_ready_list', { accounts }, { workspaceId }), staleTime: 30_000 })
+    .fetchQuery({ ...opQuery('agent_ready_list', spaceId ? { accounts, spaceId } : { accounts }, { workspaceId }), staleTime: 30_000 })
     .then((answer) => answer.agents)
     .catch((): ReadyAgent[] => [])
   const agents = await Promise.race([read, late])

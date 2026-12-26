@@ -136,6 +136,8 @@ type StructuredComposerProps = {
   onSchedule?: (content: MessageContentV1, at: Date) => Promise<void>
   /** Suggest only people after @, for a project whose layout leaves agent mentions out. Typed handles still work. */
   peopleOnly?: boolean
+  /** Where it is written: agents offered after @ are judged by what you may do there. Left out in a DM or group. */
+  spaceId?: string
   /** Up arrow in an empty box: edit your newest message. True when there was one. */
   onEditLast?: () => boolean
   /**
@@ -260,6 +262,7 @@ function ComposerBox({
   onCommand,
   onSchedule,
   peopleOnly = false,
+  spaceId,
   onEditLast,
   focusOnOpen = false,
 }: StructuredComposerProps) {
@@ -487,7 +490,7 @@ function ComposerBox({
                 .catch((): GroupView[] => []),
             ]).then(async ([found, groups]) => {
               const actors = found.filter((actor) => !peopleOnly || actorKind(actor.kind) === 'person')
-              const ready = await readyAgents(queryClient, workspaceId, actors)
+              const ready = await readyAgents(queryClient, { workspaceId, spaceId }, actors)
               const mentions = actors.map((actor): Suggestion => ({ kind: 'mention', actor, ready: ready.get(actor.id) }))
               const answering = mentions.filter((mention) => !silent(mention)).slice(0, MOST_MENTIONS)
               return [
@@ -515,7 +518,7 @@ function ComposerBox({
         })
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [peopleOnly, queryClient, trigger, workspaceId])
+  }, [peopleOnly, queryClient, spaceId, trigger, workspaceId])
 
   const updateTrigger = (value: string, caret: number) => {
     const next = activeTrigger(value, caret, Boolean(searchWorkItems))
