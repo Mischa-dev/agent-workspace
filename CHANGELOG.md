@@ -15,6 +15,8 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Tagging a project's own worker starts one run.** It posted your message
+  to the thread again and again, as you, until the send limit stopped it.
 - **Who new projects start with.** Members settings has a list of people and
   agents that every new project starts with, each as a member or a viewer.
   Whoever makes the project sees them and can leave any out. Projects you
