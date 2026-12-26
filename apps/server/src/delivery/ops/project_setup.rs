@@ -133,6 +133,37 @@ async fn start_calls(
     .await?)
 }
 
+/// A call's filters as they read for one space: a filter kept to certain
+/// conversations counts there when one of them is in the space, and says
+/// nothing about it otherwise.
+async fn in_space(
+    connection: &mut PgConnection,
+    filters: Vec<connections::Subscription>,
+    space_id: Uuid,
+) -> Result<Vec<connections::Subscription>, AppError> {
+    let mut kept = Vec::with_capacity(filters.len());
+    for mut filter in filters {
+        if let Some(conversations) = filter.conversation_ids.take() {
+            let here = sqlx::query_scalar::<_, bool>(
+                r#"
+                -- visibility: only whether one of the call's own conversations is in this space
+                SELECT EXISTS (SELECT 1 FROM conversations
+                               WHERE id = ANY ($1) AND project_id = $2)
+                "#,
+            )
+            .bind(&conversations)
+            .bind(space_id)
+            .fetch_one(&mut *connection)
+            .await?;
+            if !here {
+                continue;
+            }
+        }
+        kept.push(filter);
+    }
+    Ok(kept)
+}
+
 /// The setup of `account` in a space, as it stands.
 pub async fn load(
     connection: &mut PgConnection,
@@ -184,7 +215,8 @@ pub async fn load(
                 .contains(&workspace_id);
         // Filters saved on the call still apply when it is sent.
         let filters = if hears {
-            connections::subscriptions(connection, &call).await?
+            let filters = connections::subscriptions(connection, &call).await?;
+            in_space(connection, filters, space_id).await?
         } else {
             Vec::new()
         };

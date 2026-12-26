@@ -979,15 +979,21 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.pending is not None and not held.pending_is_past:
             held.pending_is_past = True
             self._report_steps(held)
+        if not await self._show(held, content):
+            return SendResult(success=False, error="This server doesn't show answers as they're written")
+        return SendResult(success=True)
+
+    async def _show(self, held: Held, text: str) -> bool:
+        """Shows the answer as far as it is written; whether this server can."""
         try:
-            await self._draft(held, content)
+            await self._draft(held, text)
         except Exception as error:  # noqa: BLE001
             if _refused_argument(error, "reply_stream"):
                 self._streams = False
-                return SendResult(success=False, error="This server doesn't show answers as they're written")
+                return False
             # Lost or refused: the next has all the words, and the answer comes.
             logger.debug("Agent Workspace: reply_stream failed: %r", error)
-        return SendResult(success=True)
+        return True
 
     async def _draft(self, held: Held, text: str) -> None:
         # Hermes ends a draft with its cursor.
@@ -1459,15 +1465,23 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def edit_message(self, chat_id: str, message_id: str, content: str, *, finalize: bool = False) -> SendResult:
         """Changes something Hermes sent: still buffered, it is simply replaced;
-        sent, the message is edited."""
+        sent, the message is edited. With ``streaming.transport: edit`` in its
+        config, Hermes writes an answer by editing it, so the buffered words
+        show as they come here too."""
         held = self._answering_for(chat_id)
         try:
             if held is not None:
                 async with held.lock:
-                    if held.pending is not None and held.pending_id == message_id:
+                    buffered = held.pending is not None and held.pending_id == message_id
+                    if buffered:
                         held.pending = content
-                        return SendResult(success=True, message_id=message_id)
-                    message_id = held.sent_ids.get(message_id, message_id)
+                        writing = not (finalize or held.pending_is_past or held.stopped or held.finished)
+                    else:
+                        message_id = held.sent_ids.get(message_id, message_id)
+                if buffered:
+                    if writing and self._streams:
+                        await self._show(held, content)
+                    return SendResult(success=True, message_id=message_id)
             if message_id.startswith((EATEN, STEP, CARD)):
                 return SendResult(success=True, message_id=message_id)  # never a message
             loop = asyncio.get_running_loop()

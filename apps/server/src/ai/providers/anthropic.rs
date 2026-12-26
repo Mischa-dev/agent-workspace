@@ -37,8 +37,58 @@ pub fn body(request: &CompletionRequest<'_>) -> Value {
         "max_tokens": request.max_output_tokens,
         "system": request.system,
         "messages": [{"role": "user", "content": request.input}],
-        "output_config": {"format": {"type": "json_schema", "schema": request.schema}},
+        "output_config": {"format": {"type": "json_schema", "schema": sent_schema(request.schema)}},
     })
+}
+
+/// Limits the API refuses in a schema, with a 400 for the whole request.
+const REFUSED_LIMITS: &[&str] = &["minimum", "maximum", "maxItems"];
+/// Limits it takes and doesn't hold the reply to.
+const UNHELD_LIMITS: &[&str] = &["minLength", "maxLength"];
+
+/// The prompt's schema as this API takes it: sizes and ranges move into the
+/// `description`, where the model reads them. The gateway checks the reply
+/// against the prompt's own schema (`ai::schema::validate`), so nothing is
+/// let through that wasn't before.
+fn sent_schema(schema: &Value) -> Value {
+    let Some(schema) = schema.as_object() else {
+        return schema.clone();
+    };
+    let mut sent = serde_json::Map::new();
+    let mut limits = Vec::new();
+    for (keyword, value) in schema {
+        let few = keyword == "minItems" && value.as_u64().is_some_and(|least| least <= 1);
+        if REFUSED_LIMITS.contains(&keyword.as_str())
+            || UNHELD_LIMITS.contains(&keyword.as_str())
+            || (keyword == "minItems" && !few)
+        {
+            limits.push(format!("{keyword}: {value}"));
+            continue;
+        }
+        let value = match keyword.as_str() {
+            "properties" => value.as_object().map_or_else(
+                || value.clone(),
+                |properties| {
+                    properties
+                        .iter()
+                        .map(|(name, property)| (name.clone(), sent_schema(property)))
+                        .collect()
+                },
+            ),
+            "items" => sent_schema(value),
+            _ => value.clone(),
+        };
+        sent.insert(keyword.clone(), value);
+    }
+    if !limits.is_empty() {
+        let limits = format!("({})", limits.join(", "));
+        let described = match sent.get("description").and_then(Value::as_str) {
+            Some(description) => format!("{description} {limits}"),
+            None => limits,
+        };
+        sent.insert("description".to_owned(), Value::String(described));
+    }
+    Value::Object(sent)
 }
 
 pub async fn complete(

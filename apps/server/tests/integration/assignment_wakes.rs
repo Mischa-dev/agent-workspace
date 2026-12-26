@@ -849,10 +849,10 @@ async fn a_let_go_claim_no_longer_takes_the_outcome() {
 }
 
 /// AWD-283: a start call's own subscription is kept and still hears tasks;
-/// and a task an agent gives itself is sent to its address with a receipt
-/// a claim can name.
+/// and a task an agent gives itself starts nothing, unless it asked to be
+/// sent what it does itself.
 #[tokio::test]
-async fn a_call_s_own_subscription_stays_and_a_self_assignment_keeps_a_receipt() {
+async fn a_call_s_own_subscription_stays_and_a_self_assignment_starts_nothing() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .agent("rook", "member")
@@ -862,9 +862,9 @@ async fn a_call_s_own_subscription_stays_and_a_self_assignment_keeps_a_receipt()
         return;
     };
     let rook = &world.agents["rook"];
-    let (origin, _received) = receiver(StatusCode::OK, None).await;
+    let (origin, received) = receiver(StatusCode::OK, None).await;
     let connection = id_of(&start_call_for(&world, rook.actor).await);
-    pointed(&world, &[(connection, &origin)]).await;
+    let state = pointed(&world, &[(connection, &origin)]).await;
     let (status, saved) = owner_op(
         &world,
         "connection_update",
@@ -895,21 +895,37 @@ async fn a_call_s_own_subscription_stays_and_a_self_assignment_keeps_a_receipt()
         "it hears tasks"
     );
 
-    // Rook gives itself a task: its address hears it, and the wake keeps
-    // a receipt its claim names.
-    let task = assign(&world, "WORK", world.owner.actor, "Rook's own").await;
-    let taken = as_agent(
-        &world,
-        rook,
-        "task_update",
-        json!({
-            "taskId": task,
-            "expectedVersion": version(&world, &task).await,
-            "assignee": rook.actor,
-        }),
-    )
-    .await;
-    assert_eq!(taken["outcome"], "ok", "{taken}");
+    // Rook gives itself a task it is already on: nothing starts a second
+    // session for it, and the task shows no wake.
+    let take = async |title: &str| {
+        let task = assign(&world, "WORK", world.owner.actor, title).await;
+        let taken = as_agent(
+            &world,
+            rook,
+            "task_update",
+            json!({
+                "taskId": task,
+                "expectedVersion": version(&world, &task).await,
+                "assignee": rook.actor,
+            }),
+        )
+        .await;
+        assert_eq!(taken["outcome"], "ok", "{taken}");
+        push(&state, &world, connection).await;
+        task
+    };
+    let task = take("Rook's own").await;
+    assert_eq!(received.lock().expect("lock").len(), 0, "no call");
+    assert_eq!(wakes(&world, &task).await, Vec::<Value>::new());
+
+    // One that asks for its own doings gets the call, and a receipt its
+    // claim can name.
+    sqlx::query("UPDATE event_subscriptions SET echoes = true, reasons = NULL WHERE connection_id = $1")
+        .bind(connection)
+        .execute(world.pool())
+        .await
+        .expect("echoes");
+    let task = take("Rook's own, echoed").await;
     let wake = wake_of(&world, &task, rook.actor).await;
     let claimed = as_agent(
         &world,

@@ -38,7 +38,8 @@ Optional settings:
 - **Answers show as they are written.** People see the words as Hermes writes
   them (`send_draft`); the last message of the turn is the answer that closes
   the request and takes their place. It is on by default here
-  (`display.platforms.agent_workspace.streaming`).
+  (`display.platforms.agent_workspace.streaming`), whichever
+  `streaming.transport` Hermes's config names.
 - **What it's doing** is one line, with a step for each tool ("Searching the
   web for flights") and for what the agent says on the way to one. They fold
   into the answer. Hermes's own tool and "still working" messages are left

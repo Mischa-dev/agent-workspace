@@ -1490,6 +1490,17 @@ class LiveTest(PluginCase):
         self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks", "Two tasks are"])
         self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
 
+    async def test_an_answer_hermes_writes_by_editing_is_shown_as_it_is_written(self):
+        # streaming.transport: edit in Hermes's config.
+        event = await self.working()
+        sent = await self.adapter.send(CONVERSATION, "Two ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are left.", finalize=True)
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks are"])
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
+        self.assertEqual(self.workspace.named("message_update"), [])
+
     async def test_tools_and_what_was_said_before_them_are_steps_and_not_messages(self):
         event = await self.working()
         await self.adapter.send_draft(CONVERSATION, 1, "I'll check the notes first.")
