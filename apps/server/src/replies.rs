@@ -1601,7 +1601,7 @@ async fn unstarted(
 ) -> Result<Vec<ReplyRequestView>, AppError> {
     let rows = sqlx::query_as::<_, UnstartedRow>(
         r#"
-        SELECT launch.id, launch.source_message_id AS message_id, agent.id AS agent_id,
+        SELECT launch.id, tagged.id AS message_id, agent.id AS agent_id,
                named.display_name AS agent_name, named.handle AS agent_handle,
                launch.status_reason AS reason, launch.updated_at::text AS updated_at,
                NULLIF(launch.conversation_id, tagged.conversation_id) AS thread_id
