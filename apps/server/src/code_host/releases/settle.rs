@@ -39,7 +39,7 @@ pub enum Hold {
     Blocked,
     /// Some of its subtasks are open.
     Subtasks,
-    /// Some of its criteria are ticked and some aren't.
+    /// Some of its criteria aren't ticked.
     Criteria,
     /// The space's workflow has no way from here to done.
     Workflow,
@@ -97,7 +97,6 @@ pub struct Finishing {
     pub blocked: bool,
     pub open_subtasks: i64,
     pub open_criteria: i64,
-    pub ticked_criteria: i64,
 }
 
 impl Finishing {
@@ -114,7 +113,7 @@ impl Finishing {
             Some(Hold::Blocked)
         } else if self.open_subtasks > 0 {
             Some(Hold::Subtasks)
-        } else if self.open_criteria > 0 && self.ticked_criteria > 0 {
+        } else if self.open_criteria > 0 {
             Some(Hold::Criteria)
         } else {
             None
@@ -186,7 +185,7 @@ pub async fn finishing(
                      AND subtask.archived_at IS NULL
                      AND subtask_status.semantic_category NOT IN ('completed', 'canceled')
                ) AS open_subtasks,
-               criteria.open AS open_criteria, criteria.ticked AS ticked_criteria
+               criteria.open AS open_criteria
         FROM task_rows item
         JOIN work_item_statuses status
           ON status.project_id = item.project_id AND status.id = item.status_id
@@ -200,8 +199,7 @@ pub async fn finishing(
             LIMIT 1
         ) moved ON true
         CROSS JOIN LATERAL (
-            SELECT count(*) FILTER (WHERE NOT criterion.completed) AS open,
-                   count(*) FILTER (WHERE criterion.completed) AS ticked
+            SELECT count(*) FILTER (WHERE NOT criterion.completed) AS open
             FROM work_item_acceptance_criteria criterion
             WHERE criterion.project_id = item.project_id AND criterion.work_item_id = item.id
         ) criteria
@@ -597,7 +595,6 @@ mod tests {
             blocked: false,
             open_subtasks: 0,
             open_criteria: 0,
-            ticked_criteria: 0,
         }
     }
 
@@ -632,21 +629,16 @@ mod tests {
     }
 
     #[test]
-    fn criteria_hold_a_task_only_once_someone_uses_them() {
-        let untouched = Finishing {
+    fn a_criterion_nobody_ticked_holds_a_task() {
+        let unchecked = Finishing {
             open_criteria: 3,
             ..task()
         };
-        assert_eq!(untouched.held_by(), None);
-        let partly = Finishing {
-            ticked_criteria: 1,
-            ..untouched
-        };
-        assert_eq!(partly.held_by(), Some(Hold::Criteria));
+        assert_eq!(unchecked.held_by(), Some(Hold::Criteria));
         let blocked = Finishing {
             blocked: true,
             open_subtasks: 1,
-            ..partly
+            ..unchecked
         };
         assert_eq!(blocked.held_by(), Some(Hold::Blocked));
     }
