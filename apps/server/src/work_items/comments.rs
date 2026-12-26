@@ -379,6 +379,7 @@ pub(crate) fn browser_message_actor(principal: &AuthenticatedActor) -> MessageCo
         mcp_credential: None,
         via_grant_id: None,
         run_id: None,
+        spoken_for: false,
     }
 }
 

@@ -2463,6 +2463,7 @@ async fn hand_off(
             mcp_credential: caller.mcp_credential,
             via_grant_id: launch.via_oauth_grant_id,
             run_id: None,
+            spoken_for: false,
         },
         thread_id,
         None,
@@ -3280,7 +3281,7 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     if waits_for_setup {
         return refuse_tag(state, &payload, &message, NOT_SET_UP).await;
     }
-    let thread_id = if message.conversation_kind == "thread" {
+    let thread_id = if matches!(message.conversation_kind.as_str(), "thread" | "comments") {
         message.conversation_id
     } else if message.conversation_kind == "channel" {
         thread_under(state, &caller, &message, payload.message_id).await?
@@ -3290,7 +3291,15 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     } else {
         return Ok(());
     };
-    let prompt = strip_mentions(&message.plain_text);
+    // An agent whose turn it is to take a task is told which, and what to do.
+    let offered = {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        crate::pickups::for_a_run(&mut connection, payload.message_id).await?
+    };
+    let prompt = offered.as_ref().map_or_else(
+        || strip_mentions(&message.plain_text),
+        |(_, words)| words.clone(),
+    );
     // Tagging an agent profile (A9) launches with the profile's settings.
     let profile =
         crate::agent_profiles::profile_for_actor(&state.pool, payload.worker_actor_id).await?;
@@ -3314,9 +3323,9 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
         VALUES (
             $1, $2, $3, $4, $5, $6, 'tag', $7, $8, 'now',
             (SELECT COALESCE(max(position), 0) + 1 FROM launches WHERE project_id = $3),
-            (SELECT link.work_item_id FROM task_threads link
+            COALESCE($12, (SELECT link.work_item_id FROM task_threads link
              WHERE link.project_id = $3 AND link.conversation_id = $4
-             ORDER BY link.created_at LIMIT 1),
+             ORDER BY link.created_at LIMIT 1)),
             $9, $10, $11
         )
         ON CONFLICT (source_message_id, (COALESCE(agent_profile_id, agent_account_id)))
@@ -3350,6 +3359,7 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     // An agent with no profile is one a host runs, or the project's own
     // worker (`start_launch` tells them apart).
     .bind(profile.is_none().then_some(payload.worker_actor_id))
+    .bind(offered.map(|(task, _)| task))
     .execute(&mut *transaction)
     .await?
     .rows_affected();

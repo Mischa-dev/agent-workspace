@@ -943,10 +943,14 @@ pub(super) async fn create(
                 work_item_id,
                 number,
                 ..
-            } => created.push(CreatedRow {
-                work_item_id,
-                number,
-            }),
+            } => {
+                crate::pickups::task_changed(transaction, actor.actor_id, work_item_id, None)
+                    .await?;
+                created.push(CreatedRow {
+                    work_item_id,
+                    number,
+                });
+            }
             CreateWorkItemOutcome::InvalidMilestone => {
                 return refused("milestone", super::writes::MILESTONE_MESSAGE.to_owned());
             }

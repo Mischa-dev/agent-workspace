@@ -297,7 +297,7 @@
       "id": "task.waiting",
       "group": "task",
       "label": "What a task waits on",
-      "description": "On a task in review: who or what it waits on, and since when its work is live.",
+      "description": "On a task: who is being asked to take it or check it. In review, who or what it waits on, and since when its work is live.",
       "default": true
     },
     {

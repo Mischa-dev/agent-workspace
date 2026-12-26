@@ -140,6 +140,11 @@ pub(crate) struct ReplyPassArguments {
     pub generation: Option<i32>,
     /// Optional note on why you have nothing to add. Not shown as a message.
     pub reason: Option<String>,
+    /// For something nobody was named for: true when it needs no agent at
+    /// all (thanks, news, people talking to each other), so nobody else is
+    /// asked either. Leave it out when another agent might take it.
+    #[serde(default)]
+    pub nobody_needed: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
@@ -365,8 +370,13 @@ pub(crate) struct ClaimProjection {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     channel_messages: Vec<ContextMessage>,
     instructions: String,
+    /// When nobody was named and it is your turn to look: the other agents
+    /// here you could hand it to, by @handle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    teammates: Vec<crate::pickups::OfferTeammate>,
     /// Why you were asked: direct (a DM), named, group (a group message
-    /// for everyone), follow_up (a thread you work in), joins_in or note.
+    /// for everyone), follow_up (a thread you work in), joins_in, note or
+    /// offered (nobody was named, and it is your turn to look).
     #[serde(skip_serializing_if = "Option::is_none")]
     asked_because: Option<String>,
     /// Whether whoever asked manages you: your owner, or someone who runs you.
@@ -773,6 +783,15 @@ pub(crate) async fn reply_claim(
     else {
         return ReplyToolResult::unavailable();
     };
+    let Ok(manages_space) =
+        crate::pickups::manager::manages(&mut transaction, request_id, principal.actor_id).await
+    else {
+        return ReplyToolResult::unavailable();
+    };
+    let Ok(brief) = crate::pickups::brief(&mut transaction, request_id, principal.actor_id).await
+    else {
+        return ReplyToolResult::unavailable();
+    };
     let Ok(manager_conversation) =
         crate::replies::manager_conversation(&mut transaction, principal.actor_id).await
     else {
@@ -792,6 +811,9 @@ pub(crate) async fn reply_claim(
     }
     dress(state, principal, context_id, &mut recent_messages).await;
     dress(state, principal, conversation_id, &mut channel_messages).await;
+    let (offered, teammates) = brief.map_or((None, Vec::new()), |brief| {
+        (Some(brief.instructions), brief.teammates)
+    });
     let instructions = match (
         request.follows_request_id.is_some(),
         request.required,
@@ -799,10 +821,15 @@ pub(crate) async fn reply_claim(
     ) {
         _ if room_wake == Some(true) => crate::replies::room::NAMED_INSTRUCTIONS.to_owned(),
         _ if room_wake == Some(false) => crate::replies::room::INSTRUCTIONS.to_owned(),
+        _ if offered.is_some() => offered.unwrap_or_default(),
         (true, _, _) => FOLLOW_UP_INSTRUCTIONS.to_owned(),
         (false, true, true) => format!("{REQUIRED_INSTRUCTIONS}{THREAD_NOTE}"),
         (false, true, false) => REQUIRED_INSTRUCTIONS.to_owned(),
         (false, false, _) => OPTIONAL_INSTRUCTIONS.to_owned(),
+    } + if manages_space {
+        crate::pickups::manager::MANAGER_WORDS
+    } else {
+        ""
     };
     ReplyToolResult::Ok {
         value: ClaimProjection {
@@ -810,6 +837,7 @@ pub(crate) async fn reply_claim(
             recent_messages,
             channel_messages,
             instructions,
+            teammates,
             asked_because,
             asked_by_manager,
             manager_conversation_id: manager_conversation.map(|id| id.to_string()),
@@ -1077,6 +1105,7 @@ pub(crate) async fn reply_send(
             }),
             via_grant_id: None,
             run_id: None,
+            spoken_for: false,
         },
         conversation_id,
         None,
@@ -1594,6 +1623,7 @@ pub(crate) async fn reply_pass(
         arguments.generation,
         "passed",
         arguments.reason.as_deref(),
+        arguments.nobody_needed,
     )
     .await
 }
@@ -1613,6 +1643,7 @@ pub(crate) async fn reply_release(
         arguments.generation,
         "released",
         Some(&arguments.reason),
+        false,
     )
     .await
 }
@@ -1624,6 +1655,7 @@ async fn resolve(
     generation: Option<i32>,
     status: &'static str,
     reason: Option<&str>,
+    nobody_needed: bool,
 ) -> ReplyToolResult<ResolutionProjection> {
     if agent_identity(principal).is_none() {
         return ReplyToolResult::denied();
@@ -1648,7 +1680,8 @@ async fn resolve(
     let resolved = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
         r#"
         UPDATE reply_requests
-        SET status = $4, reason = $5, lease_expires_at = NULL, updated_at = now()
+        SET status = $4, reason = $5, nobody_needed = $9, lease_expires_at = NULL,
+            updated_at = now()
         WHERE id = $1 AND COALESCE(project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(project_id, conversation_id, $7::uuid[], $8::uuid[]) AND agent_actor_id = $3
           AND status IN ('pending', 'claimed')
           AND ($6::integer IS NULL OR generation = $6)
@@ -1664,6 +1697,7 @@ async fn resolve(
     .bind(generation)
     .bind(reach(principal).spaces)
     .bind(reach(principal).direct)
+    .bind(nobody_needed)
     .fetch_optional(&mut *transaction)
     .await;
     let (conversation_id, thread_id) = match resolved {
@@ -1674,6 +1708,9 @@ async fn resolve(
     if crate::replies::wake_queued(&mut transaction, principal.actor_id, request_id)
         .await
         .is_err()
+        || crate::pickups::nudge(&mut transaction, request_id)
+            .await
+            .is_err()
     {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve"));
     }
@@ -1799,7 +1836,9 @@ async fn unusable<T>(
             "superseded" if removed => {
                 "The message you were asked about was removed, so no reply is needed.".to_owned()
             }
-            "superseded" => "A newer message replaced this request. Check inbox_list.".to_owned(),
+            "superseded" => reason.unwrap_or_else(|| {
+                "A newer message replaced this request. Check inbox_list.".to_owned()
+            }),
             "cancelled" => stopped_message(reason.as_deref().unwrap_or_default()),
             "expired" => "Your claim expired before you replied. A person can retry it.".to_owned(),
             "replied" => "This request was already answered.".to_owned(),

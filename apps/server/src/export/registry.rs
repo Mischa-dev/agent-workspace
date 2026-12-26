@@ -931,6 +931,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "runtime state of this server (queues, leases, retries)",
             ),
             (
+                "pickups",
+                "who is asked to take something now; runtime state of this server",
+            ),
+            (
                 "reply_work",
                 "goes with reply_requests: what an agent did to answer one",
             ),

@@ -177,9 +177,10 @@ function StatusOptions({
   )
 }
 
-function AssigneeOptions({
+export function AssigneeOptions({
   current,
   field = 'assignee',
+  noneLabel = field === 'delegate' ? 'Nobody' : 'Unassigned',
   label,
   onClose,
   onPick,
@@ -188,6 +189,7 @@ function AssigneeOptions({
   current: PickerCurrent
   /** Which person field it picks: the owner, or who it's handed to. */
   field?: 'assignee' | 'delegate'
+  noneLabel?: string
   label: string
   onClose: () => void
   onPick: (result: PickResult) => void
@@ -202,7 +204,7 @@ function AssigneeOptions({
     return [...pinned, ...found]
   }, [actors.data, current.assignee, debounced])
   const options: ComboboxOption[] = [
-    ...(debounced.trim() ? [] : [{ value: NONE, label: field === 'delegate' ? 'Nobody' : 'Unassigned', leading: <Icon name="unassigned" size={16} /> }]),
+    ...(debounced.trim() ? [] : [{ value: NONE, label: noneLabel, leading: <Icon name="unassigned" size={16} /> }]),
     ...list.map((actor) => ({
       value: actor.id,
       label: actor.displayName,

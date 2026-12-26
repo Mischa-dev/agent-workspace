@@ -770,7 +770,11 @@ async fn create_task(
             work_item_id,
             finalized,
             ..
-        } => (work_item_id, finalized),
+        } => {
+            crate::pickups::task_changed(&mut transaction, principal.actor_id, work_item_id, None)
+                .await?;
+            (work_item_id, finalized)
+        }
         CreateWorkItemOutcome::InvalidAssignee => {
             return Ok(WriteResult::invalid("assigneeActorId", ASSIGNEE_MESSAGE));
         }

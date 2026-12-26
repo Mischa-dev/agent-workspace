@@ -104,6 +104,6 @@
     "slash": ["tag"],
     "setup": ["agent", "hello"]
   },
-  "settings": ["replies.*"],
+  "settings": ["replies.*", "pickups.*"],
   "nouns": []
 }

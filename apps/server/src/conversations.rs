@@ -653,6 +653,9 @@ struct TimelineResponse {
     requests: Vec<crate::requests::RequestForReader>,
     capabilities: ConversationCapabilities,
     reply_requests: Vec<ReplyRequestView>,
+    /// Messages that name nobody and still wait for someone, or that nobody
+    /// took.
+    pickups: Vec<crate::pickups::PickupView>,
     agent_turns_remaining: Option<i32>,
 }
 
@@ -1495,6 +1498,11 @@ pub(crate) struct MessageCommandActor {
     /// Sent as a run's agent, in the run's space (`runs::say`): the run is
     /// the proof, and a worker gets message sending delegated for it.
     pub(crate) run_id: Option<Uuid>,
+    /// The server says it in the account's name because of something the
+    /// account did (`pickups::note`): nobody signed in for it, whatever kind
+    /// of account it is. What its role lets it post still holds. Never set
+    /// from a call.
+    pub(crate) spoken_for: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2380,7 +2388,7 @@ pub(crate) async fn lock_message_conversation(
         ),
         None => (None, None),
     };
-    let access_from = if actor.run_id.is_some() {
+    let access_from = if actor.run_id.is_some() || actor.spoken_for {
         let relaxed = ACCESS_FROM.replace(
             "OR (organization_membership.actor_id IS NOT NULL",
             "OR ((organization_membership.actor_id IS NOT NULL OR NOT EXISTS (\n\
@@ -2417,6 +2425,9 @@ pub(crate) async fn lock_message_conversation(
                     ($4::boolean IS NULL AND $6::uuid IS NOT NULL
                      AND conversation.project_id IS NULL
                      AND $6 IN (conversation.id, conversation.parent_channel_id))
+                    OR
+                    -- The server says it for the account (`spoken_for`).
+                    ($4::boolean IS NULL AND $7)
                 ))
         FOR UPDATE OF conversation
         "#,
@@ -2427,6 +2438,7 @@ pub(crate) async fn lock_message_conversation(
     .bind(mcp_checked)
     .bind(run_space)
     .bind(run_direct)
+    .bind(actor.spoken_for)
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
@@ -2801,6 +2813,8 @@ async fn conversation_timeline(
     let capabilities = conversation_capabilities(&principal, &conversation)?;
     let (reply_requests, remaining) =
         replies::timeline_requests(&state.pool, conversation.id, principal.actor_id).await?;
+    let pickups =
+        crate::pickups::in_conversation(&state.pool, conversation.id, principal.actor_id).await?;
     // Only groups (and threads under them) have turns.
     let agent_turns_remaining =
         matches!(conversation.effective_kind(), "dm" | "group").then_some(remaining);
@@ -2816,6 +2830,7 @@ async fn conversation_timeline(
         requests,
         capabilities,
         reply_requests,
+        pickups,
         agent_turns_remaining,
     }))
 }

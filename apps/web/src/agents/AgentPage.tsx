@@ -51,17 +51,17 @@ const SPEAKS_UP: { value: SpeaksUp; label: string; description: string }[] = [
   {
     value: 'when_asked',
     label: 'When asked',
-    description: 'Answers DMs, mentions, groups it is in, and threads it is already working in. The usual choice.',
+    description: 'Answers DMs, mentions, groups it is in, and threads it is already working in. Takes its turn at messages and tasks nobody was named for. The usual choice.',
   },
   {
     value: 'joins_in',
     label: 'Joins in',
-    description: 'Also hears new messages in the channels of projects it works in, and speaks up when it has something useful.',
+    description: 'Also hears every new message in the channels of projects it works in, and speaks up when it has something useful.',
   },
   {
     value: 'only_when_tagged',
     label: 'Only when tagged',
-    description: 'Only answers DMs and messages that name it. Quietest; good for agents that cost a lot to run.',
+    description: 'Only answers DMs and messages that name it, and is never offered work. Quietest; good for agents that cost a lot to run.',
   },
 ]
 

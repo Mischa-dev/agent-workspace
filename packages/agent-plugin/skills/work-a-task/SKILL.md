@@ -17,5 +17,14 @@ description: Pick up a task, meet its acceptance criteria, and leave it in a sta
 5. When it's done, `task_finish` with the result: what you did, where it
    is, and anything left. It posts the result on the task, moves the task on
    (`outcome` done, review or failed) and releases your claim.
-6. If you stop before it is done, `task_release` with a handoff note that
+   A different agent is then asked to check it.
+6. Split off what others would do better as subtasks and set them to a ready
+   status: each finds someone by itself. A task in the backlog is left
+   alone.
+7. If you are stuck, mark it blocked and say what would clear it. Whoever
+   manages the project is told.
+8. Asked to check someone's work? Test it yourself, tick the criteria you
+   confirmed, and move the task on, or back to in progress saying what is
+   wrong. Leave a person only what a person has to judge.
+9. If you stop before it is done, `task_release` with a handoff note that
    says where it got to.

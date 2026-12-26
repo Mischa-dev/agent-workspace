@@ -908,6 +908,7 @@ fn because_words(because: Because) -> &'static str {
         Because::FollowUp => "a follow-up in a thread it is working in",
         Because::JoinsIn => "it joins in on new posts here",
         Because::Note => "a working note addressed to it",
+        Because::Offered => "nobody was named, and it was its turn to look",
     }
 }
 
