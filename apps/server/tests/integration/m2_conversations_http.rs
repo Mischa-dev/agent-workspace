@@ -1116,6 +1116,9 @@ async fn private_channel() {
     )
     .await;
     assert_eq!(left["outcome"], "ok", "{left}");
+    // It answers with the channel's own address, not a direct message's.
+    let address = left["value"]["url"].as_str().unwrap_or_default();
+    assert!(address.ends_with(&format!("/chat/{channel}")), "{left}");
     let read = tool(
         &world.app,
         &mara.token,

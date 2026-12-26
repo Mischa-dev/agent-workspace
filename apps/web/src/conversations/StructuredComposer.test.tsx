@@ -117,6 +117,40 @@ describe('StructuredComposer', () => {
     await waitFor(() => expect(screen.queryByText('notes.txt')).not.toBeInTheDocument())
   })
 
+  it('attaches a file dropped anywhere on the conversation, once, and leaves another composer its own', async () => {
+    const upload = vi.fn(() => new Promise(() => undefined))
+    const edit = vi.fn(() => new Promise(() => undefined))
+    render(
+      <section>
+        <p>Earlier messages</p>
+        <div>
+          <StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn()} upload={edit as never} />
+        </div>
+        <StructuredComposer
+          label="Message #general"
+          onSubmit={vi.fn()}
+          outbox={{ kind: 'message', conversationId: '019fb8b0-0000-7000-8000-0000000000c1', conversationKind: 'channel', href: '/' }}
+          searchActors={vi.fn()}
+          upload={upload as never}
+        />
+      </section>,
+    )
+    const drop = (target: Element, name: string) => {
+      const dataTransfer = { types: ['Files'], files: [new File(['hi'], name, { type: 'text/plain' })], dropEffect: 'none' }
+      // Not prevented, the browser would leave the app for the file.
+      expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false)
+      expect(fireEvent.drop(target, { dataTransfer })).toBe(false)
+    }
+    drop(screen.getByText('Earlier messages'), 'over-messages.txt')
+    drop(screen.getByLabelText('Message #general'), 'over-composer.txt')
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+    expect(edit).not.toHaveBeenCalled()
+    drop(document.querySelectorAll('textarea')[0], 'over-edit.txt')
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+  })
+
   it('attaches a link from the Attach menu and sends a message that is only that link', async () => {
     const onSubmit = vi.fn().mockRejectedValueOnce(new Error('Refused')).mockResolvedValue(undefined)
     render(<StructuredComposer attachLinks onSubmit={onSubmit} searchActors={vi.fn()} upload={vi.fn() as never} />)

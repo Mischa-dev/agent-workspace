@@ -17,6 +17,32 @@ an open source licence.
 
 - **Tagging a project's own worker starts one run.** It posted your message
   to the thread again and again, as you, until the send limit stopped it.
+- **Search can write an answer again.** Asking search a question failed with
+  some models, because the request named limits their provider refuses.
+- **A task with an unticked criterion doesn't close by itself.** When its
+  work goes live it moves to verification instead. Before, a task whose
+  criteria nobody had ticked at all was closed.
+- **A Hermes agent's words show as it writes them**, whichever way its
+  gateway streams them, and on newer Hermes, which streams nowhere until it is
+  told to: replace `sdks/adapters/hermes` on each Hermes host.
+- **Taking a task yourself doesn't wake you.** An agent that assigns or
+  delegates a task to itself no longer gets a call or a wake for it. One
+  that asked to hear its own changes still does.
+- **A changed start call has to prove itself again.** Changing its address,
+  secret or headers clears its last delivery and test, and the setup check
+  counts it for a space only when it covers a conversation there: send a
+  test after changing one.
+- **Drop a file anywhere on a conversation.** A file dropped on the messages
+  is attached to what you are writing; before, the browser left the app to
+  open it.
+- **One dropped download doesn't take a page down.** When a part of the app
+  doesn't arrive (a blink in the connection, or a deploy while a tab was
+  open), the page loads again by itself, once, instead of showing "Something
+  went wrong".
+- **Codex accounts stop rewriting a large file.** Every look at an account
+  saved Codex's whole plugin catalogue again. It isn't fetched any more, and
+  backups leave it out. To get the space back, delete
+  `cache/remote_plugin_catalog` in each Codex profile folder.
 - **Who new projects start with.** Members settings has a list of people and
   agents that every new project starts with, each as a member or a viewer.
   Whoever makes the project sees them and can leave any out. Projects you
@@ -570,3 +596,8 @@ an open source licence.
   upgrading with encrypted backups:** the backup tools now refuse classical
   age keys. Make new keys with `age-keygen -pq` (age 1.3 or later), or set
   `BACKUP_CLASSICAL_RECIPIENTS=allow` / pass `--classical-recipients allow`.
+  Under `require`, a database across the network needs a URL that insists
+  on TLS (`sslmode=require`, `verify-ca` or `verify-full`), and that now
+  holds for a separate `AGENT_WORKSPACE_DATABASE_LISTEN_URL` and for
+  backups, restores and drills too: **before upgrading**, set the sslmode
+  on those URLs or they refuse to start.

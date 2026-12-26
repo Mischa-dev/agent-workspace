@@ -6,6 +6,8 @@ import { failingComponent } from './failingComponent'
 
 const reportError = vi.hoisted(() => vi.fn())
 vi.mock('../telemetry/reportErrors', () => ({ reportError }))
+const reloadForCode = vi.hoisted(() => vi.fn())
+vi.mock('./missingCode', async (original) => ({ ...(await original<typeof import('./missingCode')>()), reloadForCode }))
 
 let broken = true
 
@@ -19,6 +21,8 @@ function Flaky() {
 afterEach(() => {
   cleanup()
   reportError.mockReset()
+  reloadForCode.mockReset()
+  window.sessionStorage.clear()
   vi.restoreAllMocks()
   broken = true
 })
@@ -58,6 +62,24 @@ describe('AppErrorBoundary', () => {
       </AppErrorBoundary>,
     )
     expect(screen.getByText('Back to work')).toBeInTheDocument()
+  })
+
+  it('loads the page again, once, when a part’s code didn’t arrive', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const Missing = () => {
+      throw new TypeError('Failed to fetch dynamically imported module: http://localhost/assets/Part-abc.js')
+    }
+    const page = () => render(<AppErrorBoundary><Missing /></AppErrorBoundary>)
+    const first = page()
+    expect(reloadForCode).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    first.unmount()
+
+    // Still missing right after that: it says so instead of going round.
+    window.sessionStorage.setItem('aw.reloaded-for-code', String(Date.now()))
+    page()
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on this page')
+    expect(reloadForCode).toHaveBeenCalledTimes(1)
   })
 
   it('names the failing component without URLs', () => {

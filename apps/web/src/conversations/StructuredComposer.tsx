@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -587,17 +588,58 @@ function ComposerBox({
 
   const hasFiles = (event: DragEvent) => Boolean(upload) && [...event.dataTransfer.types].includes('Files')
   const onDragOver = (event: DragEvent<HTMLFormElement>) => {
-    if (!hasFiles(event) || disabled) return
+    if (!hasFiles(event) || disabled || event.defaultPrevented) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
     if (!dragging) setDragging(true)
   }
   const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    if (event.defaultPrevented) return
     setDragging(false)
     if (!hasFiles(event) || disabled) return
     event.preventDefault()
     attach(event.dataTransfer.files)
   }
+
+  // In a conversation, a file dropped anywhere on it is attached here: over
+  // the messages, the browser would leave the app to open the file instead.
+  const takesWholeConversation = Boolean(upload) && outbox?.kind === 'message' && !disabled && !disabledReason
+  const dropped = useEffectEvent((files: FileList) => attach(files))
+  useEffect(() => {
+    const form = wrapRef.current
+    const zone = form?.parentElement
+    if (!takesWholeConversation || !form || !zone) return
+    // Another composer in here (a message being edited, a thread beside the
+    // channel) takes what is dropped on it.
+    const isOurs = (event: globalThis.DragEvent) => {
+      const composer = event.target instanceof Element ? event.target.closest('.aw-composer-wrap') : null
+      return !event.defaultPrevented && Boolean(event.dataTransfer?.types.includes('Files')) && (!composer || composer === form)
+    }
+    const over = (event: globalThis.DragEvent) => {
+      const ours = isOurs(event)
+      setDragging(ours)
+      if (!ours || !event.dataTransfer) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    const leave = (event: globalThis.DragEvent) => {
+      if (!zone.contains(event.relatedTarget as Node | null)) setDragging(false)
+    }
+    const drop = (event: globalThis.DragEvent) => {
+      setDragging(false)
+      if (!isOurs(event) || !event.dataTransfer) return
+      event.preventDefault()
+      dropped(event.dataTransfer.files)
+    }
+    zone.addEventListener('dragover', over)
+    zone.addEventListener('dragleave', leave)
+    zone.addEventListener('drop', drop)
+    return () => {
+      zone.removeEventListener('dragover', over)
+      zone.removeEventListener('dragleave', leave)
+      zone.removeEventListener('drop', drop)
+    }
+  }, [takesWholeConversation])
 
   const clearDraft = () => {
     setText('')
@@ -872,7 +914,7 @@ function ComposerBox({
       className={className ? `aw-composer-wrap ${className}` : 'aw-composer-wrap'}
       data-composer={draftKey ? 'conversation' : undefined}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+        if (!takesWholeConversation && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
       }}
       onDragOver={onDragOver}
       onDrop={onDrop}
