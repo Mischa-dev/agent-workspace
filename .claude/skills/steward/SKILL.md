@@ -7,26 +7,32 @@ description: Use when driving an Agent Workspace pull request to green, such as 
 
 ## Before every push
 
-Run the same checks GitHub runs, on the working tree as it is:
+Run what your change can break, on the working tree as it is, and leave the
+whole suites to CI:
 
-- On the CI machines: `tools/ci/run.sh` (add `--areas rust` or
-  `--areas web` for one side). It picks the idle laptop or the Red Hat host.
-- In a cloud session, where those hosts aren't reachable, run the checks
-  script directly after `tools/cloud/setup.sh`:
+| You changed | Run |
+|---|---|
+| Rust | `cargo fmt --check`, clippy as CI runs it, the server's unit suite if you touched the server, and the integration tests of what you changed: `cargo test -p agent-workspace-server --test integration -- <name>` |
+| The web app | `corepack pnpm check`, and the browser specs that open the screen you changed: `corepack pnpm test:e2e <spec>` |
+| `tools/`, `deploy/` or a workflow | `python3 -m unittest discover -s tools/ci -p 'test_*.py'` |
 
-  ```bash
-  CI_RUN_ID=local CI_DATABASE_BASE=postgres://agent_workspace:agent_workspace@127.0.0.1:5432 \
-  PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium tools/ci/checks.sh
-  ```
+Don't run the whole integration suite or the whole browser suite in a cloud
+session. CI splits them over several machines and runs them on the same
+push, so a local run only adds its own time, most of an hour, before it.
+When CI finds something, run that test alone while you fix it.
 
-  It needs `rsync` for its own script tests; install it if it's missing.
+On the maintainer's machines `tools/ci/run.sh` still runs everything at once
+on the idle laptop or the Red Hat host (`--areas rust` or `--areas web` for
+one side). To run one CI part in a cloud session, such as one that failed
+there, after `tools/cloud/setup.sh`:
 
-The checks, in order: CI script tests, `cargo fmt --check`, the self-hosted
-guide and fixture checks, web lint and typecheck, clippy with `-D warnings`,
-all Rust tests against a throwaway database (`cargo nextest`), doc tests,
-`cargo deny`, then web tests, the web build, the asset budgets and the
-browser smoke tests. Fix what fails before pushing; one validated push beats
-several guesses.
+```bash
+CI_PART=<part> CI_SHARD=<k/n> CI_RUN_ID=local \
+CI_DATABASE_BASE=postgres://agent_workspace:agent_workspace@127.0.0.1:5432 \
+PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium tools/ci/checks.sh
+```
+
+The script tests need `rsync`; install it if it's missing.
 
 New integration tests build on `apps/server/tests/integration/support/`
 (the app, test databases, callers and worlds) rather than a file's private
