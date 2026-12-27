@@ -52,5 +52,37 @@ class CheckTests(unittest.TestCase):
                 bridge.main()
 
 
+class PromptTests(unittest.TestCase):
+    """reply_claim's shape as the server sends it (AWD-228): a recent message
+    is named by `id`, the request by `messageId`."""
+
+    def claim(self, required=True):
+        return {
+            "request": {
+                "requestId": "request",
+                "messageId": "m2",
+                "conversationName": "launch",
+                "otherMembers": "Ada",
+                "required": required,
+            },
+            "recentMessages": [
+                {"id": "m1", "author": "Ada (@ada)", "authorId": "u-ada", "text": "morning"},
+                {"id": "m2", "author": "Ada (@ada)", "authorId": "u-ada", "text": "@mara what's left?"},
+            ],
+            "instructions": "",
+            "session": None,
+        }
+
+    def test_prompt_marks_the_asked_message(self):
+        prompt = bridge.prompt_for(self.claim(), "Mara")
+        self.assertIn(">> Ada (@ada): @mara what's left?", prompt)
+        self.assertIn("\nAda (@ada): morning", prompt)
+        self.assertNotIn(">> Ada (@ada): morning", prompt)
+
+    def test_optional_request_asks_for_a_decision(self):
+        prompt = bridge.prompt_for(self.claim(required=False), "Mara")
+        self.assertIn('{"decision":"pass"}', prompt)
+
+
 if __name__ == "__main__":
     unittest.main()
