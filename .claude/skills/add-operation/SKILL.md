@@ -5,7 +5,7 @@ description: Use when adding or changing anything the app can do (a write, or a 
 
 # Add an operation
 
-Everything the app can do is an operation (K2): one struct in
+Everything the app can do is an operation: one struct in
 `apps/server/src/<module>/ops.rs` implementing `ops::Operation`. The web app
 calls it through `POST /api/v2/w/{workspace}/ops/{name}` (`callOp` in the web
 app), agents as the MCP tool of the same name, scripts through the same v2
@@ -15,30 +15,16 @@ the request id, runs it in one transaction and writes the audit row. Never
 write a hand route or a hand tool for something new.
 
 `memory/ops.rs` (`decision_record`, `decision_list`) is the worked example:
-copy it.
+copy its shape. The `Operation` trait in `ops/mod.rs` documents every
+constant.
 
-## 1. The input
+## The input
 
-```rust
-#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ThingCreateInput {
-    /// The space. Doc comments become the schema's descriptions: write them
-    /// for an agent.
-    pub space_id: IdRef,
-    pub title: String,
-}
-
-impl Targeted for ThingCreateInput {
-    fn target(&self) -> Target {
-        Target::Space(self.space_id.id())
-    }
-}
-```
-
+- It is `#[serde(rename_all = "camelCase", deny_unknown_fields)]`, and its
+  doc comments become the schema's descriptions: write them for an agent.
 - References take what people paste: `ops::refs::IdRef` (an id or a link),
   `MessageRef`. Never a bare `String` id.
-- The target is what the call acts on: `Target::thing("task", id)` for an
+- `Targeted` says what the call acts on: `Target::thing("task", id)` for an
   existing thing, `Target::Space` for something new in a space,
   `Target::Workspace(None)` when only the workspace matters, `Target::Account`
   for the caller's own things. Dispatch finds where it lives; a thing the
@@ -47,38 +33,18 @@ impl Targeted for ThingCreateInput {
   where conversations are involved).
 - An old argument name stays accepted with `#[serde(alias = "oldName")]`.
 - Don't add `workspace`, `clientRequestId` or `preview` fields: the edges
-  read those themselves. A write's request id is never guessed (ruling R52):
-  the web app and v2 must send `Idempotency-Key`, automations derive theirs
-  from their run and step, and an MCP or v1 call without one runs once and
-  answers `replaySafe: false`.
+  read those themselves. A write's request id is never guessed: the web app
+  and v2 must send `Idempotency-Key`, automations derive theirs from their
+  run and step, and an MCP or v1 call without one runs once and answers
+  `replaySafe: false`.
 
-## 2. The operation
+## The operation
 
-```rust
-pub struct ThingCreate;
-
-impl Operation for ThingCreate {
-    const NAME: &'static str = "thing_create";       // <thing>_<verb>
-    const KIND: OpKind = OpKind::Create;            // describe, query, create, change, suggest
-    const MODULE: &'static str = "things";          // a manifest id
-    const PERMISSION: Option<Perm> = Some(Perm::ThingsEdit);
-    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher; // None for reads
-    const TITLE: &'static str = "Create a thing";
-    const DESCRIPTION: &'static str = "What it does and what to call next. \
-        No vendor, model or account-kind words (K2.1's ratchet).";
-    type Input = ThingCreateInput;
-    type Output = ThingView;                        // Serialize + JsonSchema
-
-    async fn run(call: &mut OpCall<'_>, input: ThingCreateInput) -> Result<ThingView, OpError> {
-        let space_id = call.ctx.space_id.ok_or(OpError::Unavailable)?;
-        let tx = call.tx().await?;
-        let id = things::create(tx, ...).await?;     // AppError converts with `?`
-        call.audit_target("thing", id, serde_json::json!({}));
-        things::get_in(&mut **tx, id).await?.ok_or(OpError::Unavailable)
-    }
-}
-```
-
+- `NAME` is `<thing>_<verb>`, with a verb from the list in
+  `ops/conventions.rs`. `DESCRIPTION` says what it does and what to call
+  next, with no vendor, model or account-kind words.
+- `IDEMPOTENCY` is `Idempotency::Dispatcher` for a write and `None` for a
+  read. A write names what it changed with `call.audit_target`.
 - Writes run in `call.tx()`; the dispatcher commits after the audit row.
   Read back what you return through the same transaction.
 - No permission checks inside `run`: `PERMISSION` and the target are checked
@@ -89,22 +55,15 @@ impl Operation for ThingCreate {
 - `Uuid` fields in outputs need `#[schemars(with = "String")]`.
 - An answer that carries a secret (a new token, a link whose address lets
   someone in) lists that field in `SHOWN_ONCE`, as a field of the answer
-  itself, so it is shown once and a retry replays null for it. The
-  conventions test fails on a field that reads as a secret and isn't
-  listed, and on a listed name the answer doesn't have.
+  itself, so it is shown once and a retry replays null for it.
 
-## 3. Register it
+## Register it
 
-In the module's `src/modules/core/<id>/mod.rs`, `register`:
+Add it to `register_ops` in the module's `ops.rs`, and to `tools` in the
+module's manifest (`modules/<id>.json`). A new `ops.rs` is passed to
+`module.operations(…)` in `apps/server/src/modules/core/<id>/mod.rs`.
 
-```rust
-module.operations(crate::things::ops::register_ops);
-```
-
-with `pub fn register_ops(registry: &mut ops::Registry) { registry.add::<ThingCreate>(); }`
-in the module's `ops.rs`.
-
-## 4. Regenerate and test
+## Regenerate and test
 
 - `OPS_BLESS=1 cargo test -p agent-workspace-server --lib generated_files_are_current`
   writes the web types (`apps/web/src/api/generated/`), the catalogue and
@@ -119,5 +78,3 @@ in the module's `ops.rs`.
   `workspace_isolation.rs`: the dispatcher locates its target and row
   security binds it to that workspace. Add one only when it reaches past its
   target (another space's or workspace's ids in its input).
-- Every MCP tool is an operation: there is no tool router to add to, and no
-  permission table beside the operation's own `PERMISSION`.

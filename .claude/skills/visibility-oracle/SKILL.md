@@ -49,33 +49,13 @@ doesn't happen to stand in the gap. Three things hold the rules still.
 
 ## What a world is
 
-`support/visibility_worlds.rs` seeds two workspaces once with plain SQL:
-ten accounts in every standing (an owner, an admin, members, a guest, a
-guest whose role may browse spaces, someone under a narrowed role, someone
-in both workspaces, someone in neither), spaces of every kind, channels,
-threads, DMs, groups, a DM a workspace keeps, comments on each kind of
-thing, memory pages, and a doc tree with restricted folders and shares.
-
-A world is that seed after two to twenty-three random changes (a
-membership switched off, a role's permissions changed, a space archived,
-a folder moved, a share revoked, and so on), made in a transaction that
-is rolled back afterwards. Each change runs in a savepoint, so one the
-schema refuses is skipped and what is left is a state the schema allows.
-That includes states the app's own operations would never make: the
-oracle is about what the rules do with any rows the tables accept.
-
-For three accounts picked per world it then compares, for every
-conversation, space, doc and thing:
-
-- each access function with no scope set, as a query that names its viewer
-  asks it, including the two that answer for a whole list
-  (`spaces_readable_by`, `doc_hidden`) and the wrapper
-  (`conversation_readable_by`), and each thing's id under kinds it isn't;
-- under strict row rules, as a database role they bind, with the scope
-  the server gives that account: the rows each table shows (never a row
-  the model doesn't allow, always the rows of what the account sees), and
-  what the access functions answer from inside that scope, which is what
-  the model says of the world that scope shows.
+A world is two seeded workspaces after some random changes, in a transaction
+that is rolled back. The headers of `support/visibility_worlds.rs` and
+`awd243_visibility_oracle.rs` say what is seeded and what is asked. A change
+the schema refuses is skipped; one the app's own operations would never make
+is kept, because the oracle is about what the rules do with any rows the
+tables accept. Each question is asked with no scope set, then again from
+inside the account's own scope.
 
 The same seed and world number always give the same changes.
 
@@ -94,26 +74,16 @@ Replay it alone with VISIBILITY_ORACLE_WORLD=44 and this test's name.
 The ids say what a row is: the fifth group starts with `000a` for an
 account, `000b` a workspace, `000c` a role, `000d` a space, `000e` a
 conversation, `000f` a thing (pages from 10, sheets 20, whiteboards 30, a
-collection 40, records 50, folders 60) and `0010` a row the world added;
-the rest is its number in the seed. For "doc_hidden" the answer compared is
-whether the doc is open, so both read the same way round.
+collection 40, records 50, folders 60), `0010` a row the world added and
+`0011` a group of accounts; the rest is its number in the seed. For
+"doc_hidden" the answer compared is whether the doc is open, so both read
+the same way round.
 
 Then decide which side is wrong. Both happen.
 
 - **The database is wrong** when the model's answer is what the rule is
-  meant to be. Fix it in a migration. On main as the oracle first met it,
-  it found two rules already being fixed elsewhere (channels of an open
-  space shown to roles that may not browse spaces; rows of other people's
-  DMs shown to every scope), and two nobody knew:
-  - `doc_open_to` and `doc_hidden` gave different answers on a doc tree
-    with a loop in it, which the app's moves refuse but the table allowed.
-    The table now refuses it (`20261204115500_doc_places_stay_a_tree.sql`).
-  - `space_readable_by` said yes to a guest whose role may browse spaces
-    about the workspace's own space, which `spaces_readable_by` and
-    `space_membership` keep from guests
-    (`20261204124500_guests_dont_browse_into_the_workspace_space.sql`). It
-    took 2,000 worlds to meet it once; the seed now has such a guest, so
-    every world asks.
+  meant to be. Fix it in a migration. One that makes the schema refuse the
+  rows counts, as the one for doc trees with a loop does.
 - **The model is wrong** when it leaves out a clause the SQL has for a
   reason. Add the clause and a test for it.
 - **Neither is wrong, the comparison is** when the two differ only inside
@@ -125,9 +95,8 @@ Then decide which side is wrong. Both happen.
   differently than `shown` says, change it there and say why.
 
 Never make a disagreement pass by taking the question out, by leaving the
-kind of change out of the worlds, or by teaching the model something the
-rule isn't meant to say. Refusing the rows in the schema, as for the doc
-loop, is a fix; skipping them in the generator is not.
+kind of change out of the worlds, by skipping rows in the generator, or by
+teaching the model something the rule isn't meant to say.
 
 ## What it doesn't cover
 

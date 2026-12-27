@@ -25,39 +25,34 @@ Elsewhere, `apps/web/e2e/README.md` says what's needed.
 
 ## Look at one page
 
-Write a throwaway spec, say `apps/web/e2e/my-check.spec.ts`, that opens the
-page and saves a screenshot, then delete it before committing:
+Write a throwaway spec, say `apps/web/e2e/my-check.spec.ts`, and delete it
+before committing. `look` (`apps/web/e2e/support/done.ts`) opens the page at
+1440 and 390 px, light and dark, and saves the four screenshots to
+`apps/web/e2e-output/screenshots/done/`:
 
 ```ts
 import { expect, test } from '@playwright/test'
-import { screenshotDir, seededValue, storageStatePath } from './environment'
+import { seededValue, storageStatePath } from './environment'
+import { look } from './support/done'
 
 test.use({ storageState: storageStatePath })
 
 test('the page renders', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 }) // a phone
-  await page.goto(`/projects/${seededValue('E2E_PROJECT_ID')}/pages`)
+  await look(page, `/projects/${seededValue('E2E_PROJECT_ID')}/pages`, 'my-check')
   await expect(page.getByRole('heading', { name: 'Pages' })).toBeVisible()
-  await page.screenshot({ path: `${screenshotDir}/my-check.png`, fullPage: true })
 })
 ```
 
 Run it alone with the same variables and
-`corepack pnpm --filter @agent-workspace/web exec playwright test my-check`. Read the PNG to look
-at it. `screenshots.spec.ts` shows light and dark.
+`corepack pnpm --filter @agent-workspace/web exec playwright test my-check`,
+then read the PNGs.
 
-## Look at a slice the way the test for "done" does
-
-`apps/web/e2e/support/done.ts` has `look(page, path, name)`: the page at
-1440 and 390 px, light and dark, saved to `e2e-output/screenshots/done/`.
 For a live feature, open a second browser context as another person, and
 drive an agent with `asAgent(request, token).call(operation, input)` to
-watch its change arrive. When your slice finishes an item of the test for
-"done", replace its fixme in `e2e/done/items.spec.ts` with a spec of its
-own (`e2e/done/NN-<name>.spec.ts`); it runs at a desktop and on a phone.
+watch its change arrive.
 
 ## What to look for
 
 New pages must pass `docs/frontend/polish-checklist.md`: loading, empty,
 error, keyboard and phone states. New pages go in lazy chunks; the initial
-load is capped (`pnpm check:assets` runs the budget).
+load is capped (`corepack pnpm check:assets` runs the budget).
