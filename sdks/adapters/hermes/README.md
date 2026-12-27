@@ -64,6 +64,11 @@ Optional settings:
   of its own. A file Hermes sends after its text goes with that text.
   A turn that ends with nothing to say, or fails, gives the request back with a
   reason so people aren't left waiting.
+- **Messages that name nobody.** Every agent there hears them, and Hermes
+  decides whether to speak: it gets Workspace's words on how to judge, who
+  else is there and what each is doing. Answering only `NOTHING_TO_ADD`, or
+  nothing, stays quiet. If somebody writes while it works, its answer isn't
+  posted; it gets what they said as another turn and decides again.
 - **Messages while the agent works.** The person picks what happens: *Tell it
   now* steers the running turn whatever Hermes is set to, *Do next* waits in
   the app until the turn is over, *Stop and send* ends it first. One that

@@ -12,7 +12,7 @@ import { useMessageActions } from '../conversations/MessageActions'
 import { useReplyTarget } from '../conversations/replyTarget'
 import { OriginMessage } from '../conversations/OriginMessage'
 import { RevealInThread } from '../conversations/quotedMessage'
-import { ReplyStatusList } from '../conversations/ReplyStatus'
+import { ReplyStatusList, SeenBy } from '../conversations/ReplyStatus'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { ThreadStatusButton } from '../conversations/threadBoard'
 import { useRefreshThreads } from '../conversations/threadModel'
@@ -184,6 +184,7 @@ export function ThreadPanel({
     send: sender.send,
     showsAnswers: tools.experience.shows('talk.live_answers'),
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
   const retryAgent = (requestId: string) => retryReplyRequest(requestId).then(() => thread.timeline.refetch())
   const stopAgent = timeline?.capabilities.sendMessage
@@ -297,7 +298,10 @@ export function ThreadPanel({
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} pickup={agents.pickupsByMessage.get(entry.message.id)} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+                <>
+                  {agents.seen?.messageId === entry.message.id ? <SeenBy agents={agents.seen.agents} /> : null}
+                  <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+                </>
               ) : null
             }
             renderReactions={messageActions.reactionsFor}

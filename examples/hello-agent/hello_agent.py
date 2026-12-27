@@ -97,6 +97,10 @@ def connect(arguments):
     return Workspace(kept["url"], kept["token"])
 
 
+# Written alone, it says: I read this and have nothing to add.
+NOTHING = "NOTHING_TO_ADD"
+
+
 class Stuck(Exception):
     """The command couldn't do a task, which was handed back."""
 
@@ -129,8 +133,18 @@ def answer(workspace, command, me, request_id):
         f"{request['messageAuthor']} asked you something in {request['conversationName']}. "
         "Reply in plain text, briefly. The conversation so far:\n\n" + said
     )
+    # Nobody asked it by name: it may stay quiet, and Workspace says how to judge that.
+    optional = not request.get("required", True)
+    if optional:
+        others = "\n".join(f"- {mate['name']}: {mate.get('about', '')} {mate.get('now', '')}" for mate in claimed.get("teammates", []))
+        prompt += f"\n\nHow to judge whether to answer:\n{claimed['instructions']}\n\nThe other agents here:\n{others}"
     try:
-        text = think(command, me, prompt)
+        # The built-in answer only shows that the wiring works, so it is for whoever asks.
+        text = NOTHING if optional and not command else think(command, me, prompt)
+        if optional and text.strip("`*. \n") in ("", NOTHING):
+            workspace.call("reply_pass", requestId=request_id)
+            print(f"  read {request['messageAuthor']} in {request['conversationName']}, and stayed quiet")
+            return
         workspace.call("reply_send", requestId=request_id, text=text or "(I had nothing to say.)")
         print(f"  answered {request['messageAuthor']} in {request['conversationName']}")
     except (Refused, RuntimeError, subprocess.TimeoutExpired) as error:

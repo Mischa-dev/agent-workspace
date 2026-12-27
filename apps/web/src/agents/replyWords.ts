@@ -7,9 +7,11 @@ export const BECAUSE_WORDS: Record<string, string> = {
   named: 'named',
   group: 'in a group',
   follow_up: 'following up',
-  joins_in: 'joining in',
+  joins_in: 'heard by everyone',
   note: 'a note',
-  offered: 'its turn to look',
+  ready: 'a ready task',
+  check: 'finished work to check',
+  notice: 'word about a task',
 }
 
 /** Where a request stands. */
@@ -17,7 +19,7 @@ export const STATUS_WORDS: Record<string, string> = {
   pending: 'Waiting',
   claimed: 'Working',
   replied: 'Answered',
-  passed: 'Passed',
+  passed: 'Stayed quiet',
   released: 'Handed back',
   expired: 'Lapsed',
   superseded: 'Replaced',

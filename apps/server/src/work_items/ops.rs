@@ -2041,7 +2041,7 @@ impl Operation for ProjectStatusSet {
                 "Change something: health, targetDate or lead.",
             ));
         }
-        let before = crate::pickups::manager::before_change(tx, space).await?;
+        let before = crate::team::manager::before_change(tx, space).await?;
         match status::set(tx, workspace, space, actor, &change, input.expected_version).await? {
             Ok(_) => {}
             Err(StatusRefusal::VersionConflict { current_version }) => {
@@ -2055,14 +2055,8 @@ impl Operation for ProjectStatusSet {
                 });
             }
         }
-        crate::pickups::manager::lead_changed(
-            tx,
-            &caller,
-            space,
-            before,
-            input.time_zone.as_deref(),
-        )
-        .await?;
+        crate::team::manager::lead_changed(tx, &caller, space, before, input.time_zone.as_deref())
+            .await?;
         emit_status_changed(tx, space, actor).await?;
         call.audit_target("space", space, json!({"status": true}));
         let tx = call.tx().await?;

@@ -17,7 +17,7 @@ export default function AgentsPage({ project, session }: SettingsPageProps) {
       </PageHeader>
       <ExternalAgentSettings projectId={project.id} />
       <Section description="Nobody has to be tagged. Agents are asked one at a time, until one takes it." id="finding-someone" title="Finding someone">
-        <ScopedSettings prefixes={['pickups.']} target={{ scope: 'project', organizationId: project.organizationId, projectId: project.id }} workspaceHref={workspaceHref} />
+        <ScopedSettings prefixes={['team.']} target={{ scope: 'project', organizationId: project.organizationId, projectId: project.id }} workspaceHref={workspaceHref} />
       </Section>
       <AgentProfiles projectId={project.id} />
     </>

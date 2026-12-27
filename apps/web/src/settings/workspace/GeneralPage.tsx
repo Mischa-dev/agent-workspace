@@ -100,7 +100,7 @@ export default function GeneralPage({ session, workspace: summary }: SettingsPag
               id="finding-someone"
               title="Finding someone"
             >
-              <ScopedSettings prefixes={['pickups.']} target={{ scope: 'workspace', organizationId: summary.id }} />
+              <ScopedSettings prefixes={['team.']} target={{ scope: 'workspace', organizationId: summary.id }} />
             </Section>
           ) : null}
           <Section

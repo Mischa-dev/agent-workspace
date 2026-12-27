@@ -5977,8 +5977,8 @@ async fn record_changes_keep_to_roles_that_edit_records() {
     world.finish().await;
 }
 
-/// A2.9: following and ambient mode keep to what the caller may see and
-/// do. A member can't follow a DM they aren't in, nor set ambient mode
+/// A2.9: following and what agents hear keep to what the caller may see and
+/// do. A member can't follow a DM they aren't in, nor say what an agent hears
 /// there; a viewer (no `replies.steer`) can't set it in a channel; and what
 /// the member follows never lists the DM.
 #[tokio::test]
@@ -6034,12 +6034,12 @@ async fn following_and_ambient_mode_keep_to_what_the_caller_may_see() {
         (
             lena,
             "conversation_agent_settings_set",
-            json!({ "conversation": dm, "account": rook, "ambient": true }),
+            json!({ "conversation": dm, "account": rook, "hearsEverything": true }),
         ),
         (
             vera,
             "conversation_agent_settings_set",
-            json!({ "conversation": channel, "account": rook, "ambient": true }),
+            json!({ "conversation": channel, "account": rook, "hearsEverything": true }),
         ),
         // A2.15: only the DM's participants say which apps hear it.
         (

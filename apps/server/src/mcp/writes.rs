@@ -771,7 +771,7 @@ async fn create_task(
             finalized,
             ..
         } => {
-            Box::pin(crate::pickups::task_changed(
+            Box::pin(crate::team::task_changed(
                 &mut transaction,
                 principal.actor_id,
                 work_item_id,
