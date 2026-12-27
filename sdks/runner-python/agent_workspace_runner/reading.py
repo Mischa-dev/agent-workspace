@@ -19,6 +19,12 @@ FIRST_CONTEXT_MESSAGES = 10
 #: What is remembered: sessions, and messages of each.
 KNOWN_SESSIONS = 500
 KNOWN_MESSAGES = 100
+#: Answered alone to something that asks nobody by name, it says: I read it,
+#: and I have nothing to add. Nothing is posted.
+NOTHING_TO_ADD = "NOTHING_TO_ADD"
+#: How often an answer nobody asked for by name gives way to what others wrote
+#: meanwhile; after that it is posted as it is.
+LOOKS = 2
 
 
 class Known:
@@ -105,6 +111,7 @@ def said(message: Mapping[str, Any]) -> str:
         forward_text(message),
         links_text(message),
         f"[Files sent with it: {files}]" if files else "",
+        answers_text(message),
     )
     return "\n".join(part for part in parts if part)
 
@@ -138,6 +145,16 @@ def links_text(message: Mapping[str, Any]) -> str:
         if link.get("url")
     ]
     return "\n".join(["[Links sent with it]"] + [f"- {link}" for link in links]) if links else ""
+
+
+def answers_text(message: Mapping[str, Any]) -> str:
+    """What was answered in the thread of something said in a channel."""
+    answers = [
+        f"- {_one_line(answer.get('author') or 'Someone')}: {_one_line(answer['text'])}"
+        for answer in message.get("answers") or []
+        if answer.get("text")
+    ]
+    return "\n".join(["[Answered in its thread]", *answers]) if answers else ""
 
 
 def _one_line(value: Any) -> str:
@@ -199,7 +216,7 @@ def background(
     missed = [message for message in since if message.get("id") not in seen and worth_telling(message)]
     channel = [message for message in claim.get("channelMessages") or [] if worth_telling(message)] if first else []
     blocks = (
-        _block("Said in the channel just before you were tagged", channel[-CONTEXT_MESSAGES:], False, me),
+        _block("Said in the channel just before this", channel[-CONTEXT_MESSAGES:], False, me),
         _block(
             "Earlier in this conversation, the latest messages before this one"
             if first
@@ -210,6 +227,64 @@ def background(
         ),
     )
     return "\n\n".join(block for block in blocks if block) or None
+
+
+def says_nothing(text: str | None) -> bool:
+    """Whether an answer is only the word for having nothing to add."""
+    return (text or "").strip().strip("`\"*.[]") == NOTHING_TO_ADD
+
+
+def optional(claim: Mapping[str, Any]) -> bool:
+    """Whether nobody waits for this agent in particular: it may stay quiet."""
+    return (claim.get("request") or {}).get("required") is False
+
+
+def team_words(claim: Mapping[str, Any]) -> str | None:
+    """For something that asks nobody by name, what goes above it: how to
+    judge whether to speak (Workspace's own words), who else is here and what
+    each is doing about it, and what was said since. ``None`` when the agent
+    was asked itself."""
+    if not optional(claim):
+        return None
+    words = [
+        "[From Agent Workspace, about the new message below]",
+        str(claim.get("instructions") or "").strip(),
+        "Your last message of this turn is posted for you, unless somebody wrote here first: then you see "
+        "what they said and decide again. So don't call the reply tools yourself. To stay quiet, answer with "
+        f"only {NOTHING_TO_ADD}.",
+        _teammates(claim.get("teammates")),
+        _block("Said there since the new message", list(claim.get("laterMessages") or []), False, None),
+    ]
+    return "\n\n".join(part for part in words if part)
+
+
+def said_meanwhile(outcome: Mapping[str, Any]) -> str:
+    """What to tell the agent when its answer wasn't posted because others
+    wrote first (``reply_send`` with ``checkFirst`` gave "not_sent")."""
+    words = [
+        "[From Agent Workspace] Others wrote here while you were working, so your answer has not been posted.",
+        _block("What they said", list(outcome.get("saidSince") or []), False, None),
+        _teammates(outcome.get("teammates")),
+        "Decide again as if their words had been there all along. Answer with the message to post now: the same "
+        "one if it still helps, only the part they left out, or a correction. If they covered it, answer with "
+        f"only {NOTHING_TO_ADD}.",
+    ]
+    return "\n\n".join(part for part in words if part)
+
+
+def _teammates(teammates: Any) -> str:
+    """Who else is here: what each is for, and what it is doing about this."""
+    lines = []
+    for mate in teammates or []:
+        line = f"- {_one_line(mate.get('name') or 'An agent')} (@{mate.get('handle')})"
+        if mate.get("manages"):
+            line += ", manages this project"
+        if mate.get("about"):
+            line += f": {_one_line(mate['about'])}"
+        if mate.get("now"):
+            line += f" [now: {_one_line(mate['now'])}]"
+        lines.append(line)
+    return "\n".join(["[The other agents here]", *lines]) if lines else ""
 
 
 def _block(head: str, messages: list[Any], more: bool, me: str | None) -> str:

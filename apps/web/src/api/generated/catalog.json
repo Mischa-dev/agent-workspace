@@ -1735,7 +1735,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Ambient mode here"
+    "title": "What agents hear here"
   },
   {
     "automation": true,
@@ -1751,7 +1751,7 @@
     "permission": "replies.steer",
     "preview": false,
     "proposable": false,
-    "title": "Set ambient mode"
+    "title": "Set what an agent hears here"
   },
   {
     "automation": true,
@@ -7466,21 +7466,7 @@
     "permission": "tasks.edit",
     "preview": false,
     "proposable": false,
-    "title": "Find someone for a task"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "query",
-    "long": false,
-    "module": "tasks",
-    "name": "task_offer_list",
-    "permission": "tasks.view",
-    "preview": false,
-    "proposable": false,
-    "title": "Tasks someone is wanted for"
+    "title": "Tell the team about a task"
   },
   {
     "automation": false,

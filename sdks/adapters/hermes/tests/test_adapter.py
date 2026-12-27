@@ -256,6 +256,8 @@ class FakeWorkspace:
         self.me = ME
         # The ids of the messages sent, in order.
         self.sent = []
+        # What others wrote before an answer that looks first, one look each.
+        self.wrote_first = []
 
     def call_tool(self, name, arguments):
         self.calls.append((name, dict(arguments)))
@@ -310,6 +312,9 @@ class FakeWorkspace:
             return ok(dict(card))
         if name == "request_get":
             return ok({"request": dict(self.cards[arguments["requestId"]]), "mayAnswer": False})
+        if name == "reply_send" and arguments.get("checkFirst") and self.wrote_first:
+            said = {"id": f"o{len(self.calls)}", "author": "Rook (@rook, agent)", "authorId": "rook", "text": self.wrote_first.pop(0)}
+            return ok({"requestId": arguments["requestId"], "status": "not_sent", "messageId": None, "saidSince": [said]})
         if name == "reply_send" and "alsoAnswers" in arguments:
             if self.before_also_answers:
                 return {"outcome": "invalid_request", "message": "unknown field `alsoAnswers`"}
@@ -466,6 +471,54 @@ class PluginTest(PluginCase):
         # With nothing held, a send is an ordinary message.
         await self.adapter.send(CONVERSATION, "Daily summary")
         self.assertEqual(self.workspace.named("message_send")[0]["text"], "Daily summary")
+
+    async def for_everyone(self, request_id="r1"):
+        """Something that names nobody reaches the agent: Hermes's event."""
+        self.workspace.requests[request_id] = {"required": False}
+        self.workspace.claims[request_id] = {"instructions": "Judge for yourself.", "teammates": [{"name": "Rook", "handle": "rook"}]}
+        await self.hear(reply_event("reply.requested", request_id, f"e-{request_id}"))
+        return self.adapter.handled[-1]
+
+    async def test_what_names_nobody_may_be_left_alone(self):
+        for number, said in enumerate(["`NOTHING_TO_ADD`", None]):
+            event = await self.for_everyone(f"r{number}")
+            await self.adapter.on_processing_start(event)
+            self.assertIn("Judge for yourself.", event.channel_context)
+            self.assertIn("- Rook (@rook)", event.channel_context)
+            if said:
+                await self.adapter.send(CONVERSATION, said)
+            await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+            self.assertEqual(self.workspace.named("reply_pass")[number]["requestId"], f"r{number}")
+        self.assertEqual(self.workspace.named("reply_send") + self.workspace.named("reply_release"), [])
+
+    async def test_an_answer_nobody_asked_it_for_gives_way_and_hermes_decides_again(self):
+        self.workspace.wrote_first = ["The disk was full.", "I freed it."]
+        first = await self.for_everyone()
+        await self.adapter.on_processing_start(first)
+        await self.adapter.send(CONVERSATION, "The disk is full.")
+        await self.adapter.on_processing_complete(first, Outcome.SUCCESS)
+        await self.adapter._again
+        # What they said comes as another turn for the same request.
+        second = self.adapter.handled[-1]
+        self.assertIsNot(second, first)
+        self.assertEqual((second.message_id, second.source), ("r1", first.source))
+        self.assertIn("The disk was full.", second.text)
+        await self.adapter.on_processing_start(second)
+        await self.adapter.send(CONVERSATION, "It fills up again on Sunday.")
+        await self.adapter.on_processing_complete(second, Outcome.SUCCESS)
+        await self.adapter._again
+        third = self.adapter.handled[-1]
+        self.assertIn("I freed it.", third.text)
+        await self.adapter.on_processing_start(third)
+        await self.adapter.send(CONVERSATION, "The logs fill it again by Sunday.")
+        await self.adapter.on_processing_complete(third, Outcome.SUCCESS)
+        # After two looks it is posted as it is.
+        self.assertEqual(
+            [(s["text"], s.get("checkFirst")) for s in self.workspace.named("reply_send")],
+            [("The disk is full.", True), ("It fills up again on Sunday.", True), ("The logs fill it again by Sunday.", None)],
+        )
+        self.assertEqual(self.workspace.named("reply_pass") + self.workspace.named("reply_release"), [])
+        self.assertEqual(self.adapter._held, {})
 
     async def test_an_answer_whose_send_fails_is_sent_again_unchanged(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
@@ -1745,7 +1798,7 @@ class LiveTest(PluginCase):
 
         self.workspace.call_tool = with_channel
         event = await self.working()
-        self.assertIn("Said in the channel just before you were tagged", event.channel_context)
+        self.assertIn("Said in the channel just before this", event.channel_context)
         self.assertIn("[Cy] The export is broken on Safari\n    [Files sent with it: safari.png (file id f7)]", event.channel_context)
         self.assertNotIn("Reading…", event.channel_context)
         await self.adapter.on_processing_complete(event, Outcome.SUCCESS)

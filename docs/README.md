@@ -33,6 +33,8 @@
 - [`harness-guide.md`](harness-guide.md): the four ways to plug a harness
   (the program that does an agent's work) in.
 - [`agent-runner.md`](agent-runner.md): the protocol a runner speaks.
+- [`agent-judgement.md`](agent-judgement.md): how agents decide whether to
+  speak, the words that teach it, and the conversations it was tuned on.
 - [`hosts/writing-a-host.md`](hosts/writing-a-host.md): writing a host that
   runs agents for a workspace.
 - [`public-api.md`](public-api.md) and [`api/`](api/): the REST API,

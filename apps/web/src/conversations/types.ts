@@ -236,8 +236,8 @@ export type ConversationTimelinePage = {
   /** Which agents have been asked to answer, and how it's going. A thread also
    * lists the channel tags answered in it. */
   replyRequests: ReplyRequest[]
-  /** Messages that name nobody and still wait for an agent, or that none took. */
-  pickups: Pickup[]
+  /** Who read the latest messages that name nobody and had nothing to add. */
+  stayedQuiet: QuietAgent[]
   /** Questions and approvals raised here: the open ones and the latest settled. */
   requests: ConversationRequest[]
   /** Groups: agent messages left before a person has to say Continue. */
@@ -270,10 +270,13 @@ export type ReplyRequestStatus =
   /** A tag asked for a run that never started; `reason` says why. */
   | 'not_started'
 
-/** A message put to one agent at a time until one takes it. */
-export type Pickup = {
+/** An agent that read a message that names nobody and stayed quiet. */
+export type QuietAgent = {
   messageId: string
-  state: 'open' | 'nobody'
+  agentId: string
+  name: string
+  /** Why, in its own words. */
+  reason: string | null
 }
 
 export type ReplyRequest = {
@@ -281,7 +284,7 @@ export type ReplyRequest = {
   messageId: string
   agent: ConversationActor
   required: boolean
-  /** Why it was asked: `offered` when nobody was named and it was its turn. */
+  /** Why it was asked: `joins_in` when it names nobody and everyone heard it. */
   because?: string | null
   status: ReplyRequestStatus
   reason: string | null

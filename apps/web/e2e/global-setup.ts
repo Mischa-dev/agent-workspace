@@ -223,7 +223,7 @@ async function seed(password: string, databaseUrl: string) {
     )
     // Many specs share this project, each with agents of its own: what one
     // writes must not be put to another's agent.
-    for (const key of ['pickups.messages', 'pickups.tasks', 'pickups.checks']) {
+    for (const key of ['team.messages', 'team.tasks', 'team.checks']) {
       await write(`/api/v2/w/${organizationId}/ops/setting_update`, { key, spaceId: project.id, value: false }, `turn off ${key}`)
     }
     // So the list and board screenshots show a card, whichever spec runs first.

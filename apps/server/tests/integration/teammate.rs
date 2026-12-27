@@ -1,8 +1,7 @@
-//! A2.9: following and ambient mode. A follower of a page hears its update
-//! (and not another page's), and nothing once it leaves the space. An
-//! account in ambient mode in a channel hears every message there and is
-//! invited to speak by at most one open optional request at a time, not
-//! again within its cooldown after answering.
+//! A2.9: following, and what an agent hears in one channel. A follower of a
+//! page hears its update (and not another page's), and nothing once it
+//! leaves the space. An account a channel says hears everything there is
+//! asked about every message in it, whatever its own setting.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -189,7 +188,7 @@ async fn open_requests(world: &Workspace, agent: Uuid, conversation: &str) -> Ve
 }
 
 #[tokio::test]
-async fn ambient_mode_invites_one_request_at_a_time_and_waits_out_its_cooldown() {
+async fn a_channel_can_say_that_an_agent_hears_everything_there() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .agent("rook", "member")
@@ -216,10 +215,14 @@ async fn ambient_mode_invites_one_request_at_a_time_and_waits_out_its_cooldown()
         .expect("channel")
         .to_owned();
 
-    // Without ambient mode a message nobody addressed asks nobody.
+    // It keeps to itself until this channel says it hears everything here.
+    sqlx::query("UPDATE actors SET speaks_up = 'when_asked' WHERE id = $1")
+        .bind(rook.actor)
+        .execute(world.pool())
+        .await
+        .expect("setting");
     say(&world, &general, "Morning all.").await;
     assert!(open_requests(&world, rook.actor, &general).await.is_empty());
-
     let listed = op(
         &world,
         "conversation_agent_settings_list",
@@ -231,60 +234,40 @@ async fn ambient_mode_invites_one_request_at_a_time_and_waits_out_its_cooldown()
         rook.actor.to_string(),
         "{listed}"
     );
-    assert_eq!(listed["accounts"][0]["ambient"], false);
+    assert_eq!(listed["accounts"][0]["hearsEverything"], false);
     let set = op(
         &world,
         "conversation_agent_settings_set",
-        json!({"conversation": general, "account": rook.actor, "ambient": true}),
+        json!({"conversation": general, "account": rook.actor, "hearsEverything": true}),
     )
     .await;
-    assert_eq!(set["ambient"], true, "{set}");
-    assert_eq!(set["replyCooldownSeconds"], 300);
+    assert_eq!(set["hearsEverything"], true, "{set}");
     let start = read(&world, rook, None).await["nextCursor"].clone();
 
-    // Two messages: one open request, optional.
+    // It is asked about each message, one after another, and hears each as
+    // an event though it subscribes to what is addressed.
     say(&world, &general, "Anyone seen the build?").await;
     say(&world, &general, "It failed twice.").await;
     let open = open_requests(&world, rook.actor, &general).await;
-    assert_eq!(open.len(), 1, "{open:?}");
-    let required =
-        sqlx::query_scalar::<_, bool>("SELECT required FROM reply_requests WHERE id = $1")
-            .bind(open[0])
-            .fetch_one(world.pool())
-            .await
-            .expect("request");
-    assert!(!required);
-    // It hears each message, though it subscribes to what is addressed.
+    assert_eq!(open.len(), 2, "{open:?}");
     let heard = read(&world, rook, Some(&start)).await;
     let ambient = of_type(&heard, "message.created")
         .into_iter()
         .filter(|event| event["reason"] == "ambient")
         .count();
     assert_eq!(ambient, 2, "{heard}");
-
-    // Answered: not invited again within the cooldown...
-    let passed = tool(
+    // Two lines written together are read together, whichever it claims.
+    let claimed = tool(
         &world,
         rook,
-        "reply_pass",
-        json!({"requestId": open[0].to_string()}),
+        "reply_claim",
+        json!({"requestId": open[1].to_string()}),
     )
     .await;
-    assert_eq!(passed["outcome"], "ok", "{passed}");
-    say(&world, &general, "Never mind.").await;
-    assert!(open_requests(&world, rook.actor, &general).await.is_empty());
+    assert_eq!(claimed["outcome"], "ok", "{claimed}");
+    assert_eq!(open_requests(&world, rook.actor, &general).await, [open[1]]);
 
-    // ...and with no cooldown, the next message invites it again.
-    op(
-        &world,
-        "conversation_agent_settings_set",
-        json!({"conversation": general, "account": rook.actor, "replyCooldownSeconds": 0}),
-    )
-    .await;
-    say(&world, &general, "Actually, it's back.").await;
-    assert_eq!(open_requests(&world, rook.actor, &general).await.len(), 1);
-
-    // Ambient mode is for channels and threads.
+    // This is for channels and threads.
     let (status, refused) = send(
         &world.app,
         world.owner.browser.request(
@@ -309,7 +292,7 @@ async fn ambient_mode_invites_one_request_at_a_time_and_waits_out_its_cooldown()
                 world.organization
             ),
             Some(&Uuid::now_v7().to_string()),
-            json!({"conversation": dm, "account": rook.actor, "ambient": true}),
+            json!({"conversation": dm, "account": rook.actor, "hearsEverything": true}),
         ),
     )
     .await;

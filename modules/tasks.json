@@ -41,7 +41,6 @@
     "task_wake_list": "query",
     "task_waiting_list": "query",
     "task_offer": "change",
-    "task_offer_list": "query",
     "task_link": "change",
     "task_link_many": "change",
     "task_move": "change",

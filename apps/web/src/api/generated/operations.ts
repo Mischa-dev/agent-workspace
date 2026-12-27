@@ -44,7 +44,7 @@ export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: str
 
 export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null }
 
-export type AgentSettingsView = { accountId: string; ambient: boolean; displayName: string; handle: string; replyCooldownSeconds: number }
+export type AgentSettingsView = { accountId: string; displayName: string; handle: string; hearsEverything: boolean; setHere?: boolean | null }
 
 export type AgentSetup = { app?: string | null; computer?: OnComputer | null }
 
@@ -232,7 +232,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
+export type ContextMessage = { answers?: ThreadAnswer[]; at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -618,10 +618,6 @@ export type Offer = { hostId: string; hostName: string; offer: Record<string, un
 
 export type OfferFor = "work" | "check"
 
-export type OfferTeammate = { about?: string | null; handle: string; manages: boolean; name: string }
-
-export type OfferedTo = { id: string; looking: boolean; name: string }
-
 export type OnComputer = { hostAgentRef: string; hostId: string }
 
 export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
@@ -711,6 +707,8 @@ export type PlaceHit = { detail?: string | null; id: string; kind: string; path?
 export type PlanItem = { action: string; existingId?: string | null; key: string; kind: string; name: string; needsAdmin: boolean; reason?: string | null }
 
 export type PlannedTask = { id: string; key: string; parentId?: string | null; title: string }
+
+export type PresentTeammate = { about?: string | null; handle: string; manages?: boolean; name: string; now?: string | null }
 
 export type PresetWord = { many: string; one: string }
 
@@ -1054,8 +1052,6 @@ export type TaskHistoryEntry = { at: string; by: string; byHandle: string; byKin
 
 export type TaskLine = { blocked?: string | null; claimEndsAt?: string | null; claimedBy?: string | null; id: string; key: string; lapsed?: boolean; priority?: string | null; status: string; title: string }
 
-export type TaskOfferView = { asked?: OfferedTo | null; since: string; state: string; taskId: string; wantedFor: OfferFor }
-
 export type TaskOverview = { blocked?: TaskLine[]; byStatus: StatusCount[]; claimed?: TaskLine[]; next: TaskLine[] }
 
 export type TaskRef = { finished: boolean; id: string; key: string; status: string; statusGroup?: string; title: string }
@@ -1095,6 +1091,8 @@ export type ThingKind = "page" | "sheet" | "whiteboard" | "artifact"
 export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing; parts: LinkPart[] }
 
 export type ThingOwner = { id: string; name: string }
+
+export type ThreadAnswer = { author: string; text: string }
 
 export type ThreadItem = { id: string; lastActivityAt: string; messageCount: number; name: string; outcome?: string | null; status: string; unread: boolean }
 
@@ -1676,9 +1674,9 @@ export type ConversationAgentSettingsListInput = { conversation: string }
 
 export type ConversationAgentSettingsListOutput = { accounts: AgentSettingsView[] }
 
-export type ConversationAgentSettingsSetInput = { account: string; ambient?: boolean | null; conversation: string; replyCooldownSeconds?: number | null }
+export type ConversationAgentSettingsSetInput = { account: string; conversation: string; hearsEverything?: boolean | null }
 
-export type ConversationAgentSettingsSetOutput = { accountId: string; ambient: boolean; displayName: string; handle: string; replyCooldownSeconds: number }
+export type ConversationAgentSettingsSetOutput = { accountId: string; displayName: string; handle: string; hearsEverything: boolean; setHere?: boolean | null }
 
 export type ConversationContinueInput = { conversationId: string }
 
@@ -2642,11 +2640,11 @@ export type ReleaseSettingsSetOutput = { finishOn: FinishOn }
 
 export type ReplyClaimInput = { requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; teammates?: OfferTeammate[] }
+export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; laterMessages?: ContextMessage[]; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; teammates?: PresentTeammate[] }
 
-export type ReplyPassInput = { generation?: number | null; nobodyNeeded?: boolean; reason?: string | null; requestId: string }
+export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string; stepOut?: boolean }
 
-export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status?: string | null; steps?: StepInput[] | null }
 
@@ -2658,15 +2656,15 @@ export type ReplyReasonGetOutput = { agent: string; asked: boolean; because?: st
 
 export type ReplyReleaseInput = { generation?: number | null; reason: string; requestId: string }
 
-export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; review?: ReviewArguments | null; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; checkFirst?: boolean; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; review?: ReviewArguments | null; text: string }
 
-export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyStopInput = { requestId: string }
 
@@ -3163,10 +3161,6 @@ export type TaskMoveOutput = { created: boolean; leftBehind?: number; moved: Mov
 export type TaskOfferInput = { taskId: string }
 
 export type TaskOfferOutput = { started: boolean; taskId: string; wantedFor: OfferFor }
-
-export type TaskOfferListInput = { space?: string | null; task?: string | null }
-
-export type TaskOfferListOutput = { offers: TaskOfferView[] }
 
 export type TaskReadyListInput = { cursor?: string | null; limit?: number | null; milestoneId?: string | null; projectId: string; scope?: string | null; taskId?: string | null }
 
@@ -3995,7 +3989,6 @@ export type Operations = {
   task_list: { input: TaskListInput; output: TaskListOutput }
   task_move: { input: TaskMoveInput; output: TaskMoveOutput }
   task_offer: { input: TaskOfferInput; output: TaskOfferOutput }
-  task_offer_list: { input: TaskOfferListInput; output: TaskOfferListOutput }
   task_ready_list: { input: TaskReadyListInput; output: TaskReadyListOutput }
   task_release: { input: TaskReleaseInput; output: TaskReleaseOutput }
   task_reorder: { input: TaskReorderInput; output: TaskReorderOutput }

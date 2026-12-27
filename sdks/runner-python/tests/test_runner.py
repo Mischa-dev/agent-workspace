@@ -591,6 +591,15 @@ class ReadingTests(unittest.TestCase):
                     reading.background(case["claim"], case["mark"], frozenset(case["seen"]), case["me"]), case["background"]
                 )
                 self.assertEqual(reading.said(reading.asked_message(case["claim"])), case["asked"])
+                self.assertEqual(reading.team_words(case["claim"]), case.get("team"))
+                if "unsent" in case:
+                    self.assertEqual(reading.said_meanwhile(case["unsent"]), case["meanwhile"])
+
+    def test_only_the_word_alone_says_nothing(self):
+        for text in ("NOTHING_TO_ADD", " `NOTHING_TO_ADD`.\n"):
+            self.assertTrue(reading.says_nothing(text))
+        for text in ("", None, "NOTHING_TO_ADD, but look at this"):
+            self.assertFalse(reading.says_nothing(text))
 
 
 if __name__ == "__main__":

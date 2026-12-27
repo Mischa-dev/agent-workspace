@@ -944,7 +944,7 @@ pub(super) async fn create(
                 number,
                 ..
             } => {
-                Box::pin(crate::pickups::task_changed(
+                Box::pin(crate::team::task_changed(
                     transaction,
                     actor.actor_id,
                     work_item_id,
