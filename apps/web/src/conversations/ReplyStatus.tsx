@@ -7,6 +7,7 @@ import { Avatar, Button, Dots, Icon, describeError, formatRelative } from '../ui
 import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyRequests } from './replyStatusModel'
 import type { QuietAgent, ReplyRequest } from './types'
 import '../styles/conversation.css'
+import './seenBy.css'
 
 const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
 /** The reason is the agent's own words. */

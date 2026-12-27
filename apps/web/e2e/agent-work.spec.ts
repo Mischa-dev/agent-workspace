@@ -84,9 +84,9 @@ test('an agent’s work folds into one box, and its page holds its settings', as
   // Rook's own page: its settings in one place, saved in place.
   await page.goto(`/messages/agents/${rook.id}`)
   await expect(page.getByRole('heading', { name: `Rook${tag}` })).toBeVisible()
-  await expect(page.getByRole('radio', { name: /When asked/ })).toBeChecked()
+  await expect(page.getByRole('radio', { name: /Part of the team/ })).toBeChecked()
   await shoot(page, 'agent-page')
-  await page.getByRole('radio', { name: /Only when tagged/ }).check()
+  await page.getByRole('radio', { name: /Only when called/ }).check()
   await page.getByRole('radio', { name: /Only people/ }).check()
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText(`Rook${tag}’s settings saved`)).toBeVisible()
@@ -96,7 +96,7 @@ test('an agent’s work folds into one box, and its page holds its settings', as
   if (process.env.E2E_LOOK) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.reload()
-    await expect(page.getByRole('radio', { name: /Only when tagged/ })).toBeChecked()
+    await expect(page.getByRole('radio', { name: /Only when called/ })).toBeChecked()
     await shoot(page, 'agent-page-phone')
   }
 })

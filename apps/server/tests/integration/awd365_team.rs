@@ -341,6 +341,81 @@ async fn everyone_hears_what_names_nobody_and_sees_what_the_others_do() {
     world.finish().await;
 }
 
+/// Two that finish together each find nobody has spoken yet. The second to
+/// be posted still gets to read the first.
+#[tokio::test]
+async fn of_two_answers_sent_at_once_the_second_is_held_back() {
+    let Some(world) = world("team_at_once", &["rook", "wren"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    let message = owner_says(&world, place, &[], "Why did the export fail?").await;
+    let rook = claim(&world, message, "rook").await;
+    let wren = claim(&world, message, "wren").await;
+
+    // Nothing is posted in the thread until both have looked.
+    let mut busy = world.pool().begin().await.expect("transaction");
+    sqlx::query("SELECT 1 FROM conversations WHERE origin_message_id = $1 FOR UPDATE")
+        .bind(message)
+        .fetch_one(&mut *busy)
+        .await
+        .expect("the thread both answer in");
+    let both_looked = async {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        busy.commit().await.expect("free");
+    };
+    let (one, other, ()) = tokio::join!(
+        answers(&world, "rook", &rook, "The disk was full."),
+        answers(&world, "wren", &wren, "The disk is full."),
+        both_looked,
+    );
+    let (posted, held) = if one["status"] == "replied" {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    assert_eq!(posted["status"], "replied", "{posted} {held}");
+    assert_eq!(held["status"], "not_sent", "{posted} {held}");
+    assert_eq!(
+        held["saidSince"].as_array().map(Vec::len),
+        Some(1),
+        "{held}"
+    );
+    world.finish().await;
+}
+
+/// The lines beside a message are read with it, as long as they were shown:
+/// one that a long burst pushed out still asks.
+#[tokio::test]
+async fn what_a_long_burst_pushed_out_still_asks() {
+    let Some(world) = world("team_burst", &["rook"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    let first = owner_says(&world, place, &[], "A few things.").await;
+    let mut lines = Vec::new();
+    for line in 0..17 {
+        lines.push(owner_says(&world, place, &[], &format!("Thing {line}")).await);
+    }
+    let rook = claim(&world, first, "rook").await;
+    let shown = rook["laterMessages"].as_array().expect("later messages");
+    let mut left_out = 0;
+    for line in lines {
+        let was_shown = shown
+            .iter()
+            .any(|message| message["id"] == line.to_string());
+        left_out += usize::from(!was_shown);
+        let stands = if was_shown { "superseded" } else { "pending" };
+        assert_eq!(
+            asked(&world, line).await,
+            [("rook".to_owned(), stands.to_owned())].into(),
+            "{rook}"
+        );
+    }
+    assert_eq!(left_out, 2, "{rook}");
+    world.finish().await;
+}
+
 #[tokio::test]
 async fn small_talk_goes_by_without_a_sound_and_says_who_read_it() {
     let Some(world) = world("team_quiet", &["rook", "wren"]).await else {

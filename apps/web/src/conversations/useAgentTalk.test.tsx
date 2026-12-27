@@ -75,6 +75,7 @@ function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ..
     send,
     showsAnswers: true,
     showsModes: true,
+    showsSeen: true,
     ...parts,
   })
   return (

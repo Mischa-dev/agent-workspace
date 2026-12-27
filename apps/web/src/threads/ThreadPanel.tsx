@@ -184,6 +184,7 @@ export function ThreadPanel({
     send: sender.send,
     showsAnswers: tools.experience.shows('talk.live_answers'),
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
   const retryAgent = (requestId: string) => retryReplyRequest(requestId).then(() => thread.timeline.refetch())
   const stopAgent = timeline?.capabilities.sendMessage

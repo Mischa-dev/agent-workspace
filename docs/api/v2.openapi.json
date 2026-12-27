@@ -50565,7 +50565,7 @@
                               "type": "array"
                             },
                             "requests": {
-                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send.",
+                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send. What doesn't name you is only counted in `more`:\ninbox_list has it.",
                               "items": {
                                 "$ref": "#/components/schemas/ReplyRequestLine"
                               },
@@ -50786,7 +50786,7 @@
                               "type": "array"
                             },
                             "requests": {
-                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send.",
+                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send. What doesn't name you is only counted in `more`:\ninbox_list has it.",
                               "items": {
                                 "$ref": "#/components/schemas/ReplyRequestLine"
                               },

@@ -579,6 +579,7 @@ async fn settled(
         UPDATE reply_requests asked
         SET status = 'superseded', reason = 'It isn''t needed any more.', updated_at = now()
         -- visibility: asks the server made in the comments of a task its caller changed
+        -- not null: project_id: a task's comments are always in a space
         FROM conversations comments
         WHERE comments.id = asked.conversation_id AND comments.kind = 'comments'
           AND comments.subject_kind = 'task' AND comments.subject_id = $1
@@ -983,8 +984,10 @@ const ABOUT_TASK: &str = r#"
     SELECT asked.asked_because, task.id, space.project_key || '-' || task.number::text
     FROM reply_requests asked
     -- visibility: which task an ask the server made is about
+    -- not null: asked_because: only asks with one of these reasons are read
     JOIN conversations comments ON comments.id = asked.conversation_id
      AND comments.kind = 'comments' AND comments.subject_kind = 'task'
     JOIN task_rows task ON task.id = comments.subject_id
     JOIN projects space ON space.id = task.project_id
-    WHERE asked.message_id = $1 AND asked.agent_actor_id = $2"#;
+    WHERE asked.message_id = $1 AND asked.agent_actor_id = $2
+      AND asked.asked_because IN ('ready', 'check', 'notice')"#;

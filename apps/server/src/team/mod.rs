@@ -151,12 +151,26 @@ fn doing(status: Option<&str>, progress: Option<&str>, spoke: bool) -> Option<St
     })
 }
 
+/// An agent starts reading what it was asked about: whatever is written from
+/// here on, it may not have seen.
+pub(crate) async fn reads_from_now(
+    transaction: &mut Transaction<'_, Postgres>,
+    request_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE reply_requests SET seen_at = clock_timestamp() WHERE id = $1")
+        .bind(request_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// An agent read something that names nobody: the lines its author wrote
-/// right before and after are part of it, so they don't ask it one by one. Notes
-/// how far it has read.
+/// right before and after are part of it, so they don't ask it one by one.
+/// Only those it was `shown`: a line left out of a long burst still asks.
 pub(crate) async fn read_together(
     transaction: &mut Transaction<'_, Postgres>,
     request_id: Uuid,
+    shown: &[Uuid],
 ) -> Result<(), AppError> {
     sqlx::query(
         r#"
@@ -172,16 +186,14 @@ pub(crate) async fn read_together(
         WHERE first.id = $1 AND first.asked_because = 'joins_in'
           AND beside.message_id = line.id AND beside.agent_actor_id = first.agent_actor_id
           AND beside.asked_because = 'joins_in' AND beside.status = 'pending'
+          AND line.id = ANY($3)
         "#,
     )
     .bind(request_id)
     .bind(BURST_SECONDS)
+    .bind(shown)
     .execute(&mut **transaction)
     .await?;
-    sqlx::query("UPDATE reply_requests SET seen_at = clock_timestamp() WHERE id = $1")
-        .bind(request_id)
-        .execute(&mut **transaction)
-        .await?;
     Ok(())
 }
 

@@ -692,7 +692,7 @@ pub(crate) async fn reply_claim(
             return ReplyToolResult::unavailable();
         }
     };
-    if let Err(error) = crate::team::read_together(&mut transaction, request_id).await {
+    if let Err(error) = crate::team::reads_from_now(&mut transaction, request_id).await {
         tracing::error!(category = error.log_category(), "reply_claim failed");
         return ReplyToolResult::unavailable();
     }
@@ -860,6 +860,15 @@ pub(crate) async fn reply_claim(
     let Ok(mut later_messages) = later else {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
+    let shown: Vec<Uuid> = [&recent_messages, &channel_messages, &later_messages]
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message.message_id.parse().ok())
+        .collect();
+    if let Err(error) = crate::team::read_together(&mut transaction, request_id, &shown).await {
+        tracing::error!(category = error.log_category(), "reply_claim failed");
+        return ReplyToolResult::unavailable();
+    }
     let Ok(manages_space) =
         crate::team::manager::manages(&mut transaction, request_id, principal.actor_id).await
     else {
@@ -1194,7 +1203,7 @@ pub(crate) async fn reply_send(
         },
     };
     let final_reply = arguments.final_reply.unwrap_or(true);
-    match weigh(
+    let if_nobody_spoke = match weigh(
         state,
         principal,
         request_id,
@@ -1204,7 +1213,8 @@ pub(crate) async fn reply_send(
     )
     .await
     {
-        Ok(Weighed::Post) => {}
+        Ok(Weighed::Post) => false,
+        Ok(Weighed::PostIfNobodySpoke) => true,
         Ok(Weighed::StaysQuiet) => {
             return resolve(
                 state,
@@ -1218,7 +1228,7 @@ pub(crate) async fn reply_send(
         }
         Ok(Weighed::ReadFirst(not_sent)) => return ReplyToolResult::Ok { value: *not_sent },
         Err(_) => return ReplyToolResult::unavailable(),
-    }
+    };
     let client_keyed = arguments.client_request_id.is_some();
     let key = arguments.client_request_id.unwrap_or_else(|| {
         if final_reply {
@@ -1291,6 +1301,7 @@ pub(crate) async fn reply_send(
         crate::conversations::AppendExtras {
             client_keyed,
             links,
+            if_nobody_spoke,
             ..crate::conversations::AppendExtras::default()
         },
     )
@@ -1343,6 +1354,13 @@ pub(crate) async fn reply_send(
                 },
             }
         }
+        // A teammate's answer got there first: this one gets to read it.
+        Err(AppError::Conflict(crate::conversations::SPOKEN_SINCE, _)) => {
+            match weigh(state, principal, request_id, generation, text, true).await {
+                Ok(Weighed::ReadFirst(not_sent)) => ReplyToolResult::Ok { value: *not_sent },
+                _ => ReplyToolResult::unavailable(),
+            }
+        }
         Err(AppError::Conflict(_, _)) => ReplyToolResult::Conflict {
             message: match conflict_reason(&state.pool, request_id, principal).await {
                 Some(Conflict::Removed) => ANSWERING_REMOVED.to_owned(),
@@ -1364,6 +1382,8 @@ pub(crate) async fn reply_send(
 /// What to do with an answer before it is posted.
 enum Weighed {
     Post,
+    /// Nobody has spoken so far, which posting it makes sure of.
+    PostIfNobodySpoke,
     /// It says only that there is nothing to say.
     StaysQuiet,
     /// Someone spoke since the agent last read.
@@ -1405,7 +1425,7 @@ async fn weigh(
     }
     let said = crate::team::said_since(&mut transaction, request_id, principal.actor_id).await?;
     if said.is_empty() {
-        return Ok(Weighed::Post);
+        return Ok(Weighed::PostIfNobodySpoke);
     }
     let mut said_since = sqlx::query_as::<_, ContextMessage>(
         r#"

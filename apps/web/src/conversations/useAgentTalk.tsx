@@ -35,6 +35,7 @@ export function useAgentTalk({
   send,
   showsAnswers,
   showsModes,
+  showsSeen,
   stops = true,
 }: {
   canPost: boolean
@@ -47,6 +48,8 @@ export function useAgentTalk({
   showsAnswers: boolean
   /** Layout part `talk.while_working`. */
   showsModes: boolean
+  /** Layout part `talk.seen_by`. */
+  showsSeen: boolean
   /** Off where one Stop ends the whole round (a casual group). */
   stops?: boolean
 }) {
@@ -71,10 +74,10 @@ export function useAgentTalk({
   // Only the latest message says who read it, and only while nobody answers.
   const seen = useMemo(() => {
     const latest = entries.filter((entry) => entry.message && !entry.message.removed).at(-1)?.message?.id
-    if (!latest || replyRequests.some((request) => request.messageId === latest)) return null
+    if (!showsSeen || !latest || replyRequests.some((request) => request.messageId === latest)) return null
     const agents = stayedQuiet.filter((agent) => agent.messageId === latest)
     return agents.length ? { messageId: latest, agents } : null
-  }, [entries, replyRequests, stayedQuiet])
+  }, [entries, replyRequests, showsSeen, stayedQuiet])
   // A run's requests are shown with its run (ApprovalCard).
   const open = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
   // Work to check stands under the message that holds it, once that is loaded.

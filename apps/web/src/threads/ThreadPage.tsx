@@ -253,6 +253,7 @@ export function ThreadPage() {
     send: sender.send,
     showsAnswers: answersShown,
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
 
   const threadName = verifiedTimeline?.conversation.name ?? 'Thread'

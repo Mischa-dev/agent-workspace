@@ -1522,6 +1522,10 @@ pub(crate) struct ReplyCompletion {
     pub(crate) final_reply: bool,
 }
 
+/// The conflict of an answer that was to be posted only if nobody had
+/// spoken since its agent last read, when someone has.
+pub(crate) const SPOKEN_SINCE: &str = "spoken_since";
+
 pub(crate) struct MessageAppendOutcome {
     pub(crate) body: MessageAppendResponse,
     pub(crate) idempotent_replay: bool,
@@ -1578,6 +1582,11 @@ pub(crate) struct AppendExtras {
     /// A launch wrote it to hand its task to a runner: it asks the runner,
     /// and starts no launch itself, or the two would go round for ever.
     pub(crate) hand_off: bool,
+    /// An answer to be posted only if nobody has spoken since its agent last
+    /// read; else the send is a `SPOKEN_SINCE` conflict. Looked at under the
+    /// conversation's lock, so of two answers sent at once the second sees
+    /// the first.
+    pub(crate) if_nobody_spoke: bool,
 }
 
 /// `append_message_command` with files the sender uploaded to this
@@ -1728,6 +1737,16 @@ pub(crate) async fn append_message_command_with(
         }
         IdempotencyOutcome::Reserved(reservation) => reservation,
     };
+    if let (true, Some(reply)) = (extras.if_nobody_spoke, reply)
+        && !crate::team::said_since(&mut transaction, reply.request_id, actor.actor_id)
+            .await?
+            .is_empty()
+    {
+        return Err(AppError::Conflict(
+            SPOKEN_SINCE,
+            "Someone spoke since you last read.",
+        ));
+    }
     // C2.39: blocks, a shared workspace, and message requests (after the
     // replay, so a retried first message isn't refused as waiting).
     // A thread under a DM follows the DM's rules.

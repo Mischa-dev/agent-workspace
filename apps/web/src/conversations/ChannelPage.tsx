@@ -287,6 +287,7 @@ export function ChannelPage() {
     send: sender.send,
     showsAnswers: channelExperience.shows('talk.live_answers'),
     showsModes: channelExperience.shows('talk.while_working'),
+    showsSeen: channelExperience.shows('talk.seen_by'),
   })
   const archiveChannel = useArchiveConversation({
     conversationId: channelId,

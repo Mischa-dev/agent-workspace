@@ -244,6 +244,7 @@ export function DirectConversationPage() {
     send: sender.send,
     showsAnswers: experience.shows('talk.live_answers'),
     showsModes: experience.shows('talk.while_working'),
+    showsSeen: experience.shows('talk.seen_by'),
     // A casual group has one Stop, on its own line: it ends the round.
     stops: !casual,
   })
