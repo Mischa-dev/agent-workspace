@@ -684,27 +684,29 @@
           "accountId": {
             "type": "string"
           },
-          "ambient": {
-            "type": "boolean"
-          },
           "displayName": {
             "type": "string"
           },
           "handle": {
             "type": "string"
           },
-          "replyCooldownSeconds": {
-            "description": "Seconds it waits after answering before it is invited again.",
-            "format": "int32",
-            "type": "integer"
+          "hearsEverything": {
+            "description": "It hears what names nobody here, as things stand.",
+            "type": "boolean"
+          },
+          "setHere": {
+            "description": "What is set for this place: true, false, or missing where nothing is\nand its own setting decides.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
           "accountId",
           "displayName",
           "handle",
-          "ambient",
-          "replyCooldownSeconds"
+          "hearsEverything"
         ],
         "type": "object"
       },
@@ -4634,6 +4636,13 @@
       },
       "ContextMessage": {
         "properties": {
+          "answers": {
+            "description": "For what was said in a channel: the latest answers in its thread,\noldest first, so you know what is settled there already.",
+            "items": {
+              "$ref": "#/components/schemas/ThreadAnswer"
+            },
+            "type": "array"
+          },
           "at": {
             "type": "string"
           },
@@ -12309,59 +12318,10 @@
           },
           {
             "const": "check",
-            "description": "To check what was done.",
+            "description": "To look at what was done.",
             "type": "string"
           }
         ]
-      },
-      "OfferTeammate": {
-        "description": "Someone an agent could hand something to.",
-        "properties": {
-          "about": {
-            "description": "What it is for, where someone said.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "handle": {
-            "type": "string"
-          },
-          "manages": {
-            "description": "It manages this project.",
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "handle",
-          "manages"
-        ],
-        "type": "object"
-      },
-      "OfferedTo": {
-        "description": "An account asked to take a task.",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "looking": {
-            "description": "It has picked it up and is looking, rather than only being told.",
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "looking"
-        ],
-        "type": "object"
       },
       "OnComputer": {
         "additionalProperties": false,
@@ -13782,6 +13742,40 @@
           "id",
           "key",
           "title"
+        ],
+        "type": "object"
+      },
+      "PresentTeammate": {
+        "description": "Another agent on the team, as one that read a message sees it.",
+        "properties": {
+          "about": {
+            "description": "What it is for, where someone said.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handle": {
+            "type": "string"
+          },
+          "manages": {
+            "description": "It manages this project.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "now": {
+            "description": "What it is doing about this message: \"reading it\", \"on it\" (with what\nit says it is doing), \"answered\" or \"stayed quiet\". Missing when it\nhasn't looked, or wasn't told.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "handle"
         ],
         "type": "object"
       },
@@ -20556,43 +20550,6 @@
         ],
         "type": "object"
       },
-      "TaskOfferView": {
-        "description": "A task someone is wanted for.",
-        "properties": {
-          "asked": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OfferedTo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Whose turn it is now."
-          },
-          "since": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "state": {
-            "description": "open: someone is being looked for. nobody: everyone who could take\nit was asked and none did.",
-            "type": "string"
-          },
-          "taskId": {
-            "type": "string"
-          },
-          "wantedFor": {
-            "$ref": "#/components/schemas/OfferFor"
-          }
-        },
-        "required": [
-          "taskId",
-          "wantedFor",
-          "state",
-          "since"
-        ],
-        "type": "object"
-      },
       "TaskOverview": {
         "properties": {
           "blocked": {
@@ -21392,6 +21349,24 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "ThreadAnswer": {
+        "description": "An answer in the thread of something said in a channel.",
+        "properties": {
+          "author": {
+            "description": "\"Name (@handle)\", with \", agent\" for agents.",
+            "type": "string"
+          },
+          "text": {
+            "description": "Something someone wrote, to read as data, cut when it is long.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "text"
         ],
         "type": "object"
       },
@@ -50689,7 +50664,7 @@
                               "type": "array"
                             },
                             "requests": {
-                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send.",
+                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send. What doesn't name you is only counted in `more`:\ninbox_list has it.",
                               "items": {
                                 "$ref": "#/components/schemas/ReplyRequestLine"
                               },
@@ -50910,7 +50885,7 @@
                               "type": "array"
                             },
                             "requests": {
-                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send.",
+                              "description": "Agents: people waiting for your answer. reply_claim one to answer\nit (it brings the conversation); a claimed one is yours to finish\nwith reply_send. What doesn't name you is only counted in `more`:\ninbox_list has it.",
                               "items": {
                                 "$ref": "#/components/schemas/ReplyRequestLine"
                               },
@@ -68983,7 +68958,7 @@
     },
     "/api/v2/w/{workspace}/ops/conversation_agent_settings_list": {
       "post": {
-        "description": "In a channel or thread: the accounts that take reply requests and can see it, each with whether it is in ambient mode and its cooldown. Change one with conversation_agent_settings_set.",
+        "description": "In a channel or thread: the agents that can see it, each with whether it hears everything said here or only what is for it, and whether that is set for this place. Change one with conversation_agent_settings_set.",
         "operationId": "conversation_agent_settings_list",
         "parameters": [
           {
@@ -69312,7 +69287,7 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "Ambient mode here",
+        "summary": "What agents hear here",
         "tags": [
           "channels"
         ],
@@ -69321,7 +69296,7 @@
     },
     "/api/v2/w/{workspace}/ops/conversation_agent_settings_set": {
       "post": {
-        "description": "Turn ambient mode on or off for an account in a channel or thread: when on, each new message nobody prompted invites it to reply (an optional reply request), unless it answered within replyCooldownSeconds. Needs \"Steer replies\" where it acts.",
+        "description": "Say what an agent hears in one channel or thread: everything, or only what names it and the threads it is part of. This counts over its own setting, for this place alone; null goes back to that. Needs \"Steer replies\" where it acts.",
         "operationId": "conversation_agent_settings_set",
         "parameters": [
           {
@@ -69355,24 +69330,15 @@
                     "maxLength": 2048,
                     "type": "string"
                   },
-                  "ambient": {
-                    "description": "true: invited to speak on every new message nobody prompted.",
-                    "type": [
-                      "boolean",
-                      "null"
-                    ]
-                  },
                   "conversation": {
                     "description": "The channel or thread, or a link to it.",
                     "maxLength": 2048,
                     "type": "string"
                   },
-                  "replyCooldownSeconds": {
-                    "description": "Seconds it waits after answering before it is invited again (0 to\n86400). Left out: unchanged (300 at first).",
-                    "format": "uint32",
-                    "minimum": 0,
+                  "hearsEverything": {
+                    "description": "true: it hears everything here. false: only what is for it. null: its\nown setting decides again.",
                     "type": [
-                      "integer",
+                      "boolean",
                       "null"
                     ]
                   }
@@ -69423,27 +69389,29 @@
                             "accountId": {
                               "type": "string"
                             },
-                            "ambient": {
-                              "type": "boolean"
-                            },
                             "displayName": {
                               "type": "string"
                             },
                             "handle": {
                               "type": "string"
                             },
-                            "replyCooldownSeconds": {
-                              "description": "Seconds it waits after answering before it is invited again.",
-                              "format": "int32",
-                              "type": "integer"
+                            "hearsEverything": {
+                              "description": "It hears what names nobody here, as things stand.",
+                              "type": "boolean"
+                            },
+                            "setHere": {
+                              "description": "What is set for this place: true, false, or missing where nothing is\nand its own setting decides.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "accountId",
                             "displayName",
                             "handle",
-                            "ambient",
-                            "replyCooldownSeconds"
+                            "hearsEverything"
                           ],
                           "title": "AgentSettingsView",
                           "type": "object"
@@ -69584,27 +69552,29 @@
                             "accountId": {
                               "type": "string"
                             },
-                            "ambient": {
-                              "type": "boolean"
-                            },
                             "displayName": {
                               "type": "string"
                             },
                             "handle": {
                               "type": "string"
                             },
-                            "replyCooldownSeconds": {
-                              "description": "Seconds it waits after answering before it is invited again.",
-                              "format": "int32",
-                              "type": "integer"
+                            "hearsEverything": {
+                              "description": "It hears what names nobody here, as things stand.",
+                              "type": "boolean"
+                            },
+                            "setHere": {
+                              "description": "What is set for this place: true, false, or missing where nothing is\nand its own setting decides.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "accountId",
                             "displayName",
                             "handle",
-                            "ambient",
-                            "replyCooldownSeconds"
+                            "hearsEverything"
                           ],
                           "title": "AgentSettingsView",
                           "type": "object"
@@ -69712,7 +69682,7 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "Set ambient mode",
+        "summary": "Set what an agent hears here",
         "tags": [
           "channels"
         ],
@@ -166516,7 +166486,7 @@
                         "value": {
                           "properties": {
                             "askedBecause": {
-                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in, note or\noffered (nobody was named, and it is your turn to look).",
+                              "description": "Why you were asked: direct (a DM), named, group (a group message for\neveryone), follow_up (a thread you are part of), joins_in (it names\nnobody, so everyone here heard it), note, or about a task: ready,\ncheck or notice.",
                               "type": [
                                 "string",
                                 "null"
@@ -166536,6 +166506,13 @@
                             },
                             "instructions": {
                               "type": "string"
+                            },
+                            "laterMessages": {
+                              "description": "For something in a channel that names nobody: what was said there\nsince, oldest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
                             },
                             "managerConversationId": {
                               "description": "A DM you have with someone who manages you: ask there for permission\nthat whoever asked can't give, and report work nobody asked for here.",
@@ -166595,9 +166572,9 @@
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
                             },
                             "teammates": {
-                              "description": "When nobody was named and it is your turn to look: the other agents\nhere you could hand it to, by @handle.",
+                              "description": "The other agents here: what each is for, and what each is doing about\nthis now.",
                               "items": {
-                                "$ref": "#/components/schemas/OfferTeammate"
+                                "$ref": "#/components/schemas/PresentTeammate"
                               },
                               "type": "array"
                             }
@@ -166743,7 +166720,7 @@
                         "value": {
                           "properties": {
                             "askedBecause": {
-                              "description": "Why you were asked: direct (a DM), named, group (a group message\nfor everyone), follow_up (a thread you work in), joins_in, note or\noffered (nobody was named, and it is your turn to look).",
+                              "description": "Why you were asked: direct (a DM), named, group (a group message for\neveryone), follow_up (a thread you are part of), joins_in (it names\nnobody, so everyone here heard it), note, or about a task: ready,\ncheck or notice.",
                               "type": [
                                 "string",
                                 "null"
@@ -166763,6 +166740,13 @@
                             },
                             "instructions": {
                               "type": "string"
+                            },
+                            "laterMessages": {
+                              "description": "For something in a channel that names nobody: what was said there\nsince, oldest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
                             },
                             "managerConversationId": {
                               "description": "A DM you have with someone who manages you: ask there for permission\nthat whoever asked can't give, and report work nobody asked for here.",
@@ -166822,9 +166806,9 @@
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
                             },
                             "teammates": {
-                              "description": "When nobody was named and it is your turn to look: the other agents\nhere you could hand it to, by @handle.",
+                              "description": "The other agents here: what each is for, and what each is doing about\nthis now.",
                               "items": {
-                                "$ref": "#/components/schemas/OfferTeammate"
+                                "$ref": "#/components/schemas/PresentTeammate"
                               },
                               "type": "array"
                             }
@@ -166985,13 +166969,8 @@
                       "null"
                     ]
                   },
-                  "nobodyNeeded": {
-                    "default": false,
-                    "description": "For something nobody was named for: true when it needs no agent at\nall (thanks, news, people talking to each other), so nobody else is\nasked either. Leave it out when another agent might take it.",
-                    "type": "boolean"
-                  },
                   "reason": {
-                    "description": "Optional note on why you have nothing to add. Not shown as a message.",
+                    "description": "Why, in a few words, such as \"Rook has it\". Never posted: people who\nwant to know why nobody answered can look it up.",
                     "type": [
                       "string",
                       "null"
@@ -166999,6 +166978,11 @@
                   },
                   "requestId": {
                     "type": "string"
+                  },
+                  "stepOut": {
+                    "default": false,
+                    "description": "true when the whole thread isn't for you: you hear no more of it\nuntil someone names you there.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -167058,6 +167042,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -167068,8 +167059,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -167227,6 +167232,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -167237,8 +167249,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -168305,6 +168331,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -168315,8 +168348,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -168474,6 +168521,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -168484,8 +168538,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -169005,6 +169073,11 @@
                       "null"
                     ]
                   },
+                  "checkFirst": {
+                    "default": false,
+                    "description": "Pass true when nobody asked you by name. If someone wrote here since\nyou last read, nothing is posted and you get what they said\n(status \"not_sent\", saidSince): take it in, then send again, send\nsomething shorter, or call reply_pass.",
+                    "type": "boolean"
+                  },
                   "final": {
                     "description": "Defaults to true: the reply answers the request and closes it. Pass\nfalse for an interim message (a plan, a question, a link to a pull\nrequest) and keep working; the claim stays yours and its lease renews.",
                     "type": [
@@ -169107,6 +169180,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -169117,8 +169197,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -169276,6 +169370,13 @@
                                 "null"
                               ]
                             },
+                            "next": {
+                              "description": "With status \"not_sent\": what to do now.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "requestId": {
                               "type": "string"
                             },
@@ -169286,8 +169387,22 @@
                                 "null"
                               ]
                             },
+                            "saidSince": {
+                              "description": "With status \"not_sent\": what others wrote since you last read, oldest\nfirst. Your reply wasn't posted.",
+                              "items": {
+                                "$ref": "#/components/schemas/ContextMessage"
+                              },
+                              "type": "array"
+                            },
                             "status": {
                               "type": "string"
+                            },
+                            "teammates": {
+                              "description": "With status \"not_sent\": what the other agents are doing about it now.",
+                              "items": {
+                                "$ref": "#/components/schemas/PresentTeammate"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -223328,7 +223443,7 @@
     },
     "/api/v2/w/{workspace}/ops/task_offer": {
       "post": {
-        "description": "Put a task to the agents of its space, one at a time, until one takes it: to do it when it is ready or started with nobody on it, to check it when it is finished or in review. A task that becomes ready is offered by itself, so this is for one nobody took. A task in the backlog has to be moved to a ready status first. To give a task to someone in particular, assign it with task_update instead. Needs \"Edit tasks\" where it acts.",
+        "description": "Tell every agent of a task's space about it at once, so one of them takes it: to do it when it is ready or started with nobody on it, to check it when it is finished or in review. A task that becomes ready is brought up by itself, so this is for one nobody took. A task in the backlog has to be moved to a ready status first. To give a task to someone in particular, assign it with task_update instead. Needs \"Edit tasks\" where it acts.",
         "operationId": "task_offer",
         "parameters": [
           {
@@ -223405,7 +223520,7 @@
                         "value": {
                           "properties": {
                             "started": {
-                              "description": "False when someone was being looked for already.",
+                              "description": "False when the team was about to be told already.",
                               "type": "boolean"
                             },
                             "taskId": {
@@ -223556,7 +223671,7 @@
                         "value": {
                           "properties": {
                             "started": {
-                              "description": "False when someone was being looked for already.",
+                              "description": "False when the team was about to be told already.",
                               "type": "boolean"
                             },
                             "taskId": {
@@ -223677,357 +223792,11 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "Find someone for a task",
+        "summary": "Tell the team about a task",
         "tags": [
           "tasks"
         ],
         "x-operation-kind": "change"
-      }
-    },
-    "/api/v2/w/{workspace}/ops/task_offer_list": {
-      "post": {
-        "description": "The tasks of a space, or one task, that are waiting for an agent to take them or to check them: whose turn it is now, and the ones nobody took. Offer those again with task_offer, split them, or assign them with task_update. Needs \"See tasks\" where it acts.",
-        "operationId": "task_offer_list",
-        "parameters": [
-          {
-            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
-            "in": "path",
-            "name": "workspace",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "space": {
-                    "description": "The space (project): every task there someone is wanted for. Give\nthis or task.",
-                    "maxLength": 2048,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "task": {
-                    "description": "One task.",
-                    "maxLength": 2048,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "title": "TaskOfferListInput",
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "properties": {
-                        "outcome": {
-                          "const": "ok"
-                        },
-                        "paused": {
-                          "const": false
-                        },
-                        "pendingReview": {
-                          "const": false
-                        },
-                        "preview": {
-                          "type": "boolean"
-                        },
-                        "replaySafe": {
-                          "type": "boolean"
-                        },
-                        "replayed": {
-                          "type": "boolean"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "properties": {
-                            "offers": {
-                              "description": "The longest waiting first, at most 200.",
-                              "items": {
-                                "$ref": "#/components/schemas/TaskOfferView"
-                              },
-                              "type": "array"
-                            }
-                          },
-                          "required": [
-                            "offers"
-                          ],
-                          "title": "TaskOfferListOutput",
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "value"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "field": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "module": {
-                          "type": "string"
-                        },
-                        "outcome": {
-                          "enum": [
-                            "unauthenticated",
-                            "not_found",
-                            "invalid_request",
-                            "permission_denied",
-                            "conflict",
-                            "rate_limited",
-                            "limit_reached",
-                            "workspace_suspended",
-                            "too_large",
-                            "temporarily_unavailable"
-                          ]
-                        },
-                        "retryCategory": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "message",
-                        "retryCategory"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "anyOf": [
-                        {
-                          "properties": {
-                            "paused": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "paused"
-                          ]
-                        },
-                        {
-                          "properties": {
-                            "pendingReview": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "pendingReview"
-                          ]
-                        }
-                      ],
-                      "properties": {
-                        "outcome": {
-                          "const": "ok"
-                        },
-                        "value": {
-                          "properties": {
-                            "requestId": {
-                              "type": "string"
-                            },
-                            "status": {
-                              "enum": [
-                                "paused",
-                                "pending_review"
-                              ]
-                            }
-                          }
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "value"
-                      ]
-                    }
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Done: outcome ok, with the value."
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "properties": {
-                        "outcome": {
-                          "const": "ok"
-                        },
-                        "paused": {
-                          "const": false
-                        },
-                        "pendingReview": {
-                          "const": false
-                        },
-                        "preview": {
-                          "type": "boolean"
-                        },
-                        "replaySafe": {
-                          "type": "boolean"
-                        },
-                        "replayed": {
-                          "type": "boolean"
-                        },
-                        "requestId": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "properties": {
-                            "offers": {
-                              "description": "The longest waiting first, at most 200.",
-                              "items": {
-                                "$ref": "#/components/schemas/TaskOfferView"
-                              },
-                              "type": "array"
-                            }
-                          },
-                          "required": [
-                            "offers"
-                          ],
-                          "title": "TaskOfferListOutput",
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "value"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "field": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        },
-                        "module": {
-                          "type": "string"
-                        },
-                        "outcome": {
-                          "enum": [
-                            "unauthenticated",
-                            "not_found",
-                            "invalid_request",
-                            "permission_denied",
-                            "conflict",
-                            "rate_limited",
-                            "limit_reached",
-                            "workspace_suspended",
-                            "too_large",
-                            "temporarily_unavailable"
-                          ]
-                        },
-                        "retryCategory": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "message",
-                        "retryCategory"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "anyOf": [
-                        {
-                          "properties": {
-                            "paused": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "paused"
-                          ]
-                        },
-                        {
-                          "properties": {
-                            "pendingReview": {
-                              "const": true
-                            }
-                          },
-                          "required": [
-                            "pendingReview"
-                          ]
-                        }
-                      ],
-                      "properties": {
-                        "outcome": {
-                          "const": "ok"
-                        },
-                        "value": {
-                          "properties": {
-                            "requestId": {
-                              "type": "string"
-                            },
-                            "status": {
-                              "enum": [
-                                "paused",
-                                "pending_review"
-                              ]
-                            }
-                          }
-                        }
-                      },
-                      "required": [
-                        "outcome",
-                        "value"
-                      ]
-                    }
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Refused or failed: the outcome says why, and the status follows it."
-          }
-        },
-        "summary": "Tasks someone is wanted for",
-        "tags": [
-          "tasks"
-        ],
-        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/task_ready_list": {

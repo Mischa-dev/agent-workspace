@@ -3291,12 +3291,13 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     } else {
         return Ok(());
     };
-    // An agent whose turn it is to take a task is told which, and what to do.
-    let offered = {
+    // One started for a task nobody has is told which, and what to do.
+    let about_a_task = {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        crate::pickups::for_a_run(&mut connection, payload.message_id).await?
+        crate::team::tasks::for_a_run(&mut connection, payload.message_id, payload.worker_actor_id)
+            .await?
     };
-    let prompt = offered.as_ref().map_or_else(
+    let prompt = about_a_task.as_ref().map_or_else(
         || strip_mentions(&message.plain_text),
         |(_, words)| words.clone(),
     );
@@ -3359,7 +3360,7 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
     // An agent with no profile is one a host runs, or the project's own
     // worker (`start_launch` tells them apart).
     .bind(profile.is_none().then_some(payload.worker_actor_id))
-    .bind(offered.map(|(task, _)| task))
+    .bind(about_a_task.map(|(task, _)| task))
     .execute(&mut *transaction)
     .await?
     .rows_affected();

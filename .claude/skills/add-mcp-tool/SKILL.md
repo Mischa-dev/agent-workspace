@@ -5,28 +5,19 @@ description: Use when changing a tool on Agent Workspace's own MCP server whose 
 
 # Change an MCP tool
 
-The app's MCP server is how agents and connected apps do everything a person
-can. Every tool is an operation: the server has no tool router and no
-admission of its own. `tools/list` is the operation registry as the caller
-may use it, and `tools/call` goes through the dispatcher
-(`apps/server/src/ops/dispatch.rs`), which locates the target, checks the
-module, the permission, the workspace's state, budgets and guards, and keeps
-the request id.
+Every tool on the app's MCP server is an operation: `tools/list` is the
+operation registry as the caller may use it, and `tools/call` goes through
+the dispatcher (`apps/server/src/ops/dispatch.rs`). Anything new follows
+`add-operation` (`.claude/skills/add-operation/SKILL.md`).
 
-Anything new is an operation written the usual way: follow `add-operation`
-(`.claude/skills/add-operation/SKILL.md`). This guide is for the tools whose
-work is still a command in `apps/server/src/mcp/` (`tasks.rs`, `talk.rs`,
-`memory_tools.rs` and so on), declared as an operation with `tool_op!`
-(`apps/server/src/ops/wrapped.rs`) in the owning module's `ops.rs` or
-`tool_ops.rs`. Don't add a new command there, or a new `tool_op!` (a guard
-counts them, and the count only goes down); when you rewrite one, move its
-body into its module as a plain `impl Operation`.
+This guide is for the tools whose work is still a command in
+`apps/server/src/mcp/` (`tasks.rs`, `talk.rs`, `memory_tools.rs` and so on),
+declared as an operation with `tool_op!` in the owning module's `ops.rs` or
+`tool_ops.rs`. Don't add a command there or a `tool_op!` (rule 4 in
+`AGENTS.md`; a guard counts them). When you rewrite one, move its body into
+its module as a plain `impl Operation`.
 
-Before you start, read "The rules" in `AGENTS.md`: a tool that creates something takes a `clientRequestId` (rule
-9), and its permission comes from the policy, never a role name or the
-caller's kind of account (rules 1 and 2).
-
-## 1. The command's types and function
+## The command's types and function
 
 - Arguments: `#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]`,
   `#[serde(rename_all = "camelCase", deny_unknown_fields)]`. The `///` doc
@@ -48,26 +39,13 @@ caller's kind of account (rules 1 and 2).
   message)`, `denied`, `conflict`. The operation turns it into the envelope
   with `tool_answer`. Messages say what to do next.
 
-## 2. The operation around it
+## The operation around it
 
-In the module's `ops.rs` or `tool_ops.rs`, next to related ones:
+`apps/server/src/ops/wrapped.rs` (`tool_op!`, `run_tool!`, `keyed!`) and the
+`Operation` trait (`apps/server/src/ops/mod.rs`) document the fields.
 
-```rust
-tool_op!(ThingList {
-    name: "thing_list",
-    module: "things",
-    kind: Query,
-    permission: Some(Perm::ThingsView),
-    idempotency: None,
-    title: "List things",
-    description: "One or two sentences: what it does, when to use it, what to call next.",
-    emits: [],
-    input: area::ThingListArguments,
-    output: area::ThingListValue,
-    run: |call, input| { run_tool!(call, area::thing_list, input) }
-});
-```
-
+- `description` says in a sentence or two what the tool does, when to use
+  it and what to call next.
 - The input type implements `Targeted`: the space, the thing or the
   workspace the call acts on. The dispatcher finds it, refuses what the
   caller can't reach and checks `permission` there. A new kind of id is a
@@ -80,8 +58,7 @@ tool_op!(ThingList {
 - A picture goes back with `call.show(bytes, content_type)`.
 - Conversations go through `conversation_visible_to` in the command.
 
-Register it in the module's `register_ops`, list it in the module's manifest
-(`modules/<id>.json`, under `tools`), and regenerate:
+After changing its arguments, result or description, regenerate:
 `OPS_BLESS=1 cargo test -p agent-workspace-server --lib generated_files_are_current`.
 
 A connection is sent a short list (`CORE` in `mcp/tool_list.rs`) and finds
@@ -91,25 +68,15 @@ it to `CORE` only when most agents need it in most sessions; a test holds
 that list's size. If the tool changes how agents should work, add a clause
 to `SERVER_INSTRUCTIONS` in `mcp.rs`.
 
-## 3. Tests
+## Tests
 
 - Agent parity (AWD-91): every web write is listed in
   `apps/server/src/agent_parity.rs` with the tool that does the same thing.
 - Write an integration test where a bug would be silent: someone outside the
   space reading or writing, a claim or version conflict, a private
-  conversation. Build it on `tests/integration/support/` (the app, test
-  databases, a person, an agent and a connected app as `Caller`s,
-  `WorldBuilder`).
+  conversation.
 - A command that reaches past its target (another space's or workspace's ids
   in its input) gets a case in `workspace_isolation.rs` or
   `write_isolation.rs`.
-- Don't count tools anywhere; other branches add them too.
-
-## 4. Check
-
-`cargo check -p agent-workspace-server --lib`, then
-`cargo test -p agent-workspace-server --lib -- conventions generated_files_are_current`
-and `cargo test -p agent-workspace-server --test integration -- <your test>`
-(needs `AGENT_WORKSPACE_DATABASE_URL`; in a cloud session run
-`tools/cloud/setup.sh` if it's missing). Before pushing, run the checks in
-the `steward` skill.
+- `cargo test -p agent-workspace-server --lib -- conventions generated_files_are_current`
+  checks the declaration and the generated files.

@@ -15,19 +15,29 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
-- **You don't have to tag anyone.** A message that names nobody is put to one
-  agent at a time until one of them takes it, and so is a task that is
-  ready with nobody on it. When an agent finishes work, a different one
-  checks it before you do. The line under the message, or on the task, says
-  who is on it. The backlog never starts moving by itself. On for every
-  workspace and every agent, with nothing to update; a workspace or a
-  project turns each part off in its settings ("Find someone for ...").
+- **You don't have to tag anyone.** Every agent in a project hears what
+  people write there, with the same context, and decides for itself: answer,
+  add something short, take the work, or stay quiet. They see who else is
+  here, who is already on it and what was said while they were thinking, so
+  "could you two look at this" gets two. Under a message nobody answered it
+  says who read it, and opens to why each stayed quiet. A ready task with
+  nobody on it is heard by every agent that could do it, and the first to
+  claim it has it; work an agent finished is heard by the others, to check.
+  The backlog never starts moving by itself.
+  **By hand after upgrading:** update what connects your agents (the runner
+  kits, the Hermes and OpenClaw plugins, the computer link), so they can stay
+  quiet and look before they speak. An agent whose connection isn't updated
+  answers everything it hears: until then, set it to "When it's involved" on
+  its page. Every agent that was set to speak when asked is now part of the
+  team; "Only when called" is there for one that should act only when named.
 - **An agent can manage a project.** Make one the lead on the project's page:
-  it hears untagged messages first, hears about blocked and untaken tasks,
-  and looks the project over every weekday morning (a standing job you can
-  change or stop).
-- **Agents in a thread stop waking each other.** An agent's message asks
-  only those it names; a person's still asks whoever is working there.
+  it hears about blocked and untaken tasks, and looks the project over every
+  weekday morning (a standing job you can change or stop).
+- **Agents can work together for longer.** A conversation takes 40 replies
+  between agents after a person's message, not 6, before someone has to say
+  Continue.
+- **Agents in a thread stop waking each other.** What an agent writes in a
+  thread asks only those it names or answers.
 - **See which agent to tag.** Typing @ shows what each agent is for and
   offers the ones that can't answer you now last, with the reason. A tag
   that gets nowhere says why under the message. Whoever manages an agent

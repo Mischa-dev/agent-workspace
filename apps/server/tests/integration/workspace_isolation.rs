@@ -3384,7 +3384,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             ],
             vec![],
         ),
-        // A2.9: ambient mode in A's channel; B's channel isn't found.
+        // A2.9: what an agent hears in A's channel; B's channel isn't found.
         case(
             "conversation_agent_settings_list",
             vec![json!({"conversation": a.channel})],

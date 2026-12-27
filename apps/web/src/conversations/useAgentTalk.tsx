@@ -6,14 +6,14 @@ import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
 import { LiveAnswers, OpenQuestion, SettledQuestion } from './LiveAnswers'
 import { answeringHere, groupReplyRequests } from './replyStatusModel'
-import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, Pickup, ReplyRequest, WhileWorking } from './types'
+import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, QuietAgent, ReplyRequest, WhileWorking } from './types'
 import './live.css'
 
 /** A line that stands among the messages, by when it happened. */
 export type TimelineNote = { id: string; at: string; node: ReactNode }
 
 const NO_REQUESTS: ReplyRequest[] = []
-const NO_PICKUPS: Pickup[] = []
+const NO_QUIET: QuietAgent[] = []
 const NO_QUESTIONS: ConversationRequest[] = []
 
 type Mode = WhileWorking | 'stop'
@@ -35,18 +35,21 @@ export function useAgentTalk({
   send,
   showsAnswers,
   showsModes,
+  showsSeen,
   stops = true,
 }: {
   canPost: boolean
   conversationId: string
   entries: readonly ConversationTimelineEntry[]
-  page: Pick<ConversationTimelinePage, 'pickups' | 'replyRequests' | 'requests'> | null | undefined
+  page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests' | 'stayedQuiet'> | null | undefined
   refetch: () => Promise<unknown>
   send: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
   /** Layout part `talk.live_answers`. */
   showsAnswers: boolean
   /** Layout part `talk.while_working`. */
   showsModes: boolean
+  /** Layout part `talk.seen_by`. */
+  showsSeen: boolean
   /** Off where one Stop ends the whole round (a casual group). */
   stops?: boolean
 }) {
@@ -67,8 +70,14 @@ export function useAgentTalk({
     () => groupReplyRequests(showsAnswers ? replyRequests.filter((request) => !answeringHere(request, conversationId)) : replyRequests),
     [conversationId, replyRequests, showsAnswers],
   )
-  const pickups = page?.pickups ?? NO_PICKUPS
-  const pickupsByMessage = useMemo(() => new Map(pickups.map((pickup) => [pickup.messageId, pickup])), [pickups])
+  const stayedQuiet = page?.stayedQuiet ?? NO_QUIET
+  // Only the latest message says who read it, and only while nobody answers.
+  const seen = useMemo(() => {
+    const latest = entries.filter((entry) => entry.message && !entry.message.removed).at(-1)?.message?.id
+    if (!showsSeen || !latest || replyRequests.some((request) => request.messageId === latest)) return null
+    const agents = stayedQuiet.filter((agent) => agent.messageId === latest)
+    return agents.length ? { messageId: latest, agents } : null
+  }, [entries, replyRequests, showsSeen, stayedQuiet])
   // A run's requests are shown with its run (ApprovalCard).
   const open = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
   // Work to check stands under the message that holds it, once that is loaded.
@@ -137,8 +146,8 @@ export function useAgentTalk({
     liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${open.map((question) => question.id).join()}`,
     /** Settled questions, for `TimelineEntries`. */
     notes,
-    /** Messages that name nobody and wait for an agent, or that none took. */
-    pickupsByMessage,
+    /** The latest message, when agents read it and none had anything to say. */
+    seen,
     /** Statuses under the messages they're about. */
     requestsByMessage,
     submit,

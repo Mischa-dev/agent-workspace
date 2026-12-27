@@ -36,6 +36,8 @@ class FakeWorkspace {
   claimed: Record<string, unknown> = {}
   /** What a card is answered with, once it is. */
   answer: Record<string, unknown> | null = null
+  /** What others wrote before an answer that looks first, one look each. */
+  wroteFirst: string[] = []
   constructor(waiting: { requestId: string; status: string }[] = []) {
     this.waiting = waiting
   }
@@ -68,6 +70,10 @@ class FakeWorkspace {
     if (name === 'file_link_get') return ok({ url: `data:text/plain,${args.fileId}`, name: 'board.png', contentType: 'image/png' })
     if (name === 'request_create') return ok({ id: 'question-1', status: 'open' })
     if (name === 'request_get') return ok({ id: 'question-1', ...(this.answer ?? { status: 'open' }) })
+    if (name === 'reply_send' && args.checkFirst && this.wroteFirst.length) {
+      const text = this.wroteFirst.shift()
+      return ok({ requestId: args.requestId, status: 'not_sent', messageId: null, saidSince: [{ id: 'o', author: 'Rook', authorId: 'rook', text }] })
+    }
     if (name === 'reply_send' && args.alsoAnswers) return ok({ messageId: `m${this.calls.length}`, alsoAnswered: args.alsoAnswers })
     if (name === 'reply_send' || name === 'message_send') return ok({ messageId: `m${this.calls.length}` })
     return ok({})
@@ -164,6 +170,30 @@ test('a turn with no answer, a failure or a refusal gives the request back', asy
     ['r1', 'r2', 'r3'],
   )
   assert.equal(thrown.named('reply_release')[0].reason, 'The agent hit an error and stopped.')
+})
+
+test('what names nobody may be left alone, and an answer to it gives way to whoever wrote first', async () => {
+  const answers = ['NOTHING_TO_ADD', 'The disk is full.', 'It fills up again on Sunday.']
+  const heard: (string | null)[] = []
+  const { workspace, bridge } = bridgeWith(async (turn, handle) => {
+    heard.push(turn.meanwhile ?? handle.catchUp('s1'))
+    await handle.deliver(answers.shift()!, 'final')
+    await handle.finish('completed')
+  })
+  workspace.asked = { required: false }
+  workspace.claimed = { instructions: 'Judge for yourself.' }
+  await bridge.hear(replyEvent('reply.requested', 'r1'))
+  await settle()
+  assert.match(heard[0]!, /Judge for yourself\./)
+  assert.deepEqual(workspace.named('reply_pass'), [{ requestId: 'r1', generation: 4 }])
+
+  workspace.wroteFirst = ['The disk was full.']
+  await bridge.hear(replyEvent('reply.requested', 'r2'))
+  await settle()
+  assert.match(heard[2]!, /The disk was full\./)
+  assert.deepEqual(workspace.named('reply_send').map((a) => a.text), ['The disk is full.', 'It fills up again on Sunday.'])
+  assert.deepEqual(workspace.named('reply_release'), [])
+  assert.equal(bridge.answering(CONVERSATION), null)
 })
 
 test('Stop aborts the turn and nothing more is sent for it', async () => {

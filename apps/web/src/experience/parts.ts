@@ -52,6 +52,7 @@ export const PART_IDS = [
   'talk.agent_work',
   'talk.live_answers',
   'talk.while_working',
+  'talk.seen_by',
   'talk.casual_groups',
   'talk.threads',
   'channel.browse',

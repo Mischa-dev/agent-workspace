@@ -279,7 +279,7 @@
     "kind": "change",
     "module": "channels",
     "name": "conversation_agent_settings_set",
-    "title": "Set ambient mode"
+    "title": "Set what an agent hears here"
   },
   {
     "kind": "change",
@@ -1521,7 +1521,7 @@
     "kind": "change",
     "module": "tasks",
     "name": "task_offer",
-    "title": "Find someone for a task"
+    "title": "Tell the team about a task"
   },
   {
     "kind": "change",

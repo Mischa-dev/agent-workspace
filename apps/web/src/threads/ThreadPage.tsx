@@ -37,7 +37,7 @@ import { OriginMessage } from '../conversations/OriginMessage'
 import { useConversationTools } from '../later/useConversationTools'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { LazyMakePageDialog } from '../memory/LazyMakePageDialog'
-import { ReplyStatusList } from '../conversations/ReplyStatus'
+import { ReplyStatusList, SeenBy } from '../conversations/ReplyStatus'
 import { answeringHere, currentReplyRequests } from '../conversations/replyStatusModel'
 import {
   ConversationTimeline,
@@ -253,6 +253,7 @@ export function ThreadPage() {
     send: sender.send,
     showsAnswers: answersShown,
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
 
   const threadName = verifiedTimeline?.conversation.name ?? 'Thread'
@@ -492,7 +493,10 @@ export function ThreadPage() {
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
             entry.message && !entry.message.removed ? (
-              <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} pickup={agents.pickupsByMessage.get(entry.message.id)} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+              <>
+                {agents.seen?.messageId === entry.message.id ? <SeenBy agents={agents.seen.agents} /> : null}
+                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+              </>
             ) : null
           }
           renderReactions={messageActions.reactionsFor}

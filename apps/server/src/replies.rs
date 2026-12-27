@@ -44,7 +44,7 @@ use crate::{
 /// Replies allowed in a conversation, after a message that starts a chain,
 /// before someone has to say Continue; the `replies.turn_allowance` setting
 /// changes it per workspace or space (A2.8).
-pub(crate) const TURN_ALLOWANCE: i32 = 6;
+pub(crate) const TURN_ALLOWANCE: i32 = 40;
 pub(crate) const LEASE_MINUTES: i32 = 15;
 const WORKER_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -183,8 +183,9 @@ async fn chain_depth(
 ///
 /// Who is asked is decided once, by `kernel::wakes::decide`, for every
 /// account the message could ask: the members of a DM or group, the
-/// accounts it names, those working in a thread, and those who join in on
-/// a channel. The reason is stored on each request. Loops end by depth and
+/// accounts it names, and in a channel or thread everyone who works in the
+/// space. Nobody is picked over another: each that hears a message judges
+/// for itself (`crate::team`). The reason is stored on each request. Loops end by depth and
 /// turns, never by who wrote it: a message that answers an ask is one
 /// deeper than it, nothing past `replies.max_chain_depth` asks anyone,
 /// every message past the start of a chain uses up a turn, and a fresh
@@ -210,16 +211,7 @@ pub(crate) async fn ask_for_replies(
     } else {
         take_turn(transaction, &message).await?
     };
-    let answers = author_answers(transaction, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh: depth == 0,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: !message.mentioned_actor_ids.is_empty(),
-    };
+    let shape = shape_of(transaction, &message, place, depth == 0, within_limits).await?;
     let asked = decide_and_ask(transaction, &message, shape, depth).await?;
     // A run of its own would start now what was sent to wait its turn.
     let asked = if message.while_working == Some(WhileWorking::Queue) {
@@ -232,17 +224,79 @@ pub(crate) async fn ask_for_replies(
         asked
     };
     launch_asked(transaction, &message, &asked, depth).await?;
-    // One that names nobody finds someone by itself.
-    let reasons: Vec<wakes::Because> = asked
-        .iter()
-        .filter_map(|entry| match entry.outcome {
-            wakes::Outcome::Ask { because, .. } => Some(because),
-            wakes::Outcome::Skip(_) => None,
-        })
-        .collect();
-    crate::pickups::message_written(transaction, &message, &shape, &reasons).await?;
     notify(transaction, message.project_id, message.conversation_id).await
 }
+
+/// What the decision reads about the message.
+async fn shape_of(
+    connection: &mut PgConnection,
+    message: &NewMessage<'_>,
+    place: wakes::Place,
+    fresh: bool,
+    within_limits: bool,
+) -> Result<wakes::Message, AppError> {
+    let answers = author_answers(&mut *connection, message.author_actor_id).await?;
+    let in_the_open = matches!(place, wakes::Place::Channel | wakes::Place::Thread)
+        && message.project_id != crate::spaces::DIRECT;
+    let names_anyone = !message.mentioned_actor_ids.is_empty();
+    // Only what may be said to everyone asks for the rest.
+    let (everyone_hears, just_answered, on_a_taken_task) =
+        if in_the_open && fresh && !names_anyone && !message.note {
+            let (just_answered, on_a_taken_task) = sqlx::query_as::<_, (bool, bool)>(
+                r#"
+                -- visibility: about the conversation the author just posted in; no text
+                SELECT EXISTS (
+                    SELECT 1 FROM reply_requests answered
+                    WHERE answered.agent_actor_id = $2
+                      AND (answered.conversation_id = $1 OR answered.thread_id = $1)
+                      AND answered.status IN ('replied', 'passed')
+                      AND answered.updated_at > now() - make_interval(mins => $3)
+                ), EXISTS (
+                    SELECT 1 FROM conversations place
+                    LEFT JOIN conversations parent
+                      ON parent.id = place.parent_channel_id AND parent.kind = 'comments'
+                    JOIN task_rows task ON task.id = COALESCE(parent.subject_id, place.subject_id)
+                    LEFT JOIN work_item_claims claim
+                      ON claim.work_item_id = task.id AND claim.expires_at > now()
+                    WHERE place.id = $1
+                      AND COALESCE(parent.subject_kind, place.subject_kind) = 'task'
+                      AND (task.assignee_actor_id <> $2 OR task.delegate_actor_id <> $2
+                           OR claim.actor_id <> $2)
+                )
+                "#,
+            )
+            .bind(message.conversation_id)
+            .bind(message.author_actor_id)
+            .bind(STILL_ANSWERING_MINUTES)
+            .fetch_one(&mut *connection)
+            .await?;
+            (
+                crate::settings::space_flag(connection, message.project_id, "team.messages")
+                    .await?,
+                just_answered,
+                on_a_taken_task,
+            )
+        } else {
+            (in_the_open, false, false)
+        };
+    Ok(wakes::Message {
+        place,
+        note: message.note,
+        fresh,
+        within_limits,
+        author_answers: answers,
+        asker_answers: answers,
+        names_anyone,
+        by_hand: message.by_hand,
+        just_answered,
+        everyone_hears,
+        on_a_taken_task,
+    })
+}
+
+/// How long after an agent answered somewhere what it posts there still
+/// carries that on, rather than starting something everyone hears.
+const STILL_ANSWERING_MINUTES: i32 = 10;
 
 /// The accounts a message waits for: asked, and to be told once what they
 /// do here now is done.
@@ -327,6 +381,8 @@ pub(crate) struct Considered {
     /// a host runs answers by a run, not by claiming a request, so whether
     /// it takes requests doesn't stop a run.
     pub starts: wakes::Outcome,
+    /// This channel or thread was set to have it hear everything here.
+    listed: bool,
 }
 
 impl Considered {
@@ -341,13 +397,14 @@ impl Considered {
                     ..*candidate
                 },
             ),
+            listed: candidate.joins_in_here == Some(true),
         }
     }
 }
 
 /// The accounts a message could ask, before any rule: the members of a DM
-/// or group, or in a channel or thread those it names, those working in the
-/// thread, and those who join in here. A note looks at those it names and
+/// or group, or in a channel or thread everyone who works in the space (only
+/// those it names, when it names someone). A note looks at those it names and
 /// the author of the message it answers.
 async fn candidate_accounts(
     transaction: &mut Transaction<'_, Postgres>,
@@ -380,45 +437,24 @@ async fn candidate_accounts(
             .fetch_all(&mut **transaction)
             .await?,
         );
-    } else {
+    } else if message.mentioned_actor_ids.is_empty() {
         accounts.extend(
             sqlx::query_scalar::<_, Uuid>(
                 r#"
-                -- visibility: only candidates; each is checked with
-                -- conversation_visible_to in `candidates` before it is asked.
-                -- Those working in the thread: an open request here, or one
-                -- of its latest messages.
-                SELECT request.agent_actor_id FROM reply_requests request
-                WHERE $3 AND (request.conversation_id = $1 OR request.thread_id = $1)
-                  AND request.status IN ('pending', 'claimed')
-                UNION
-                SELECT recent.author_actor_id FROM (
-                    SELECT message.author_actor_id
-                    FROM conversation_entries entry
-                    JOIN messages message ON message.id = entry.message_id
-                    WHERE $3 AND entry.conversation_id = $1
-                      AND message.id <> $2 AND message.removed_at IS NULL
-                    ORDER BY entry.sequence DESC
-                    LIMIT $4
-                ) recent
-                UNION
-                -- Those this channel lists as joining in.
-                SELECT setting.account_id FROM conversation_agent_settings setting
-                WHERE setting.conversation_id = $1 AND setting.ambient
-                UNION
-                -- Those whose own setting joins in across their spaces.
                 SELECT membership.actor_id
                 FROM project_memberships membership
                 JOIN actors actor ON actor.id = membership.actor_id
-                WHERE membership.project_id = $5 AND membership.enabled
-                  AND actor.speaks_up = 'joins_in'
+                WHERE membership.project_id = $1 AND membership.enabled
+                  AND actor.status = 'active'
+                  AND (actor.accepts_reply_requests
+                       -- One only a host starts, where this place lists it.
+                       OR EXISTS (SELECT 1 FROM conversation_agent_settings setting
+                                  WHERE setting.conversation_id = $2 AND setting.joins_in
+                                    AND setting.account_id = actor.id))
                 "#,
             )
-            .bind(message.conversation_id)
-            .bind(message.message_id)
-            .bind(place == wakes::Place::Thread)
-            .bind(FOLLOW_UP_WINDOW)
             .bind(message.project_id)
+            .bind(message.conversation_id)
             .fetch_all(&mut **transaction)
             .await?,
         );
@@ -437,8 +473,9 @@ struct CandidateRow {
     works_here: bool,
     answers_its_message: bool,
     working_in_thread: bool,
-    joins_in_here: bool,
-    cooling_down: bool,
+    has_the_task: bool,
+    stepped_out: bool,
+    joins_in_here: Option<bool>,
     speaks_up: String,
     who_can_ask: String,
     sender_manages_it: bool,
@@ -497,16 +534,28 @@ pub(crate) async fn candidates(
                            LIMIT $10
                        ) recent)
                ) AS working_in_thread,
-               COALESCE(setting.ambient, false) AS joins_in_here,
-               EXISTS (
-                   SELECT 1 FROM reply_requests request
-                   WHERE request.agent_actor_id = actor.id
-                     AND (request.conversation_id = $2 OR request.thread_id = $2)
-                     AND (request.status IN ('pending', 'claimed')
-                          OR (request.status IN ('replied', 'passed')
-                              AND request.updated_at > now() - make_interval(
-                                  secs => COALESCE(setting.reply_cooldown_seconds, $11))))
-               ) AS cooling_down,
+               $8 AND EXISTS (
+                   SELECT 1 FROM conversations place
+                   LEFT JOIN conversations parent
+                     ON parent.id = place.parent_channel_id AND parent.kind = 'comments'
+                   JOIN task_rows task ON task.id = COALESCE(parent.subject_id, place.subject_id)
+                   LEFT JOIN work_item_claims claim
+                     ON claim.work_item_id = task.id AND claim.expires_at > now()
+                   WHERE place.id = $2
+                     AND COALESCE(parent.subject_kind, place.subject_kind) = 'task'
+                     AND actor.id IN (task.assignee_actor_id, task.delegate_actor_id,
+                                      claim.actor_id)
+               ) AS has_the_task,
+               -- The last thing it did about this thread was to step out of
+               -- it; being named and answering brings it back.
+               $8 AND COALESCE((
+                   SELECT latest.stepped_out FROM reply_requests latest
+                   WHERE latest.agent_actor_id = actor.id
+                     AND (latest.conversation_id = $2 OR latest.thread_id = $2
+                          OR latest.message_id = (SELECT place.origin_message_id
+                                                  FROM conversations place WHERE place.id = $2))
+                   ORDER BY latest.created_at DESC LIMIT 1), false) AS stepped_out,
+               setting.joins_in AS joins_in_here,
                actor.speaks_up,
                actor.who_can_ask,
                -- Who manages it, as `access::may_manage_account` says: its
@@ -550,7 +599,6 @@ pub(crate) async fn candidates(
     .bind(place == wakes::Place::Thread)
     .bind(message.message_id)
     .bind(FOLLOW_UP_WINDOW)
-    .bind(crate::follows::ambient::DEFAULT_COOLDOWN_SECONDS)
     .fetch_all(connection)
     .await?;
     Ok(rows
@@ -567,8 +615,9 @@ pub(crate) async fn candidates(
                     named: message.mentioned_actor_ids.contains(&row.id),
                     answers_its_message: row.answers_its_message,
                     working_in_thread: row.working_in_thread,
+                    has_the_task: row.has_the_task,
+                    stepped_out: row.stepped_out,
                     joins_in_here: row.joins_in_here,
-                    cooling_down: row.cooling_down,
                     speaks_up: wakes::SpeaksUp::parse(&row.speaks_up).unwrap_or_default(),
                     who_can_ask: wakes::WhoCanAsk::parse(&row.who_can_ask).unwrap_or_default(),
                     sender_manages_it: row.sender_manages_it,
@@ -639,16 +688,7 @@ pub(crate) async fn explain(
             .is_none_or(|remaining| remaining > 0);
         (depth == 0, turns_left && depth < limits.max_chain_depth)
     };
-    let answers = author_answers(&mut *connection, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: !message.mentioned_actor_ids.is_empty(),
-    };
+    let shape = shape_of(&mut *connection, message, place, fresh, within_limits).await?;
     Ok(candidates(connection, message, place, &[account])
         .await?
         .first()
@@ -656,8 +696,10 @@ pub(crate) async fn explain(
 }
 
 /// Start the agents a host runs that the message asked directly (a DM, a
-/// name, a note, or joining in), as a tag does (A8, A1.25). Only a fresh
-/// message starts runs. A built-in worker is started only by a name in a
+/// name, a note), as a tag does (A8, A1.25), or that this place was set to
+/// have hear everything. A run is work on someone's machine, so what names
+/// nobody starts none by itself: agents that are connected hear it, and can
+/// name one that needs a run. Only a fresh message starts runs. A built-in worker is started only by a name in a
 /// channel or thread.
 async fn launch_asked(
     transaction: &mut Transaction<'_, Postgres>,
@@ -677,12 +719,11 @@ async fn launch_asked(
         };
         match because {
             wakes::Because::Named if in_channel && !message.note => named.push(entry.account),
-            wakes::Because::Direct
-            | wakes::Because::Named
-            | wakes::Because::Note
-            | wakes::Because::JoinsIn
-            | wakes::Because::Offered => hosts_only.push(entry.account),
-            wakes::Because::Group | wakes::Because::FollowUp => {}
+            wakes::Because::Direct | wakes::Because::Named | wakes::Because::Note => {
+                hosts_only.push(entry.account)
+            }
+            wakes::Because::JoinsIn if entry.listed => hosts_only.push(entry.account),
+            _ => {}
         }
     }
     for (accounts, only_hosts) in [(named, false), (hosts_only, true)] {
@@ -732,16 +773,7 @@ pub(crate) async fn ask_after_edit(
         let depth = chain_depth(transaction, &message).await?;
         (depth, depth < limits.max_chain_depth)
     };
-    let answers = author_answers(transaction, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh: depth == 0,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: true,
-    };
+    let shape = shape_of(transaction, &message, place, depth == 0, within_limits).await?;
     let considered = candidates(transaction, &message, place, message.mentioned_actor_ids)
         .await?
         .into_iter()
@@ -771,7 +803,9 @@ const FOLLOW_UP_WINDOW: i64 = 20;
 /// timeline (where each tag gets its own thread), when the account already
 /// has a request open here, the new one says which it follows, and it is
 /// woken again only when it is working on that one or this one asks more of
-/// it, so a busy group doesn't start it once per message.
+/// it, so a busy group doesn't start it once per message. In a channel's own
+/// timeline the same holds for what names nobody, until the first is picked
+/// up: whoever claims it reads what was said since with it.
 async fn insert_requests(
     transaction: &mut Transaction<'_, Postgres>,
     message: &NewMessage<'_>,
@@ -802,9 +836,13 @@ async fn insert_requests(
             r#"
             WITH open AS (
                 SELECT open.id, open.status, open.required FROM reply_requests open
-                WHERE $11 AND open.agent_actor_id = $5
-                  AND (open.conversation_id = $3 OR open.thread_id = $3)
-                  AND open.status IN ('pending', 'claimed')
+                WHERE open.agent_actor_id = $5
+                  AND CASE WHEN $11
+                           THEN (open.conversation_id = $3 OR open.thread_id = $3)
+                                AND open.status IN ('pending', 'claimed')
+                           ELSE $10 = 'joins_in' AND open.asked_because = 'joins_in'
+                                AND open.conversation_id = $3 AND open.status = 'pending'
+                      END
                   AND open.message_id <> $4
                 ORDER BY (open.status = 'claimed') DESC, open.created_at DESC
                 LIMIT 1
@@ -912,7 +950,6 @@ pub(crate) async fn close_answered(
     for (request_id, project_id, conversation_id, thread_id) in closed {
         // What waited behind it has its turn, unless a claim still holds it.
         wake_queued(transaction, author, request_id).await?;
-        crate::pickups::nudge(transaction, request_id).await?;
         places.insert((project_id, conversation_id, thread_id));
     }
     for (project_id, conversation_id, thread_id) in places {
@@ -1274,7 +1311,6 @@ pub(crate) async fn complete_with_reply(
         crate::requests::results::hold_in(transaction, request_id, reply_message_id).await?;
         // What was queued to be answered next has its turn.
         wake_queued(transaction, agent_actor_id, request_id).await?;
-        crate::pickups::nudge(transaction, request_id).await?;
         notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
@@ -1373,8 +1409,7 @@ pub struct ReplyRequestView {
     pub agent: ActorView,
     pub required: bool,
     pub mentioned: bool,
-    /// Why it was asked (`wakes::Because`): offered when nobody was named
-    /// and it was its turn to look.
+    /// Why it was asked (`wakes::Because`).
     pub because: Option<String>,
     pub status: String,
     pub reason: Option<String>,
@@ -1503,6 +1538,14 @@ pub(crate) async fn timeline_requests(
         CROSS JOIN LATERAL place_profile(request.project_id, request.agent_actor_id) agent_name
         WHERE (request.conversation_id = $1 OR request.thread_id = $1)
           AND request.status <> 'superseded'
+          -- What everyone heard shows once somebody does something about it:
+          -- reading is nobody's news, and who stayed quiet is `team`'s.
+          AND (request.asked_because IS NULL
+               OR request.asked_because NOT IN ('joins_in', 'ready', 'check', 'notice')
+               OR request.status IN ('replied', 'released', 'cancelled')
+               OR (request.status = 'claimed'
+                   AND (request.progress_text IS NOT NULL OR COALESCE(draft.body, '') <> ''
+                        OR COALESCE(work.step_count, 0) > 0)))
           AND conversation_visible_to($1, $2)
         ORDER BY request.created_at DESC, request.id
         LIMIT 60
@@ -1778,6 +1821,10 @@ pub(crate) async fn continue_conversation_in(
             author_answers: false,
             asker_answers: author_answers(transaction, actor_id).await?,
             names_anyone: false,
+            by_hand: true,
+            just_answered: false,
+            everyone_hears: true,
+            on_a_taken_task: false,
         };
         decide_and_ask(transaction, &message, shape, 0).await?;
     }
@@ -2281,9 +2328,13 @@ pub async fn round(state: &AppState) {
         };
         crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
     }
-    if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(crate::pickups::sweep(state))).await
+    if let Err(error) = crate::tenancy::system(
+        SWEEP,
+        Box::pin(crate::team::tasks::sweep_lapsed(&state.pool)),
+    )
+    .await
     {
-        tracing::warn!(category = error.log_category(), "pickup sweep failed");
+        tracing::warn!(category = error.log_category(), "lapsed claim sweep failed");
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
@@ -2301,17 +2352,20 @@ pub async fn expire_leases(pool: &PgPool) -> Result<(), AppError> {
 
 async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
-        r#"
+    let mut expired = crate::team::said_their_piece(&mut transaction).await?;
+    expired.extend(
+        sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
+            r#"
         UPDATE reply_requests
         SET status = 'expired', lease_expires_at = NULL, updated_at = now(),
             reason = 'The agent stopped checking in before replying.'
         WHERE status = 'claimed' AND lease_expires_at < now()
         RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, id, agent_actor_id
         "#,
-    )
-    .fetch_all(&mut *transaction)
-    .await?;
+        )
+        .fetch_all(&mut *transaction)
+        .await?,
+    );
     // Nobody picked these up: a required one waits a day, any other an
     // hour, and then it lapses, so nothing waits on it forever. A person
     // can still retry it.

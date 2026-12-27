@@ -90,6 +90,18 @@ fn of_type<'a>(page: &'a Value, kind: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// Rook hears only what asks it something, so what people say to each other
+/// is for somebody else.
+async fn hears_only_what_involves_it(world: &Workspace, agent: Uuid) {
+    let set = sqlx::query("UPDATE actors SET speaks_up = 'when_asked' WHERE id = $1")
+        .bind(agent)
+        .execute(world.pool())
+        .await
+        .expect("set when it speaks up")
+        .rows_affected();
+    assert_eq!(set, 1);
+}
+
 /// A connection that missed a busy stretch isn't handed an empty page for
 /// every 500 events of it: one read goes on to what is for it.
 #[tokio::test]
@@ -103,6 +115,7 @@ async fn a_read_goes_on_past_what_is_for_somebody_else() {
         return;
     };
     let rook = &world.agents["rook"];
+    hears_only_what_involves_it(&world, rook.actor).await;
     let start = read(&world, rook, None).await["nextCursor"].clone();
 
     // 1,200 messages in a channel Rook can read and doesn't follow (one
@@ -160,6 +173,7 @@ async fn a_wait_passes_what_is_for_somebody_else_and_ends_at_what_is_for_it() {
         return;
     };
     let rook = &world.agents["rook"];
+    hears_only_what_involves_it(&world, rook.actor).await;
     let start = read(&world, rook, None).await["nextCursor"].clone();
     let busy = channel(&world, "busy").await;
     agent_workspace_server::events::catch_up(world.pool())

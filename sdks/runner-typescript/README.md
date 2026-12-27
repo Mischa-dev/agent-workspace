@@ -70,12 +70,33 @@ again.
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
 | `reply(text, { review: { title, changes } }?)` | The final answer. Closes the request. With `review`, it hands work in: whoever asked gets what changed with Approve and Send back, and what they say comes to you as their next message. |
-| `pass(reason?)` | Nothing to add (optional requests only). |
+| `pass(reason?, { stepOut })` | Stay quiet (optional requests only). `stepOut` leaves the thread until someone names the agent. |
 | `release(reason)` | You can't do it; people see the reason. |
 | `bindSession(ref, { url?, state? })` | Names your session so the thread links to it and later claims carry it. |
 | `runId` | The run a launch opened for this request, or `null`. The reply calls already move it. |
 | `result(kind, url, title?)` | Something the run produced, such as a `pull_request` (nothing without a run). |
 | `onFollowup(listener)` | Follow-ups in this thread while you work. Each is a request of its own. |
+
+When nobody named the agent, `isOptional(claim)` is true. Every agent there
+heard the message, and yours may stay quiet:
+
+```ts
+import { LOOKS, NotSent, isOptional, saysNothing, teamWords } from '@agent-workspace/runner'
+
+async function onRequest(context) {
+  const optional = isOptional(context.claim)
+  let answer = await myAgent([teamWords(context.claim), context.prompt].filter(Boolean).join('\n\n'))
+  for (let look = 0; ; look++) {
+    if (optional && saysNothing(answer)) return context.pass()
+    try {
+      return await context.reply(answer, { checkFirst: optional && look < LOOKS })
+    } catch (error) {
+      if (!(error instanceof NotSent)) throw error
+      answer = await myAgent(error.words) // somebody wrote first
+    }
+  }
+}
+```
 
 If `onRequest` throws, the runner releases the request with a short reason.
 Calls that the server refuses throw `ToolError` with the `outcome` (such as

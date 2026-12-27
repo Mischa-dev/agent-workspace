@@ -14,7 +14,7 @@ import type {
   ConversationActor,
   ConversationKind,
   ConversationRequest,
-  Pickup,
+  QuietAgent,
   ReplyRequest,
   ReplyRequestStatus,
   ConversationMessage,
@@ -339,7 +339,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
           .map(normalizeReplyRequest)
           .filter((request): request is ReplyRequest => request !== null)
       : [],
-    pickups: Array.isArray(root.pickups) ? root.pickups.map(normalizePickup).filter((pickup): pickup is Pickup => pickup !== null) : [],
+    stayedQuiet: Array.isArray(root.stayedQuiet) ? root.stayedQuiet.map(normalizeQuietAgent).filter((agent): agent is QuietAgent => agent !== null) : [],
     requests: normalizeRequests(root.requests),
     agentTurnsRemaining: Number.isSafeInteger(root.agentTurnsRemaining)
       ? (root.agentTurnsRemaining as number)
@@ -360,10 +360,10 @@ const replyStatuses: ReplyRequestStatus[] = [
 
 const reaches: AgentReachKey[] = ['online', 'asleep', 'offline', 'never_connected', 'off']
 
-function normalizePickup(value: unknown): Pickup | null {
+function normalizeQuietAgent(value: unknown): QuietAgent | null {
   const record = asRecord(value)
-  if (typeof record.messageId !== 'string' || (record.state !== 'open' && record.state !== 'nobody')) return null
-  return { messageId: record.messageId, state: record.state }
+  if (typeof record.messageId !== 'string' || typeof record.agentId !== 'string' || typeof record.name !== 'string') return null
+  return { messageId: record.messageId, agentId: record.agentId, name: record.name, reason: nullableString(record.reason) }
 }
 
 function normalizeReplyRequest(value: unknown): ReplyRequest | null {

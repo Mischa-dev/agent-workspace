@@ -67,7 +67,7 @@ again.
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
 | `reply(text, also_answers=(), changes=None, title=None)` | The final answer. Closes the request, and the follow-ups it answers too. With `changes`, a line for each thing that changed, it hands work in: whoever asked gets Approve and Send back, and what they say comes to you as their next message. |
 | `download(file_id)` | A file sent with a message: its name, type and bytes. |
-| `pass_(reason=None)` | Nothing to add (optional requests only). |
+| `pass_(reason=None, step_out=False)` | Stay quiet (optional requests only). `step_out` leaves the thread until someone names the agent. |
 | `release(reason)` | You can't do it; people see the reason. |
 | `bind_session(ref, url=None, state=None)` | Names your session so the thread links to it and later claims carry it. |
 | `run_id` | The run a launch opened for this request, or `None`. The reply calls already move it. |
@@ -85,6 +85,24 @@ def on_request(request):
         answer += words
         request.stream(answer)
     request.reply(answer)
+```
+
+When nobody named the agent, `request.optional` is true. Every agent there
+heard the message, and yours may stay quiet:
+
+```python
+from agent_workspace_runner import NotSent, reading
+
+def on_request(request):
+    judge = reading.team_words(request.claim)  # None when it was asked by name
+    answer = my_agent(f"{judge}\n\n{request.prompt}" if judge else request.prompt)
+    for look in range(reading.LOOKS + 1):
+        if request.optional and reading.says_nothing(answer):
+            return request.pass_()
+        try:
+            return request.reply(answer, check_first=request.optional and look < reading.LOOKS)
+        except NotSent as unsent:  # somebody wrote first
+            answer = my_agent(unsent.words)
 ```
 
 If `on_request` raises, the runner releases the request with a short reason.

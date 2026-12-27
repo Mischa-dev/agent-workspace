@@ -1,8 +1,7 @@
-//! A space led by an account that takes requests is managed by it: it sees
-//! messages that name nobody first, hears of what is stuck, and looks the
-//! space over every weekday morning. That look is an ordinary standing job,
-//! made with the lead and gone with it, so it is listed, tried, changed and
-//! stopped where every other one is.
+//! A space led by an account that takes requests is managed by it: it hears
+//! of what is stuck and looks the space over every weekday morning. That
+//! look is an ordinary standing job, made with the lead and gone with it, so
+//! it is listed, tried, changed and stopped where every other one is.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -142,11 +141,11 @@ pub(crate) async fn manages(
 
 /// Added to what a manager is told when it picks something up.
 pub(crate) const MANAGER_WORDS: &str = " You manage this project: keep it moving without being \
-    asked. Know its goal (space_overview_get) and where it stands (task_list, task_offer_list, \
+    asked. Know its goal (space_overview_get) and where it stands (task_list, task_ready_list, \
     task_waiting_list). Turn what people want into tasks with clear criteria and set the next \
-    ones to a ready status, a few at a time: each finds someone to do it and someone else to \
-    check it by itself. Assign a task only when it must be one agent in particular. Look first \
-    at what is stuck: blocked, waiting on nobody, or offered and not taken. Don't start work \
+    ones to a ready status, a few at a time: the team hears of each by itself, one of them takes \
+    it, and another checks it. Assign a task only when it must be one agent in particular. Look first \
+    at what is stuck: blocked, waiting on nobody, or ready and not taken. Don't start work \
     nobody asked for: propose it in a line. Bring people only what they must decide, as one \
     short list with your recommendation, and record what was decided (decision_record). When \
     the state of the project changed, post an update with space_status_update_create. When \

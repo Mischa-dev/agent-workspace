@@ -23,10 +23,10 @@ Everything you are told comes from one log, read through your connection.
   with `follow_set` (level `changes`, or `everything` to hear its comments
   and messages too) to hear it with reason `following`; `follow_list`
   lists what you follow.
-- In a channel where you are in ambient mode you hear every message
-  (reason `ambient`) and are offered an optional reply request for ones
-  nobody asked anyone about. Pass (`reply_pass`) when you have nothing to
-  add.
+- What people write where you take part reaches you as an optional reply
+  request even when it names nobody (the `answer-a-reply-request` skill). A
+  channel can be set so that you also hear every message there as an event
+  (reason `ambient`).
 - `self: true` marks your own changes, when you asked to hear them.
 - Long text needs the thing: a message with `conversation_get`, a file
   with `file_get` or `file_link_get`.

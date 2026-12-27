@@ -7,7 +7,7 @@ import { useAuthenticatedSession } from '../auth/session'
 import { Button, StatusChip, formatFullDate } from '../ui'
 import { relativeDay } from '../ui/time'
 import type { WorkItemCard } from './types'
-import { offerWords, waitingWords, type WaitingTask } from './waitingModel'
+import { waitingWords, type WaitingTask } from './waitingModel'
 import './waitingOn.css'
 
 /**
@@ -42,26 +42,20 @@ export function TaskWaitingLine({ taskId }: { taskId: string }) {
 }
 
 /**
- * Who is being found for a task: to do it while it is ready, to check it
- * once it is finished (AWD-365). `free` is a ready task nobody has: it can
- * be put to the agents here again.
+ * A ready task nobody has (AWD-365). The agents here heard of it when it
+ * became ready; this tells them again.
  */
-export function TaskOfferLine({ canOffer, free, taskId }: { canOffer: boolean; free: boolean; taskId: string }) {
+export function TaskTeamLine({ taskId }: { taskId: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
-  const answer = useQuery({ ...opQuery('task_offer_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
-  const offer = useOp('task_offer', { workspaceId, invalidates: ['task_offer_list'] })
-  if (!answer.data) return null
-  const current = answer.data.offers.at(-1)
-  if (!current && !free) return null
-  const words = current ? offerWords(current) : 'Nobody has this yet'
+  const offer = useOp('task_offer', { workspaceId })
   return (
     <p className="aw-waitingline aw-offerline" role="status">
-      <span>{words}</span>
-      {canOffer && current?.state !== 'open' ? (
-        <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('Nobody was asked', error) })} size="sm" variant="ghost">
-          Find someone
+      <span>{offer.isSuccess ? 'The agents here were told' : 'Nobody has this yet'}</span>
+      {offer.isSuccess ? null : (
+        <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('The agents weren’t told', error) })} size="sm" variant="ghost">
+          Tell the agents
         </Button>
-      ) : null}
+      )}
     </p>
   )
 }
