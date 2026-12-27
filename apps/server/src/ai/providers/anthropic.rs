@@ -37,8 +37,58 @@ pub fn body(request: &CompletionRequest<'_>) -> Value {
         "max_tokens": request.max_output_tokens,
         "system": request.system,
         "messages": [{"role": "user", "content": request.input}],
-        "output_config": {"format": {"type": "json_schema", "schema": request.schema}},
+        "output_config": {"format": {"type": "json_schema", "schema": sent_schema(request.schema)}},
     })
+}
+
+/// Limits the API refuses in a schema, with a 400 for the whole request.
+const REFUSED_LIMITS: &[&str] = &["minimum", "maximum", "maxItems"];
+/// Limits it takes and doesn't hold the reply to.
+const UNHELD_LIMITS: &[&str] = &["minLength", "maxLength"];
+
+/// The prompt's schema as this API takes it: sizes and ranges move into the
+/// `description`, where the model reads them. The gateway checks the reply
+/// against the prompt's own schema (`ai::schema::validate`), so nothing is
+/// let through that wasn't before.
+fn sent_schema(schema: &Value) -> Value {
+    let Some(schema) = schema.as_object() else {
+        return schema.clone();
+    };
+    let mut sent = serde_json::Map::new();
+    let mut limits = Vec::new();
+    for (keyword, value) in schema {
+        let few = keyword == "minItems" && value.as_u64().is_some_and(|least| least <= 1);
+        if REFUSED_LIMITS.contains(&keyword.as_str())
+            || UNHELD_LIMITS.contains(&keyword.as_str())
+            || (keyword == "minItems" && !few)
+        {
+            limits.push(format!("{keyword}: {value}"));
+            continue;
+        }
+        let value = match keyword.as_str() {
+            "properties" => value.as_object().map_or_else(
+                || value.clone(),
+                |properties| {
+                    properties
+                        .iter()
+                        .map(|(name, property)| (name.clone(), sent_schema(property)))
+                        .collect()
+                },
+            ),
+            "items" => sent_schema(value),
+            _ => value.clone(),
+        };
+        sent.insert(keyword.clone(), value);
+    }
+    if !limits.is_empty() {
+        let limits = format!("({})", limits.join(", "));
+        let described = match sent.get("description").and_then(Value::as_str) {
+            Some(description) => format!("{description} {limits}"),
+            None => limits,
+        };
+        sent.insert("description".to_owned(), Value::String(described));
+    }
+    Value::Object(sent)
 }
 
 pub async fn complete(
@@ -192,6 +242,78 @@ pub fn parse(reply: &Value) -> Result<Completion, ProviderError> {
 mod tests {
     use super::*;
     use crate::ai::providers::{ModelMessage, ModelTool, ModelTurn};
+
+    /// Every keyword in a schema, wherever it is. Names of properties
+    /// aren't keywords.
+    fn keywords(schema: &Value, found: &mut Vec<(String, Value)>) {
+        for (keyword, value) in schema.as_object().into_iter().flatten() {
+            found.push((keyword.clone(), value.clone()));
+            match keyword.as_str() {
+                "properties" => {
+                    for property in value.as_object().into_iter().flatten() {
+                        keywords(property.1, found);
+                    }
+                }
+                "items" => keywords(value, found),
+                _ => {}
+            }
+        }
+    }
+
+    /// The API answers 400 to a request whose schema has a range or a list
+    /// size in it, so one left in turns the whole feature off.
+    #[test]
+    fn no_prompt_sends_a_schema_the_api_refuses() {
+        for prompt in crate::ai::prompts::all() {
+            let sent = body(&CompletionRequest {
+                model: "m",
+                system: prompt.system,
+                input: "{}",
+                prompt_id: prompt.id,
+                schema: prompt.schema(),
+                max_output_tokens: 1,
+                api_key: None,
+                base_url: None,
+                timeout: std::time::Duration::from_secs(1),
+            });
+            let schema = &sent["output_config"]["format"]["schema"];
+            let mut found = Vec::new();
+            keywords(schema, &mut found);
+            for (keyword, value) in found {
+                let taken = match keyword.as_str() {
+                    "type" | "properties" | "required" | "items" | "enum" | "description" => true,
+                    "additionalProperties" => value == json!(false),
+                    "minItems" => value == json!(0) || value == json!(1),
+                    _ => false,
+                };
+                assert!(taken, "{}: {keyword}: {value}", prompt.id);
+            }
+        }
+    }
+
+    #[test]
+    fn limits_the_api_refuses_are_told_to_the_model() {
+        let sent = sent_schema(&json!({
+            "type": "object",
+            "properties": {
+                "maximum": {"type": "integer", "minimum": 1, "maximum": 20},
+                "names": {"type": "array", "minItems": 1, "maxItems": 8,
+                          "description": "Who.", "items": {"type": "string", "maxLength": 5}},
+            },
+        }));
+        assert_eq!(
+            sent,
+            json!({
+                "type": "object",
+                "properties": {
+                    "maximum": {"type": "integer", "description": "(maximum: 20, minimum: 1)"},
+                    "names": {"type": "array", "minItems": 1,
+                              "description": "Who. (maxItems: 8)",
+                              "items": {"type": "string", "description": "(maxLength: 5)"}},
+                },
+            })
+        );
+    }
 
     #[test]
     fn a_turn_with_tools_round_trips() {

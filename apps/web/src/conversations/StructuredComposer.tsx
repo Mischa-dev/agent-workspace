@@ -1,6 +1,8 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -56,6 +58,7 @@ import {
   type QueuedSend,
   type Trigger,
 } from './composerModel'
+import { readyAgents, readyLine, type ReadyAgent } from './mentionReady'
 import type {
   ConversationActor,
   ConversationWorkItemChip,
@@ -134,6 +137,8 @@ type StructuredComposerProps = {
   onSchedule?: (content: MessageContentV1, at: Date) => Promise<void>
   /** Suggest only people after @, for a project whose layout leaves agent mentions out. Typed handles still work. */
   peopleOnly?: boolean
+  /** Where it is written: agents offered after @ are judged by what you may do there. Left out in a DM or group. */
+  spaceId?: string
   /** Up arrow in an empty box: edit your newest message. True when there was one. */
   onEditLast?: () => boolean
   /**
@@ -199,7 +204,7 @@ function isPast(at: Date) {
 }
 
 type Suggestion =
-  | { kind: 'mention'; actor: ConversationActor }
+  | { kind: 'mention'; actor: ConversationActor; ready?: ReadyAgent }
   | { kind: 'group'; group: GroupView }
   | { kind: 'work'; item: ConversationWorkItemReference }
 
@@ -207,6 +212,20 @@ type Suggestion =
 function matchingGroups(groups: readonly GroupView[], query: string): GroupView[] {
   const typed = query.toLowerCase()
   return groups.filter((group) => group.handle.startsWith(typed) || group.name.toLowerCase().startsWith(typed)).slice(0, 4)
+}
+
+/** The most people and agents offered at once; typing more of a name narrows them. */
+const MOST_MENTIONS = 12
+
+/** An agent that wouldn't answer now: offered last, with the reason. */
+function silent(suggestion: Suggestion | undefined) {
+  return suggestion?.kind === 'mention' && suggestion.ready?.canAnswer === false
+}
+
+/** What an agent offered after @ is for, or why it can't answer now. */
+function MentionAbout({ ready }: { ready?: ReadyAgent }) {
+  const line = readyLine(ready)
+  return line ? <span className="aw-mentions__about">{line}</span> : null
 }
 
 /** One rounded box: type, @mention people and agents inline, reference tasks with #, Enter to send. */
@@ -244,6 +263,7 @@ function ComposerBox({
   onCommand,
   onSchedule,
   peopleOnly = false,
+  spaceId,
   onEditLast,
   focusOnOpen = false,
 }: StructuredComposerProps) {
@@ -469,13 +489,17 @@ function ComposerBox({
                 .fetchQuery({ ...opQuery('group_list', {}, { workspaceId }), staleTime: 5 * 60_000 })
                 .then((listing) => listing.groups)
                 .catch((): GroupView[] => []),
-            ]).then(([actors, groups]) => [
-              ...actors
-                .filter((actor) => !peopleOnly || actorKind(actor.kind) === 'person')
-                .slice(0, 8)
-                .map((actor): Suggestion => ({ kind: 'mention', actor })),
-              ...matchingGroups(groups, trigger.query).map((group): Suggestion => ({ kind: 'group', group })),
-            ])
+            ]).then(async ([found, groups]) => {
+              const actors = found.filter((actor) => !peopleOnly || actorKind(actor.kind) === 'person')
+              const ready = await readyAgents(queryClient, { workspaceId, spaceId }, actors)
+              const mentions = actors.map((actor): Suggestion => ({ kind: 'mention', actor, ready: ready.get(actor.id) }))
+              const answering = mentions.filter((mention) => !silent(mention)).slice(0, MOST_MENTIONS)
+              return [
+                ...answering,
+                ...matchingGroups(groups, trigger.query).map((group): Suggestion => ({ kind: 'group', group })),
+                ...mentions.filter(silent).slice(0, MOST_MENTIONS - answering.length),
+              ]
+            })
           : (searchers.current.searchWorkItems?.(trigger.query) ?? Promise.resolve([])).then((items) =>
               items.slice(0, 8).map((item) => ({ kind: 'work', item })),
             )
@@ -495,7 +519,7 @@ function ComposerBox({
         })
     }, 120)
     return () => window.clearTimeout(timer)
-  }, [peopleOnly, queryClient, trigger, workspaceId])
+  }, [peopleOnly, queryClient, spaceId, trigger, workspaceId])
 
   const updateTrigger = (value: string, caret: number) => {
     const next = activeTrigger(value, caret, Boolean(searchWorkItems))
@@ -587,17 +611,58 @@ function ComposerBox({
 
   const hasFiles = (event: DragEvent) => Boolean(upload) && [...event.dataTransfer.types].includes('Files')
   const onDragOver = (event: DragEvent<HTMLFormElement>) => {
-    if (!hasFiles(event) || disabled) return
+    if (!hasFiles(event) || disabled || event.defaultPrevented) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
     if (!dragging) setDragging(true)
   }
   const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    if (event.defaultPrevented) return
     setDragging(false)
     if (!hasFiles(event) || disabled) return
     event.preventDefault()
     attach(event.dataTransfer.files)
   }
+
+  // In a conversation, a file dropped anywhere on it is attached here: over
+  // the messages, the browser would leave the app to open the file instead.
+  const takesWholeConversation = Boolean(upload) && outbox?.kind === 'message' && !disabled && !disabledReason
+  const dropped = useEffectEvent((files: FileList) => attach(files))
+  useEffect(() => {
+    const form = wrapRef.current
+    const zone = form?.parentElement
+    if (!takesWholeConversation || !form || !zone) return
+    // Another composer in here (a message being edited, a thread beside the
+    // channel) takes what is dropped on it.
+    const isOurs = (event: globalThis.DragEvent) => {
+      const composer = event.target instanceof Element ? event.target.closest('.aw-composer-wrap') : null
+      return !event.defaultPrevented && Boolean(event.dataTransfer?.types.includes('Files')) && (!composer || composer === form)
+    }
+    const over = (event: globalThis.DragEvent) => {
+      const ours = isOurs(event)
+      setDragging(ours)
+      if (!ours || !event.dataTransfer) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    const leave = (event: globalThis.DragEvent) => {
+      if (!zone.contains(event.relatedTarget as Node | null)) setDragging(false)
+    }
+    const drop = (event: globalThis.DragEvent) => {
+      setDragging(false)
+      if (!isOurs(event) || !event.dataTransfer) return
+      event.preventDefault()
+      dropped(event.dataTransfer.files)
+    }
+    zone.addEventListener('dragover', over)
+    zone.addEventListener('dragleave', leave)
+    zone.addEventListener('drop', drop)
+    return () => {
+      zone.removeEventListener('dragover', over)
+      zone.removeEventListener('dragleave', leave)
+      zone.removeEventListener('drop', drop)
+    }
+  }, [takesWholeConversation])
 
   const clearDraft = () => {
     setText('')
@@ -872,7 +937,7 @@ function ComposerBox({
       className={className ? `aw-composer-wrap ${className}` : 'aw-composer-wrap'}
       data-composer={draftKey ? 'conversation' : undefined}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+        if (!takesWholeConversation && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
       }}
       onDragOver={onDragOver}
       onDrop={onDrop}
@@ -962,41 +1027,52 @@ function ComposerBox({
               <div className="aw-mentions__empty">Nothing matches “{trigger.query}”.</div>
             ) : null}
             {suggestions.map((suggestion, index) => (
-              <div
-                aria-selected={index === active}
-                className={index === active ? 'aw-mentions__item is-active' : 'aw-mentions__item'}
-                id={`${listId}-${index}`}
-                key={suggestion.kind === 'mention' ? suggestion.actor.id : suggestion.kind === 'group' ? suggestion.group.id : suggestion.item.id}
-                onMouseDown={(event) => {
-                  event.preventDefault()
-                  pick(suggestion)
-                }}
-                onMouseEnter={() => setActive(index)}
-                role="option"
-              >
-                {suggestion.kind === 'mention' ? (
-                  <>
-                    <Avatar kind={actorKind(suggestion.actor.kind)} name={suggestion.actor.displayName} seed={suggestion.actor.id} showPresence size={24} />
-                    <span className="aw-mentions__name">{suggestion.actor.displayName}</span>
-                    <ActorTag kind={actorKind(suggestion.actor.kind)} />
-                    <span className="aw-mentions__handle">@{suggestion.actor.handle}</span>
-                    <StatusText status={shownStatus(mentionStatuses.data ?? [], suggestion.actor.id)} />
-                  </>
-                ) : suggestion.kind === 'group' ? (
-                  <>
-                    <Icon name="users" />
-                    <span className="aw-mentions__name">{suggestion.group.name}</span>
-                    <span className="aw-mentions__handle">@{suggestion.group.handle}</span>
-                    <span className="aw-mentions__handle">{countLabel(suggestion.group.memberCount, 'person', 'people')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Icon name="work" />
-                    <span className="aw-mentions__key">{suggestion.item.key}</span>
-                    <span className="aw-mentions__name aw-mentions__title">{suggestion.item.title}</span>
-                  </>
-                )}
-              </div>
+              <Fragment key={suggestion.kind === 'mention' ? suggestion.actor.id : suggestion.kind === 'group' ? suggestion.group.id : suggestion.item.id}>
+                {silent(suggestion) && !silent(suggestions[index - 1]) ? (
+                  <div className="aw-mentions__head" role="presentation">
+                    Not answering now
+                  </div>
+                ) : null}
+                <div
+                  aria-selected={index === active}
+                  className={['aw-mentions__item', index === active && 'is-active', silent(suggestion) && 'is-silent'].filter(Boolean).join(' ')}
+                  id={`${listId}-${index}`}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    pick(suggestion)
+                  }}
+                  onMouseEnter={() => setActive(index)}
+                  role="option"
+                >
+                  {suggestion.kind === 'mention' ? (
+                    <>
+                      <Avatar kind={actorKind(suggestion.actor.kind)} name={suggestion.actor.displayName} seed={suggestion.actor.id} showPresence size={24} />
+                      <span className="aw-mentions__who">
+                        <span className="aw-mentions__line">
+                          <span className="aw-mentions__name">{suggestion.actor.displayName}</span>
+                          <ActorTag kind={actorKind(suggestion.actor.kind)} />
+                          <span className="aw-mentions__handle">@{suggestion.actor.handle}</span>
+                          <StatusText status={shownStatus(mentionStatuses.data ?? [], suggestion.actor.id)} />
+                        </span>
+                        <MentionAbout ready={suggestion.ready} />
+                      </span>
+                    </>
+                  ) : suggestion.kind === 'group' ? (
+                    <>
+                      <Icon name="users" />
+                      <span className="aw-mentions__name">{suggestion.group.name}</span>
+                      <span className="aw-mentions__handle">@{suggestion.group.handle}</span>
+                      <span className="aw-mentions__handle">{countLabel(suggestion.group.memberCount, 'person', 'people')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="work" />
+                      <span className="aw-mentions__key">{suggestion.item.key}</span>
+                      <span className="aw-mentions__name aw-mentions__title">{suggestion.item.title}</span>
+                    </>
+                  )}
+                </div>
+              </Fragment>
             ))}
           </div>
         ) : null}

@@ -37,7 +37,7 @@ pub fn register_ops(registry: &mut Registry) {
 /// Who makes or runs a rule, by the edge the call came through: a person in
 /// the browser isn't acting through an app, so their apps' limit doesn't
 /// apply to the rule (`automations::through_app`).
-fn caller_and_space(call: &OpCall<'_>) -> (Caller, Uuid) {
+pub(crate) fn caller_and_space(call: &OpCall<'_>) -> (Caller, Uuid) {
     let principal = principal_for(call.ctx, None);
     let space = principal.project_id;
     let mut caller = Caller::mcp(&principal);

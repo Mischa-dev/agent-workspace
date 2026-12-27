@@ -99,6 +99,9 @@ struct AgentPresence {
     reach: crate::replies::reach::Reach,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// What it is for, in a few words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    about: Option<String>,
 }
 
 /// The newest message of a chat, as one line of its row.
@@ -433,6 +436,7 @@ async fn agents_among(
     if ids.is_empty() {
         return Ok(std::collections::BTreeMap::new());
     }
+    let mut about = crate::replies::ready::about_of(transaction, &ids).await?;
     Ok(
         crate::replies::reach::reach_of(transaction, workspace_id, &ids)
             .await?
@@ -443,6 +447,7 @@ async fn agents_among(
                     AgentPresence {
                         reach: reached.reach,
                         last_seen_at: reached.seen_at,
+                        about: about.remove(&id),
                     },
                 )
             })

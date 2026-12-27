@@ -402,7 +402,7 @@ export function SignInPage() {
         )
       ) : null}
       {/* Without passwords there's no form above: someone new still picks the
-          username WorkOS makes their account with (AWD-336 review). */}
+          username their new account gets (AWD-336 review). */}
       {!passwordOffered && workosProvider?.signup ? (
         <form
           className="aw-auth__form"
@@ -414,7 +414,7 @@ export function SignInPage() {
           <TextField
             autoComplete="username"
             disabled={submitting}
-            hint="New here? Pick a username, then sign in with WorkOS."
+            hint="New here? Pick a username, and your account is made when you continue."
             id="signup-name"
             label="New username"
             maxLength={64}

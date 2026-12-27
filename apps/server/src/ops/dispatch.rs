@@ -149,8 +149,8 @@ async fn asked_for(
     Ok((request, input))
 }
 
-/// A space's key (such as "AWD") in the input's `spaceId`, `projectId` or
-/// `toSpaceId` (or a package's `target.spaceId`), replaced by its id, on every edge (MCP's own key resolution does the
+/// A space's key (such as "AWD") in the input's `spaceId`, `space`, `projectId`
+/// or `toSpaceId` (or a package's `target.spaceId`), replaced by its id, on every edge (MCP's own key resolution does the
 /// same for its tools). A key resolves only among spaces the caller is an
 /// enabled member of and can reach, in the named workspace when there is
 /// one; an unknown or ambiguous key is left for the input to refuse.
@@ -186,7 +186,13 @@ async fn space_keys_to_ids(
             *slot = Value::String(space.to_string());
         }
     }
-    for field in ["/spaceId", "/projectId", "/toSpaceId", "/target/spaceId"] {
+    for field in [
+        "/spaceId",
+        "/space",
+        "/projectId",
+        "/toSpaceId",
+        "/target/spaceId",
+    ] {
         // K4.9: "me" is the caller's personal space in the named workspace,
         // made on first use; a credential held to one space never reaches it.
         // Only a caller who could then use it makes it: not a preview, a

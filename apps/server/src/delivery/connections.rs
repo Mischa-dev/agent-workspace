@@ -855,6 +855,12 @@ pub async fn set_start_call(
         None if same_place && has_secret => {}
         None => return Err(CallRefusal::AuthNeeded.into()),
     }
+    // An answer or a test says something about the receiver it came from. A
+    // new address, secret or header is another receiver until it answers.
+    let same_receiver = same_place
+        && call.secret.is_none()
+        && delivery.call_auth_header.as_deref() == Some(auth_header.as_str())
+        && delivery.call_headers == headers;
     sqlx::query(
         r#"
         UPDATE agent_connections
@@ -865,6 +871,10 @@ pub async fn set_start_call(
             state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
             disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
             last_error = NULL, push_wait_until = NULL, version = version + 1,
+            last_delivered_at = CASE WHEN $5 THEN last_delivered_at END,
+            last_test_at = CASE WHEN $5 THEN last_test_at END,
+            last_test_status = CASE WHEN $5 THEN last_test_status END,
+            last_test_error = CASE WHEN $5 THEN last_test_error END,
             updated_at = now()
         WHERE id = $1
         "#,
@@ -873,6 +883,7 @@ pub async fn set_start_call(
     .bind(url)
     .bind(&auth_header)
     .bind(&headers)
+    .bind(same_receiver)
     .execute(&mut *connection)
     .await
     .map_err(AppError::from)?;

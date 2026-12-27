@@ -492,7 +492,7 @@ export function ThreadPage() {
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
             entry.message && !entry.message.removed ? (
-              <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+              <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} pickup={agents.pickupsByMessage.get(entry.message.id)} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
             ) : null
           }
           renderReactions={messageActions.reactionsFor}
@@ -546,6 +546,7 @@ export function ThreadPage() {
           placeholder="Reply in thread"
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
+          spaceId={projectId}
           toolbar={modeSwitch && agents.toolbar ? <>{modeSwitch}{agents.toolbar}</> : (modeSwitch ?? agents.toolbar)}
           whileWorking={agents.whileWorking}
           attachLinks

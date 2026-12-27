@@ -9,10 +9,12 @@ import {
   parseMessageContent,
 } from './messageContentModel'
 import type {
+  AgentReachKey,
   AnswerWork,
   ConversationActor,
   ConversationKind,
   ConversationRequest,
+  Pickup,
   ReplyRequest,
   ReplyRequestStatus,
   ConversationMessage,
@@ -337,6 +339,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
           .map(normalizeReplyRequest)
           .filter((request): request is ReplyRequest => request !== null)
       : [],
+    pickups: Array.isArray(root.pickups) ? root.pickups.map(normalizePickup).filter((pickup): pickup is Pickup => pickup !== null) : [],
     requests: normalizeRequests(root.requests),
     agentTurnsRemaining: Number.isSafeInteger(root.agentTurnsRemaining)
       ? (root.agentTurnsRemaining as number)
@@ -352,7 +355,16 @@ const replyStatuses: ReplyRequestStatus[] = [
   'released',
   'expired',
   'cancelled',
+  'not_started',
 ]
+
+const reaches: AgentReachKey[] = ['online', 'asleep', 'offline', 'never_connected', 'off']
+
+function normalizePickup(value: unknown): Pickup | null {
+  const record = asRecord(value)
+  if (typeof record.messageId !== 'string' || (record.state !== 'open' && record.state !== 'nobody')) return null
+  return { messageId: record.messageId, state: record.state }
+}
 
 function normalizeReplyRequest(value: unknown): ReplyRequest | null {
   const record = asRecord(value)
@@ -370,12 +382,14 @@ function normalizeReplyRequest(value: unknown): ReplyRequest | null {
     messageId: record.messageId,
     agent,
     required: record.required === true,
+    because: nullableString(record.because),
     status: record.status as ReplyRequestStatus,
     reason: nullableString(record.reason),
     progress: nullableString(record.progress),
     progressAt: nullableString(record.progressAt),
     updatedAt: string(record.updatedAt),
     agentLastSeenAt: nullableString(record.agentLastSeenAt),
+    agentReach: reaches.find((reach) => reach === record.agentReach) ?? null,
     threadId: nullableString(record.threadId),
     followsRequestId: nullableString(record.followsRequestId),
     whileWorking: record.whileWorking === 'steer' || record.whileWorking === 'queue' ? record.whileWorking : null,

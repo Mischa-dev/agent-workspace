@@ -14,7 +14,7 @@
 //! What it never does:
 //! - close work someone was asked to look at, or work with an open pull
 //!   request or a blocker (it stays where it is);
-//! - close a task whose subtasks or criteria are partly open (it moves on to
+//! - close a task whose subtasks or criteria are still open (it moves on to
 //!   verification, since the code is live and the rest isn't);
 //! - touch a task that isn't in review or verification, or that got there
 //!   after the version went live: that is about newer work;

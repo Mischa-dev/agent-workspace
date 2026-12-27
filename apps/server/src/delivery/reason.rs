@@ -143,6 +143,9 @@ pub struct Facts {
 pub fn decide(kind: &str, facts: Facts) -> Reason {
     if facts.addressed {
         return match kind {
+            // Taking a task for yourself is no news to you: waking for it
+            // would start a second session on work the first is doing.
+            "task.assigned" | "task.delegated" if facts.own => Reason::Own,
             "reply.requested" | "reply.followup" if facts.required => Reason::ReplyRequired,
             "reply.requested" | "reply.followup" => Reason::ReplyWelcome,
             "message.mentioned" | "comment.mentioned" => Reason::Mentioned,
@@ -198,6 +201,13 @@ mod tests {
         );
         assert_eq!(decide("reply.followup", addressed), Reason::ReplyWelcome);
         assert_eq!(decide("task.assigned", addressed), Reason::Assigned);
+        for kind in ["task.assigned", "task.delegated"] {
+            let own = Facts {
+                own: true,
+                ..addressed
+            };
+            assert_eq!(decide(kind, own), Reason::Own, "{kind} by itself");
+        }
         assert_eq!(decide("schedule.due", addressed), Reason::Lifecycle);
         assert_eq!(decide("run.cancel", addressed).level(), Level::Addressed);
         // A watch's wake says so, and is not an assignment: a start call

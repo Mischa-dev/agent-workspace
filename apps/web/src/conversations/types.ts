@@ -236,6 +236,8 @@ export type ConversationTimelinePage = {
   /** Which agents have been asked to answer, and how it's going. A thread also
    * lists the channel tags answered in it. */
   replyRequests: ReplyRequest[]
+  /** Messages that name nobody and still wait for an agent, or that none took. */
+  pickups: Pickup[]
   /** Questions and approvals raised here: the open ones and the latest settled. */
   requests: ConversationRequest[]
   /** Groups: agent messages left before a person has to say Continue. */
@@ -265,12 +267,22 @@ export type ReplyRequestStatus =
   | 'released'
   | 'expired'
   | 'cancelled'
+  /** A tag asked for a run that never started; `reason` says why. */
+  | 'not_started'
+
+/** A message put to one agent at a time until one takes it. */
+export type Pickup = {
+  messageId: string
+  state: 'open' | 'nobody'
+}
 
 export type ReplyRequest = {
   id: string
   messageId: string
   agent: ConversationActor
   required: boolean
+  /** Why it was asked: `offered` when nobody was named and it was its turn. */
+  because?: string | null
   status: ReplyRequestStatus
   reason: string | null
   /** What the agent says it is doing, while it holds the claim. */
@@ -278,6 +290,8 @@ export type ReplyRequest = {
   progressAt?: string | null
   updatedAt: string
   agentLastSeenAt: string | null
+  /** While it waits: whether the agent can pick it up at all. */
+  agentReach?: AgentReachKey | null
   /** A channel tag is answered in this thread, once the agent picks it up. */
   threadId?: string | null
   /** A follow-up queued behind the request the agent is working on. */
@@ -296,6 +310,9 @@ export type ReplyRequest = {
   steps?: LiveStep[]
   stepCount?: number
 }
+
+/** How an agent can be reached: see `AgentReach`. */
+export type AgentReachKey = 'online' | 'asleep' | 'offline' | 'never_connected' | 'off'
 
 /** How a message sent while an agent works reaches it. */
 export type WhileWorking = 'steer' | 'queue'

@@ -42,3 +42,11 @@
 .aw-waitingline.is-danger {
   color: var(--danger);
 }
+
+/* Who a task is put to, and a way to ask again. */
+.aw-offerline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -297,7 +297,7 @@ export function ThreadPanel({
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} pickup={agents.pickupsByMessage.get(entry.message.id)} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
               ) : null
             }
             renderReactions={messageActions.reactionsFor}
@@ -338,6 +338,7 @@ export function ThreadPanel({
           placeholder="Reply in thread"
           searchActors={searchMembers}
           searchWorkItems={searchWorkItems}
+          spaceId={projectId}
           attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}

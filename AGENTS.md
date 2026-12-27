@@ -59,8 +59,11 @@ Rust, Node and pnpm versions are pinned (`rust-toolchain.toml`,
   A skip is not a pass.
 - In a cloud session (Claude Code or Codex Cloud), `tools/cloud/setup.sh`
   starts PostgreSQL, makes a test database, saves that variable, installs
-  Node, pnpm and the web dependencies and warms the cargo build. Run it
-  again if integration tests skip or can't reach the database.
+  Node, pnpm and the web dependencies and warms the cargo build, from a
+  prebuilt copy of `main` when GitHub has one (`tools/cloud/prebuilt.py`). A
+  thread of a Claude project doesn't run it by itself: run it with
+  `--warm background` before anything else. Run it again if integration
+  tests skip or can't reach the database.
 - A cloud session has the memory for one build of the server crate. Run
   cargo commands one after another, and the server's tests as `--lib` or
   `--test integration`, never both in one command.
@@ -81,8 +84,11 @@ Rust, Node and pnpm versions are pinned (`rust-toolchain.toml`,
 - **While building:** `cargo check`, plus the tests for the code you
   changed. **Before pushing:** clippy, the whole server unit suite if you
   touched the server (the guard tests are in it, and it takes about half a
-  minute once built), and the web checks if you touched the web. CI runs
-  the rest.
+  minute once built), the integration tests of what you changed, by name,
+  and the web checks if you touched the web. Leave the whole integration
+  suite and the whole browser suite to CI, which runs both on every pull
+  request that needs them: run here, they take most of an hour, and you
+  wait for them twice.
 - **Write tests where a bug would be silent and costly:** permissions and
   private conversations, claims and leases, reply rules, credentials. Don't
   write test matrices for UI details. Never skip, ignore or loosen a test

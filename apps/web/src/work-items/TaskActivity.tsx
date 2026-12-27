@@ -381,6 +381,7 @@ export function TaskActivity({
           draftKey={`comment:${item.id}`}
           label="Add a comment"
           onInputRef={onCommentBox}
+          spaceId={item.projectId}
           outbox={{ kind: 'comment', projectId: item.projectId, workItemId: item.id, href: workItemHref(item.projectId, item.id) }}
           onReplyChange={replies ? setReplying : undefined}
           onSubmit={async ({ attachments, content, idempotencyKey, links, replyTo, text }) => {

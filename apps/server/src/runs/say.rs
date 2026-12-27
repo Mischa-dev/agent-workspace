@@ -171,6 +171,7 @@ pub async fn post(state: &AppState, run_id: Uuid, activity_id: &str) -> Result<(
             mcp_credential: None,
             via_grant_id: None,
             run_id: Some(run.id),
+            spoken_for: false,
         },
         target,
         None,

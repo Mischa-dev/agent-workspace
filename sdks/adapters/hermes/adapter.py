@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import dataclasses
 import datetime
 import functools
 import hashlib
@@ -979,15 +980,21 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.pending is not None and not held.pending_is_past:
             held.pending_is_past = True
             self._report_steps(held)
+        if not await self._show(held, content):
+            return SendResult(success=False, error="This server doesn't show answers as they're written")
+        return SendResult(success=True)
+
+    async def _show(self, held: Held, text: str) -> bool:
+        """Shows the answer as far as it is written; whether this server can."""
         try:
-            await self._draft(held, content)
+            await self._draft(held, text)
         except Exception as error:  # noqa: BLE001
             if _refused_argument(error, "reply_stream"):
                 self._streams = False
-                return SendResult(success=False, error="This server doesn't show answers as they're written")
+                return False
             # Lost or refused: the next has all the words, and the answer comes.
             logger.debug("Agent Workspace: reply_stream failed: %r", error)
-        return SendResult(success=True)
+        return True
 
     async def _draft(self, held: Held, text: str) -> None:
         # Hermes ends a draft with its cursor.
@@ -1459,15 +1466,23 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def edit_message(self, chat_id: str, message_id: str, content: str, *, finalize: bool = False) -> SendResult:
         """Changes something Hermes sent: still buffered, it is simply replaced;
-        sent, the message is edited."""
+        sent, the message is edited. With ``streaming.transport: edit`` in its
+        config, Hermes writes an answer by editing it, so the buffered words
+        show as they come here too."""
         held = self._answering_for(chat_id)
         try:
             if held is not None:
                 async with held.lock:
-                    if held.pending is not None and held.pending_id == message_id:
+                    buffered = held.pending is not None and held.pending_id == message_id
+                    if buffered:
                         held.pending = content
-                        return SendResult(success=True, message_id=message_id)
-                    message_id = held.sent_ids.get(message_id, message_id)
+                        writing = not (finalize or held.pending_is_past or held.stopped or held.finished)
+                    else:
+                        message_id = held.sent_ids.get(message_id, message_id)
+                if buffered:
+                    if writing and self._streams:
+                        await self._show(held, content)
+                    return SendResult(success=True, message_id=message_id)
             if message_id.startswith((EATEN, STEP, CARD)):
                 return SendResult(success=True, message_id=message_id)  # never a message
             loop = asyncio.get_running_loop()
@@ -2023,9 +2038,51 @@ def _set_display_defaults() -> None:
         logger.info("Agent Workspace: Hermes's display defaults stay as they are: %r", error)
 
 
+def _stream_answers_here() -> None:
+    """Newer Hermes streams nowhere until ``streaming.enabled`` is set, and a
+    platform's own setting can then only turn it off. That switch is off for
+    chats where each edit costs a call; here it only hides the words. So it is
+    on for this platform alone, unless Hermes's config sets it either way."""
+    try:
+        from gateway import run_config_loaders as loaders
+
+        hermes_streaming = loaders.streaming_config_for_source
+    except Exception:  # noqa: BLE001  (a Hermes without that switch)
+        return
+    if getattr(hermes_streaming, "_agent_workspace", False):
+        return
+
+    def streaming_config_for_source(runner, source):
+        config = hermes_streaming(runner, source)
+        try:
+            platform = getattr(source, "platform", None)
+            here = getattr(platform, "value", platform) == PLATFORM
+            if here and not config.enabled and not _streaming_is_configured():
+                return dataclasses.replace(config, enabled=True)
+        except Exception as error:  # noqa: BLE001
+            logger.info("Agent Workspace: answers show only once finished: %r", error)
+        return config
+
+    streaming_config_for_source._agent_workspace = True
+    loaders.streaming_config_for_source = streaming_config_for_source
+
+
+def _streaming_is_configured() -> bool:
+    """Whether Hermes's own config turns streaming on or off."""
+    from gateway.run import _load_gateway_config
+
+    config = _load_gateway_config() or {}
+    blocks = (config.get("streaming"), (config.get("gateway") or {}).get("streaming"))
+    return any(
+        isinstance(block, dict) and (block.get("enabled") is not None or block.get("mode") is not None)
+        for block in blocks
+    )
+
+
 def register(ctx):
     """Called by Hermes's plugin loader."""
     _set_display_defaults()
+    _stream_answers_here()
     ctx.register_platform(
         name=PLATFORM,
         label="Agent Workspace",

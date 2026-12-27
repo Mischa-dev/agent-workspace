@@ -19,6 +19,7 @@ pub mod asker;
 pub(crate) mod live;
 pub mod ops;
 pub mod reach;
+pub mod ready;
 pub(crate) mod room;
 pub(crate) mod working;
 
@@ -231,6 +232,15 @@ pub(crate) async fn ask_for_replies(
         asked
     };
     launch_asked(transaction, &message, &asked, depth).await?;
+    // One that names nobody finds someone by itself.
+    let reasons: Vec<wakes::Because> = asked
+        .iter()
+        .filter_map(|entry| match entry.outcome {
+            wakes::Outcome::Ask { because, .. } => Some(because),
+            wakes::Outcome::Skip(_) => None,
+        })
+        .collect();
+    crate::pickups::message_written(transaction, &message, &shape, &reasons).await?;
     notify(transaction, message.project_id, message.conversation_id).await
 }
 
@@ -295,7 +305,10 @@ async fn take_turn(
 
 /// Whether the author takes reply requests itself: an answerer's message
 /// asks fewer accounts than a person's (`kernel::wakes`).
-async fn author_answers(connection: &mut PgConnection, author: Uuid) -> Result<bool, AppError> {
+pub(crate) async fn author_answers(
+    connection: &mut PgConnection,
+    author: Uuid,
+) -> Result<bool, AppError> {
     Ok(
         sqlx::query_scalar::<_, bool>("SELECT accepts_reply_requests FROM actors WHERE id = $1")
             .bind(author)
@@ -460,6 +473,12 @@ pub(crate) async fn candidates(
                    SELECT 1 FROM messages answered
                    WHERE answered.id = $7 AND answered.conversation_id = $2
                      AND answered.author_actor_id = actor.id AND answered.removed_at IS NULL
+               ) OR EXISTS (
+                   -- The answer to what it asked, here or from the channel.
+                   SELECT 1 FROM reply_requests request
+                   JOIN messages asked ON asked.id = request.message_id
+                   WHERE request.reply_message_id = $9
+                     AND asked.author_actor_id = actor.id
                ) AS answers_its_message,
                $8 AND (
                    EXISTS (
@@ -661,7 +680,8 @@ async fn launch_asked(
             wakes::Because::Direct
             | wakes::Because::Named
             | wakes::Because::Note
-            | wakes::Because::JoinsIn => hosts_only.push(entry.account),
+            | wakes::Because::JoinsIn
+            | wakes::Because::Offered => hosts_only.push(entry.account),
             wakes::Because::Group | wakes::Because::FollowUp => {}
         }
     }
@@ -892,6 +912,7 @@ pub(crate) async fn close_answered(
     for (request_id, project_id, conversation_id, thread_id) in closed {
         // What waited behind it has its turn, unless a claim still holds it.
         wake_queued(transaction, author, request_id).await?;
+        crate::pickups::nudge(transaction, request_id).await?;
         places.insert((project_id, conversation_id, thread_id));
     }
     for (project_id, conversation_id, thread_id) in places {
@@ -1022,7 +1043,7 @@ impl Wakeup {
 
 /// Tells the agent what happened to a reply request: one event heard by
 /// that agent alone, which its connections read or are pushed (A2.5).
-async fn wake(
+pub(crate) async fn wake(
     transaction: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
     conversation_id: Uuid,
@@ -1253,6 +1274,7 @@ pub(crate) async fn complete_with_reply(
         crate::requests::results::hold_in(transaction, request_id, reply_message_id).await?;
         // What was queued to be answered next has its turn.
         wake_queued(transaction, agent_actor_id, request_id).await?;
+        crate::pickups::nudge(transaction, request_id).await?;
         notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
@@ -1351,6 +1373,9 @@ pub struct ReplyRequestView {
     pub agent: ActorView,
     pub required: bool,
     pub mentioned: bool,
+    /// Why it was asked (`wakes::Because`): offered when nobody was named
+    /// and it was its turn to look.
+    pub because: Option<String>,
     pub status: String,
     pub reason: Option<String>,
     /// What the agent says it is doing, while it holds the claim.
@@ -1359,6 +1384,8 @@ pub struct ReplyRequestView {
     pub updated_at: String,
     /// When the agent last used any of its connections.
     pub agent_last_seen_at: Option<String>,
+    /// While it waits: whether the agent can pick it up at all (`reach`).
+    pub agent_reach: Option<reach::Reach>,
     /// Where the agent answers a channel tag: the thread started from the
     /// message, once the agent picked it up.
     pub thread_id: Option<Uuid>,
@@ -1396,6 +1423,7 @@ struct ReplyRequestRow {
     agent_handle: String,
     required: bool,
     mentioned: bool,
+    because: Option<String>,
     status: String,
     reason: Option<String>,
     progress_text: Option<String>,
@@ -1431,7 +1459,8 @@ pub(crate) async fn timeline_requests(
         SELECT request.id, request.message_id, request.agent_actor_id,
                agent_name.display_name AS agent_name,
                agent_name.handle AS agent_handle,
-               request.required, request.mentioned, request.status, request.reason,
+               request.required, request.mentioned, request.asked_because AS because,
+               request.status, request.reason,
                -- A status describes work in progress, so only a live claim shows one.
                CASE WHEN request.status = 'claimed' THEN request.progress_text END
                    AS progress_text,
@@ -1491,7 +1520,7 @@ pub(crate) async fn timeline_requests(
     .fetch_optional(crate::db::scoped(pool))
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
-    let views = rows
+    let mut views: Vec<ReplyRequestView> = rows
         .into_iter()
         .map(|row| ReplyRequestView {
             id: row.id,
@@ -1505,12 +1534,14 @@ pub(crate) async fn timeline_requests(
             },
             required: row.required,
             mentioned: row.mentioned,
+            because: row.because,
             status: row.status,
             reason: row.reason,
             progress: row.progress_text,
             progress_at: row.progress_at,
             updated_at: row.updated_at,
             agent_last_seen_at: row.agent_last_seen_at,
+            agent_reach: None,
             thread_id: row.thread_id,
             follows_request_id: row.follows_request_id,
             unresponsive_at: row.unresponsive_at,
@@ -1525,7 +1556,135 @@ pub(crate) async fn timeline_requests(
             steps: row.steps,
         })
         .collect();
+    add_reach(pool, conversation_id, &mut views).await?;
+    views.extend(unstarted(pool, conversation_id, viewer_actor_id).await?);
     Ok((views, remaining))
+}
+
+/// Say on each request still waiting whether its agent can pick it up.
+async fn add_reach(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    views: &mut [ReplyRequestView],
+) -> Result<(), AppError> {
+    let mut waiting: Vec<Uuid> = views
+        .iter()
+        .filter(|view| view.status == "pending")
+        .map(|view| view.agent.id)
+        .collect();
+    waiting.sort_unstable();
+    waiting.dedup();
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let (workspace, reached) = crate::db::scoped_one(pool, async |connection| {
+        // `None` for a DM or group kept in no workspace.
+        let workspace = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT NULLIF(workspace_id, direct_scope_id()) FROM conversations \
+             -- visibility: where the conversation just read for the viewer is kept\n \
+             WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten();
+        Ok::<_, AppError>((
+            workspace,
+            reach::reach_of(connection, workspace, &waiting).await?,
+        ))
+    })
+    .await?;
+    for view in views.iter_mut().filter(|view| view.status == "pending") {
+        view.agent_reach = reached
+            .iter()
+            .find(|(account, _)| *account == view.agent.id)
+            .map(|(_, reached)| reached.reach)
+            // Outside any workspace, only some of its connections are seen
+            // from here: none of them having been in touch proves nothing.
+            .filter(|reach| workspace.is_some() || *reach != reach::Reach::NeverConnected);
+    }
+    Ok(())
+}
+
+#[derive(FromRow)]
+struct UnstartedRow {
+    id: Uuid,
+    message_id: Uuid,
+    agent_id: Uuid,
+    agent_name: String,
+    agent_handle: String,
+    reason: Option<String>,
+    updated_at: String,
+    thread_id: Option<Uuid>,
+}
+
+/// Runs a tag here asked for that never started, each shown like a request
+/// with the status `not_started` and the reason: a tag is never met with
+/// silence (AWD-363).
+async fn unstarted(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    viewer_actor_id: Uuid,
+) -> Result<Vec<ReplyRequestView>, AppError> {
+    let rows = sqlx::query_as::<_, UnstartedRow>(
+        r#"
+        SELECT launch.id, tagged.id AS message_id, agent.id AS agent_id,
+               named.display_name AS agent_name, named.handle AS agent_handle,
+               launch.status_reason AS reason, launch.updated_at::text AS updated_at,
+               NULLIF(launch.conversation_id, tagged.conversation_id) AS thread_id
+        FROM launches launch
+        JOIN messages tagged ON tagged.id = launch.source_message_id
+        LEFT JOIN agent_profiles profile ON profile.id = launch.agent_profile_id
+        JOIN actors agent ON agent.id = COALESCE(launch.agent_account_id, profile.actor_id)
+        CROSS JOIN LATERAL place_profile(tagged.project_id, agent.id) named
+        WHERE launch.source = 'tag' AND launch.state IN ('failed', 'cancelled')
+          AND (tagged.conversation_id = $1 OR launch.conversation_id = $1)
+          AND tagged.removed_at IS NULL
+          AND conversation_visible_to($1, $2)
+        ORDER BY launch.created_at DESC, launch.id
+        LIMIT 20
+        "#,
+    )
+    .bind(conversation_id)
+    .bind(viewer_actor_id)
+    .fetch_all(crate::db::scoped(pool))
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ReplyRequestView {
+            id: row.id,
+            message_id: row.message_id,
+            agent: ActorView {
+                id: row.agent_id,
+                kind: "execution_worker".to_owned(),
+                display_name: row.agent_name,
+                handle: row.agent_handle,
+                avatar_url: None,
+            },
+            required: true,
+            mentioned: true,
+            because: None,
+            status: "not_started".to_owned(),
+            reason: row.reason,
+            progress: None,
+            progress_at: None,
+            settled_at: Some(row.updated_at.clone()),
+            updated_at: row.updated_at,
+            agent_last_seen_at: None,
+            agent_reach: None,
+            thread_id: row.thread_id,
+            follows_request_id: None,
+            unresponsive_at: None,
+            while_working: None,
+            queued: false,
+            generation: 0,
+            claimed_at: None,
+            reply_message_id: None,
+            draft: None,
+            step_count: 0,
+            steps: serde_json::json!([]),
+        })
+        .collect())
 }
 
 /// What `continue_conversation_in` did.
@@ -2104,7 +2263,7 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 /// One pass: expire lapsed claims. A failure is logged; the next pass
 /// tries again.
 /// The name the reply sweep is alerted under.
-const SWEEP: &str = "replies.sweep";
+pub(crate) const SWEEP: &str = "replies.sweep";
 
 pub async fn round(state: &AppState) {
     if let Err(error) = expire_leases(&state.pool).await {
@@ -2121,6 +2280,10 @@ pub async fn round(state: &AppState) {
             ),
         };
         crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
+    }
+    if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(crate::pickups::sweep(state))).await
+    {
+        tracing::warn!(category = error.log_category(), "pickup sweep failed");
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await

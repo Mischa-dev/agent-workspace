@@ -6,13 +6,14 @@ import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
 import { LiveAnswers, OpenQuestion, SettledQuestion } from './LiveAnswers'
 import { answeringHere, groupReplyRequests } from './replyStatusModel'
-import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, ReplyRequest, WhileWorking } from './types'
+import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, Pickup, ReplyRequest, WhileWorking } from './types'
 import './live.css'
 
 /** A line that stands among the messages, by when it happened. */
 export type TimelineNote = { id: string; at: string; node: ReactNode }
 
 const NO_REQUESTS: ReplyRequest[] = []
+const NO_PICKUPS: Pickup[] = []
 const NO_QUESTIONS: ConversationRequest[] = []
 
 type Mode = WhileWorking | 'stop'
@@ -39,7 +40,7 @@ export function useAgentTalk({
   canPost: boolean
   conversationId: string
   entries: readonly ConversationTimelineEntry[]
-  page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests'> | null | undefined
+  page: Pick<ConversationTimelinePage, 'pickups' | 'replyRequests' | 'requests'> | null | undefined
   refetch: () => Promise<unknown>
   send: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
   /** Layout part `talk.live_answers`. */
@@ -66,6 +67,8 @@ export function useAgentTalk({
     () => groupReplyRequests(showsAnswers ? replyRequests.filter((request) => !answeringHere(request, conversationId)) : replyRequests),
     [conversationId, replyRequests, showsAnswers],
   )
+  const pickups = page?.pickups ?? NO_PICKUPS
+  const pickupsByMessage = useMemo(() => new Map(pickups.map((pickup) => [pickup.messageId, pickup])), [pickups])
   // A run's requests are shown with its run (ApprovalCard).
   const open = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
   // Work to check stands under the message that holds it, once that is loaded.
@@ -134,6 +137,8 @@ export function useAgentTalk({
     liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${open.map((question) => question.id).join()}`,
     /** Settled questions, for `TimelineEntries`. */
     notes,
+    /** Messages that name nobody and wait for an agent, or that none took. */
+    pickupsByMessage,
     /** Statuses under the messages they're about. */
     requestsByMessage,
     submit,

@@ -45,8 +45,8 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
   return asked
     // Writes, such as remembering where someone is, wait for nothing.
     .filter((request) => request.method() === 'GET' || request.url().includes('/ops/'))
-    // Pictures in what's shown, which another test may have posted: the browser fetches those itself, after the page.
-    .filter((request) => request.resourceType() !== 'image')
+    // Pictures and videos in what's shown, which another test may have posted: the browser fetches those itself, after the page.
+    .filter((request) => !['image', 'media'].includes(request.resourceType()))
     .filter((request) => !ASIDE.test(new URL(request.url()).pathname))
     .map((request) => named(request.method(), request.url()))
     .filter((name) => !listed.has(name))

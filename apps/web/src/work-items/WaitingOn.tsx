@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { opQuery } from '../api/ops'
+import { opQuery, useOp } from '../api/ops'
+import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
-import { StatusChip, formatFullDate } from '../ui'
+import { Button, StatusChip, formatFullDate } from '../ui'
 import { relativeDay } from '../ui/time'
 import type { WorkItemCard } from './types'
-import { waitingWords, type WaitingTask } from './waitingModel'
+import { offerWords, waitingWords, type WaitingTask } from './waitingModel'
 import './waitingOn.css'
 
 /**
@@ -38,6 +39,31 @@ export function TaskWaitingLine({ taskId }: { taskId: string }) {
   const answer = useQuery({ ...opQuery('task_waiting_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
   const task = answer.data?.tasks[0]
   return task ? <WaitingLine me={me} task={task} /> : null
+}
+
+/**
+ * Who is being found for a task: to do it while it is ready, to check it
+ * once it is finished (AWD-365). `free` is a ready task nobody has: it can
+ * be put to the agents here again.
+ */
+export function TaskOfferLine({ canOffer, free, taskId }: { canOffer: boolean; free: boolean; taskId: string }) {
+  const workspaceId = useWorkspaceId() ?? undefined
+  const answer = useQuery({ ...opQuery('task_offer_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
+  const offer = useOp('task_offer', { workspaceId, invalidates: ['task_offer_list'] })
+  if (!answer.data) return null
+  const current = answer.data.offers.at(-1)
+  if (!current && !free) return null
+  const words = current ? offerWords(current) : 'Nobody has this yet'
+  return (
+    <p className="aw-waitingline aw-offerline" role="status">
+      <span>{words}</span>
+      {canOffer && current?.state !== 'open' ? (
+        <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('Nobody was asked', error) })} size="sm" variant="ghost">
+          Find someone
+        </Button>
+      ) : null}
+    </p>
+  )
 }
 
 function WaitingLine({ me, task }: { me: string; task: WaitingTask }) {

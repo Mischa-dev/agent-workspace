@@ -316,6 +316,7 @@ impl From<&OpContext> for crate::conversations::MessageCommandActor {
             },
             via_grant_id: ctx.caller.via_grant_id,
             run_id: None,
+            spoken_for: false,
         }
     }
 }

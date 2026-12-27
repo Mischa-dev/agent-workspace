@@ -19,8 +19,8 @@ use uuid::Uuid;
 use super::{
     McpPrincipal,
     common::{
-        ToolResult, insert_audit, link_url, mark_via, parse_id, project_role,
-        resolve_conversation_members, resolve_direct_people,
+        ToolResult, conversation_path, insert_audit, link_url, mark_via, parse_id, project_role,
+        public_url, resolve_conversation_members, resolve_direct_people,
     },
 };
 use crate::{
@@ -372,14 +372,27 @@ pub(crate) async fn conversation_members(
             added: change.added.into_iter().map(MemberRef::from).collect(),
             removed: change.removed.into_iter().map(MemberRef::from).collect(),
             left,
-            url: link_url(
-                state,
-                None,
-                &crate::addresses::Target::Direct {
-                    id: group_id,
-                    thread: None,
-                },
-            ),
+            url: if private_channel {
+                public_url(
+                    state,
+                    &conversation_path(
+                        state,
+                        crate::spaces::place(change.project_id),
+                        "channel",
+                        group_id,
+                        false,
+                    ),
+                )
+            } else {
+                link_url(
+                    state,
+                    None,
+                    &crate::addresses::Target::Direct {
+                        id: group_id,
+                        thread: None,
+                    },
+                )
+            },
             idempotent_replay: false,
         };
         if let Some(reservation) = &reservation {

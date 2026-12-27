@@ -18,6 +18,7 @@ impl CoreModule for Module {
         module.routes(crate::bug_reports::router);
         module.operations(crate::work_items::ops::register_ops);
         module.operations(crate::work_items::waiting::register_ops);
+        module.operations(crate::pickups::ops::register_ops);
         module.operations(crate::workspace::admin_ops::register_task_ops);
         module.export(ExportPart {
             name: "tasks",

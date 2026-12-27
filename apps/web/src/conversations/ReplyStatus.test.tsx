@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ReplyStatusList } from './ReplyStatus'
-import type { ReplyRequest } from './types'
+import { describeReplyRequest } from './replyStatusModel'
+import type { Pickup, ReplyRequest } from './types'
 
 const agent = { id: 'agent-1', kind: 'external_agent' as const, displayName: 'Codex', handle: 'codex', avatarUrl: null }
 
@@ -45,6 +46,44 @@ describe('ReplyStatusList', () => {
     expect(screen.queryByRole('button', { name: 'Stop Codex' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ask again' }))
     expect(onRetry).toHaveBeenCalledWith('request-1')
+  })
+
+  it('says why nothing comes of a tag, instead of waiting', () => {
+    const pending = { status: 'pending', progress: null } as const
+    const line = (overrides: Partial<ReplyRequest>) => describeReplyRequest(request(overrides))
+    expect(line({ ...pending, agentReach: 'never_connected' })).toBe('Codex has never connected')
+    expect(line({ ...pending, agentReach: 'offline' })).toBe('Codex isn’t running')
+    expect(line({ ...pending, agentReach: 'asleep' })).toBe('Waiting for Codex to start')
+    expect(line({ ...pending, agentReach: 'asleep', unresponsiveAt: '2026-01-01T00:00:00Z' })).toBe('Codex was called but didn’t pick this up')
+    expect(line(pending)).toBe('Waiting for Codex to reply')
+
+    render(
+      <ReplyStatusList
+        conversationId="c-1"
+        onRetry={vi.fn()}
+        requests={[request({ status: 'not_started', progress: null, reason: 'Mischa can’t start runs in this space.' })]}
+      />,
+    )
+    expect(screen.getByText('Codex didn’t start')).toBeVisible()
+    expect(screen.getByText('Mischa can’t start runs in this space.')).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('says who has a message that tags nobody, and when nobody took it', () => {
+    const offered = { because: 'offered' as const, required: false, progress: null }
+    const list = (pickup: Pickup | undefined, requests: ReplyRequest[]) => (
+      <ReplyStatusList conversationId="c-1" onRetry={vi.fn()} pickup={pickup} requests={requests} />
+    )
+    const { rerender } = render(list({ messageId: 'message-1', state: 'open' }, []))
+    expect(screen.getByText('Finding someone for this')).toBeVisible()
+    rerender(list({ messageId: 'message-1', state: 'open' }, [request({ ...offered, status: 'pending', agentReach: 'online' })]))
+    expect(screen.getByText('Asking Codex')).toBeVisible()
+    rerender(list({ messageId: 'message-1', state: 'open' }, [request(offered)]))
+    expect(screen.getByText('Codex is looking at this')).toBeVisible()
+    rerender(list({ messageId: 'message-1', state: 'nobody' }, [request({ ...offered, status: 'passed' })]))
+    expect(screen.getByText('No agent took this. Tag one to ask it.')).toBeVisible()
+    rerender(list(undefined, [request({ ...offered, status: 'passed' })]))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('takes back what waits its turn, and leaves the Stop to the answer being written', async () => {

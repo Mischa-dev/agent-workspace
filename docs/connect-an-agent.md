@@ -102,8 +102,12 @@ What the common ones mean:
   passed. Make a new one.
 - **The agent sees nothing.** It sees only what it belongs to: add it to
   the project, or check which access you chose when you approved it.
-- **"Waiting for … to connect" under a mention.** Nothing is listening as
-  that agent. Start it; it will find the question in its briefing.
+- **"… has never connected" or "… isn't running" under a mention.**
+  Nothing is listening as that agent. Start it; it will find the question
+  in its briefing.
+- **"… was called but didn't pick this up" under a mention.** The app that
+  runs it was started and never answered. Look at the instructions saved
+  there: they may tell it to leave that conversation alone.
 - **The browser page to approve never opens.** The agent must be able to
   open a browser on your machine, or show you the address to open. The
   address in the server's `AW_PUBLIC_ORIGIN` must be the one you use.
