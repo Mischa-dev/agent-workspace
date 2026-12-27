@@ -147,7 +147,8 @@ pub async fn claim(
             claimed_at = CASE WHEN work_item_claims.actor_id = EXCLUDED.actor_id
                                AND work_item_claims.expires_at > now()
                               THEN work_item_claims.claimed_at ELSE now() END,
-            expires_at = EXCLUDED.expires_at
+            expires_at = EXCLUDED.expires_at,
+            lapse_noted_at = NULL
         WHERE work_item_claims.actor_id = EXCLUDED.actor_id
            OR work_item_claims.expires_at <= now()
         RETURNING (xmax = 0) AS inserted
@@ -178,6 +179,7 @@ pub async fn claim(
         .await?;
         let version = version(transaction, task_id).await?;
         enqueue_update(transaction, project_id, task_id, version).await?;
+        Box::pin(crate::pickups::claimed(transaction, task_id, actor_id)).await?;
     }
     Ok(Claimed::Held { fresh, renewed })
 }
@@ -416,6 +418,13 @@ pub async fn release(
     }
     let version = version(transaction, task_id).await?;
     enqueue_update(transaction, project_id, task_id, version).await?;
+    Box::pin(crate::pickups::claim_ended(
+        transaction,
+        task_id,
+        holder,
+        false,
+    ))
+    .await?;
     Ok(Released::Ended { holder })
 }
 

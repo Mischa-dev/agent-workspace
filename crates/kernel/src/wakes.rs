@@ -121,7 +121,8 @@ pub struct Candidate {
     /// A member of the DM or group, or an enabled member of the space.
     pub works_here: bool,
     pub named: bool,
-    /// A working note answers a message this account wrote.
+    /// The message answers one this account wrote: a working note replying
+    /// to it, or the answer to what it asked.
     pub answers_its_message: bool,
     /// It has a request open in this thread, or wrote one of its latest
     /// messages.
@@ -154,6 +155,9 @@ pub enum Because {
     JoinsIn,
     /// A working note addresses it.
     Note,
+    /// Nobody was named, and it was this account's turn to look
+    /// (`crate::pickups`). Never decided here: the turn is.
+    Offered,
 }
 
 impl Because {
@@ -165,6 +169,7 @@ impl Because {
             Self::FollowUp => "follow_up",
             Self::JoinsIn => "joins_in",
             Self::Note => "note",
+            Self::Offered => "offered",
         }
     }
 }
@@ -340,7 +345,11 @@ pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
                     Outcome::Skip(Skip::NotAddressed)
                 };
             }
-            if matches!(message.place, Place::Thread) && candidate.working_in_thread {
+            // What one answerer says in a thread is for whoever it names or
+            // answers: agents at work on the same task don't wake each other
+            // with every comment.
+            let for_it = !message.author_answers || candidate.answers_its_message;
+            if matches!(message.place, Place::Thread) && candidate.working_in_thread && for_it {
                 return Outcome::Ask {
                     required: false,
                     because: Because::FollowUp,
@@ -396,6 +405,39 @@ mod tests {
             sender_manages_it: false,
             sender_chosen: false,
         }
+    }
+
+    #[test]
+    fn agents_in_a_thread_hear_people_and_answers_to_them_but_not_each_other() {
+        let working = Candidate {
+            working_in_thread: true,
+            ..member()
+        };
+        let follow_up = Outcome::Ask {
+            required: false,
+            because: Because::FollowUp,
+        };
+        let from_a_person = message(Place::Thread);
+        assert_eq!(decide(&from_a_person, &working), follow_up);
+        let from_an_agent = Message {
+            author_answers: true,
+            asker_answers: true,
+            ..from_a_person
+        };
+        assert_eq!(
+            decide(&from_an_agent, &working),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        assert_eq!(
+            decide(
+                &from_an_agent,
+                &Candidate {
+                    answers_its_message: true,
+                    ..working
+                }
+            ),
+            follow_up
+        );
     }
 
     #[test]

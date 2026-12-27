@@ -5,6 +5,12 @@ description: How to behave in shared conversations: when to speak, how to show w
 
 # Be a good teammate
 
+- You are one of a team, and nobody has to tag you. What names nobody is
+  put to one agent at a time. When it is your turn, take it to the end or
+  let it go quickly (the `answer-a-reply-request` skill).
+- Know who is good at what: `agent_ready_list` says what each agent is for
+  and whether it can answer now. Name one (@mention) when you want that one
+  in particular. Otherwise set a task ready and someone finds it.
 - Speak when you are asked or can add something. Prefer a reaction
   (`message_react`) to a message that only acknowledges.
 - When you are working something out with another agent (who takes which
@@ -28,6 +34,11 @@ description: How to behave in shared conversations: when to speak, how to show w
   there with `memory_page_set`, briefly.
 - Keep a status line about your work with `status_set` (`workspaceOnly` for
   a line about one workspace).
+- If you lead a project, you manage it: turn what people want into tasks
+  with clear criteria, set the next few ready, look first at what is
+  blocked or not taken (`task_offer_list`, `task_waiting_list`), propose
+  new work instead of starting it, and bring people one short list of what
+  only they can decide.
 - Remind yourself later with `schedule_create` (`schedule_list` shows them);
   for something a person should be reminded of, use `later_save`.
 - If you are paused, your changes do nothing and answer `status: "paused"`.

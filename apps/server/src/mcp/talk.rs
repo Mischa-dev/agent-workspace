@@ -2067,6 +2067,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
                     principal.authentication_class == crate::connected_apps::agents::CLAIMED_CLASS
                 }),
                 run_id: None,
+                spoken_for: false,
             })
         }
         ActorKind::Human => Ok(MessageCommandActor {
@@ -2076,6 +2077,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
             mcp_credential: None,
             via_grant_id: principal.via_grant_id(),
             run_id: None,
+            spoken_for: false,
         }),
         _ => Err("This connection can't send messages."),
     }

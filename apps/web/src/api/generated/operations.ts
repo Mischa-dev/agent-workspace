@@ -432,7 +432,7 @@ export type InitiativeField = { name: string; type: string; value: unknown }
 
 export type InitiativeMilestone = { archived: boolean; completed: number; id: string; name: string; scope: number; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null }
 
-export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
+export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
 
 export type InlineAutomation = { collection?: string | null; rule: unknown }
 
@@ -607,6 +607,12 @@ export type NotificationLine = { at: string; count: number; id: string; kind: st
 export type NotificationPointer = { about: string; aboutId: string; at: string; id: string; kind: string; title: string }
 
 export type Offer = { hostId: string; hostName: string; offer: Record<string, unknown> }
+
+export type OfferFor = "work" | "check"
+
+export type OfferTeammate = { about?: string | null; handle: string; manages: boolean; name: string }
+
+export type OfferedTo = { id: string; looking: boolean; name: string }
 
 export type OnComputer = { hostAgentRef: string; hostId: string }
 
@@ -966,7 +972,7 @@ export type SpaceLine = { name: string; spaceId: string }
 
 export type SpaceShape = { channels?: ShapeChannel[]; kind?: string | null; pages?: ShapePage[] }
 
-export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceView = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
@@ -1023,6 +1029,8 @@ export type TaskHistory = { entries: TaskHistoryEntry[]; olderCursor?: string | 
 export type TaskHistoryEntry = { at: string; by: string; byHandle: string; byKind: string; changedFields?: string[]; criterionId?: string | null; fromStatus?: string | null; fromTaskId?: string | null; kind: string; sequence: number; text: string; textTruncated?: boolean; toStatus?: string | null; via?: string | null }
 
 export type TaskLine = { blocked?: string | null; claimEndsAt?: string | null; claimedBy?: string | null; id: string; key: string; lapsed?: boolean; priority?: string | null; status: string; title: string }
+
+export type TaskOfferView = { asked?: OfferedTo | null; since: string; state: string; taskId: string; wantedFor: OfferFor }
 
 export type TaskOverview = { blocked?: TaskLine[]; byStatus: StatusCount[]; claimed?: TaskLine[]; next: TaskLine[] }
 
@@ -2582,9 +2590,9 @@ export type ReleaseSettingsSetOutput = { finishOn: FinishOn }
 
 export type ReplyClaimInput = { requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
+export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; teammates?: OfferTeammate[] }
 
-export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
+export type ReplyPassInput = { generation?: number | null; nobodyNeeded?: boolean; reason?: string | null; requestId: string }
 
 export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
 
@@ -2974,11 +2982,11 @@ export type SpaceRestoreOutput = { archived: boolean; description: string; icon?
 
 export type SpaceStatusGetInput = { spaceId: string }
 
-export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
-export type SpaceStatusSetInput = { expectedVersion?: number | null; health?: string | null; lead?: string | null; spaceId: string; targetDate?: string | null }
+export type SpaceStatusSetInput = { expectedVersion?: number | null; health?: string | null; lead?: string | null; spaceId: string; targetDate?: string | null; timeZone?: string | null }
 
-export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceStatusUpdateCancelInput = { spaceId: string }
 
@@ -3099,6 +3107,14 @@ export type TaskListOutput = { nextCursor?: string | null; tasks: TaskSummary[];
 export type TaskMoveInput = { clientRequestId?: string | null; leaveUnresolved?: boolean | null; preview?: boolean | null; resolutions?: Resolution[] | null; snapshot?: string | null; taskId: string; toProjectId: string }
 
 export type TaskMoveOutput = { created: boolean; leftBehind?: number; moved: MovedTask[]; notes?: string[]; preview?: MovePlan | null; replayed?: boolean }
+
+export type TaskOfferInput = { taskId: string }
+
+export type TaskOfferOutput = { started: boolean; taskId: string; wantedFor: OfferFor }
+
+export type TaskOfferListInput = { space?: string | null; task?: string | null }
+
+export type TaskOfferListOutput = { offers: TaskOfferView[] }
 
 export type TaskReadyListInput = { cursor?: string | null; limit?: number | null; milestoneId?: string | null; projectId: string; scope?: string | null; taskId?: string | null }
 
@@ -3919,6 +3935,8 @@ export type Operations = {
   task_link_many: { input: TaskLinkManyInput; output: TaskLinkManyOutput }
   task_list: { input: TaskListInput; output: TaskListOutput }
   task_move: { input: TaskMoveInput; output: TaskMoveOutput }
+  task_offer: { input: TaskOfferInput; output: TaskOfferOutput }
+  task_offer_list: { input: TaskOfferListInput; output: TaskOfferListOutput }
   task_ready_list: { input: TaskReadyListInput; output: TaskReadyListOutput }
   task_release: { input: TaskReleaseInput; output: TaskReleaseOutput }
   task_reorder: { input: TaskReorderInput; output: TaskReorderOutput }

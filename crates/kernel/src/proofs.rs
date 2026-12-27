@@ -721,7 +721,9 @@ mod runs {
 }
 
 mod wakes {
-    use crate::wakes::{Candidate, Message, Outcome, Place, SpeaksUp, decide, sender_allowed};
+    use crate::wakes::{
+        Because, Candidate, Message, Outcome, Place, SpeaksUp, decide, sender_allowed,
+    };
 
     #[kani::proof]
     fn nobody_is_asked_who_may_not_be() {
@@ -753,6 +755,17 @@ mod wakes {
             if message.author_answers && message.place == Place::Group && !message.note {
                 assert!(candidate.named);
             }
+        }
+    }
+
+    #[kani::proof]
+    fn agents_at_work_on_one_thing_never_wake_each_other_with_a_comment() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if let Outcome::Ask { because, .. } = decide(&message, &candidate)
+            && because == Because::FollowUp
+        {
+            assert!(!message.author_answers || candidate.answers_its_message);
         }
     }
 }

@@ -232,6 +232,15 @@ pub(crate) async fn ask_for_replies(
         asked
     };
     launch_asked(transaction, &message, &asked, depth).await?;
+    // One that names nobody finds someone by itself.
+    let reasons: Vec<wakes::Because> = asked
+        .iter()
+        .filter_map(|entry| match entry.outcome {
+            wakes::Outcome::Ask { because, .. } => Some(because),
+            wakes::Outcome::Skip(_) => None,
+        })
+        .collect();
+    crate::pickups::message_written(transaction, &message, &shape, &reasons).await?;
     notify(transaction, message.project_id, message.conversation_id).await
 }
 
@@ -296,7 +305,10 @@ async fn take_turn(
 
 /// Whether the author takes reply requests itself: an answerer's message
 /// asks fewer accounts than a person's (`kernel::wakes`).
-async fn author_answers(connection: &mut PgConnection, author: Uuid) -> Result<bool, AppError> {
+pub(crate) async fn author_answers(
+    connection: &mut PgConnection,
+    author: Uuid,
+) -> Result<bool, AppError> {
     Ok(
         sqlx::query_scalar::<_, bool>("SELECT accepts_reply_requests FROM actors WHERE id = $1")
             .bind(author)
@@ -461,6 +473,12 @@ pub(crate) async fn candidates(
                    SELECT 1 FROM messages answered
                    WHERE answered.id = $7 AND answered.conversation_id = $2
                      AND answered.author_actor_id = actor.id AND answered.removed_at IS NULL
+               ) OR EXISTS (
+                   -- The answer to what it asked, here or from the channel.
+                   SELECT 1 FROM reply_requests request
+                   JOIN messages asked ON asked.id = request.message_id
+                   WHERE request.reply_message_id = $9
+                     AND asked.author_actor_id = actor.id
                ) AS answers_its_message,
                $8 AND (
                    EXISTS (
@@ -662,7 +680,8 @@ async fn launch_asked(
             wakes::Because::Direct
             | wakes::Because::Named
             | wakes::Because::Note
-            | wakes::Because::JoinsIn => hosts_only.push(entry.account),
+            | wakes::Because::JoinsIn
+            | wakes::Because::Offered => hosts_only.push(entry.account),
             wakes::Because::Group | wakes::Because::FollowUp => {}
         }
     }
@@ -893,6 +912,7 @@ pub(crate) async fn close_answered(
     for (request_id, project_id, conversation_id, thread_id) in closed {
         // What waited behind it has its turn, unless a claim still holds it.
         wake_queued(transaction, author, request_id).await?;
+        crate::pickups::nudge(transaction, request_id).await?;
         places.insert((project_id, conversation_id, thread_id));
     }
     for (project_id, conversation_id, thread_id) in places {
@@ -1023,7 +1043,7 @@ impl Wakeup {
 
 /// Tells the agent what happened to a reply request: one event heard by
 /// that agent alone, which its connections read or are pushed (A2.5).
-async fn wake(
+pub(crate) async fn wake(
     transaction: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
     conversation_id: Uuid,
@@ -1254,6 +1274,7 @@ pub(crate) async fn complete_with_reply(
         crate::requests::results::hold_in(transaction, request_id, reply_message_id).await?;
         // What was queued to be answered next has its turn.
         wake_queued(transaction, agent_actor_id, request_id).await?;
+        crate::pickups::nudge(transaction, request_id).await?;
         notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
@@ -1352,6 +1373,9 @@ pub struct ReplyRequestView {
     pub agent: ActorView,
     pub required: bool,
     pub mentioned: bool,
+    /// Why it was asked (`wakes::Because`): offered when nobody was named
+    /// and it was its turn to look.
+    pub because: Option<String>,
     pub status: String,
     pub reason: Option<String>,
     /// What the agent says it is doing, while it holds the claim.
@@ -1399,6 +1423,7 @@ struct ReplyRequestRow {
     agent_handle: String,
     required: bool,
     mentioned: bool,
+    because: Option<String>,
     status: String,
     reason: Option<String>,
     progress_text: Option<String>,
@@ -1434,7 +1459,8 @@ pub(crate) async fn timeline_requests(
         SELECT request.id, request.message_id, request.agent_actor_id,
                agent_name.display_name AS agent_name,
                agent_name.handle AS agent_handle,
-               request.required, request.mentioned, request.status, request.reason,
+               request.required, request.mentioned, request.asked_because AS because,
+               request.status, request.reason,
                -- A status describes work in progress, so only a live claim shows one.
                CASE WHEN request.status = 'claimed' THEN request.progress_text END
                    AS progress_text,
@@ -1508,6 +1534,7 @@ pub(crate) async fn timeline_requests(
             },
             required: row.required,
             mentioned: row.mentioned,
+            because: row.because,
             status: row.status,
             reason: row.reason,
             progress: row.progress_text,
@@ -1636,6 +1663,7 @@ async fn unstarted(
             },
             required: true,
             mentioned: true,
+            because: None,
             status: "not_started".to_owned(),
             reason: row.reason,
             progress: None,
@@ -2235,7 +2263,7 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 /// One pass: expire lapsed claims. A failure is logged; the next pass
 /// tries again.
 /// The name the reply sweep is alerted under.
-const SWEEP: &str = "replies.sweep";
+pub(crate) const SWEEP: &str = "replies.sweep";
 
 pub async fn round(state: &AppState) {
     if let Err(error) = expire_leases(&state.pool).await {
@@ -2252,6 +2280,10 @@ pub async fn round(state: &AppState) {
             ),
         };
         crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
+    }
+    if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(crate::pickups::sweep(state))).await
+    {
+        tracing::warn!(category = error.log_category(), "pickup sweep failed");
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await

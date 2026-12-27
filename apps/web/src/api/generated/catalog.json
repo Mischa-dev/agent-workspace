@@ -7342,6 +7342,36 @@
     "title": "Move task"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "tasks",
+    "name": "task_offer",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Find someone for a task"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "tasks",
+    "name": "task_offer_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Tasks someone is wanted for"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],

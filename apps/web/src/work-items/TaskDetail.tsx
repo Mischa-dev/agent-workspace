@@ -64,6 +64,7 @@ const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ def
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
 const TaskWaitingLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskWaitingLine })))
+const TaskOfferLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskOfferLine })))
 const TaskWork = lazy(() => import('./TaskWork').then((module) => ({ default: module.TaskWork })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
@@ -272,10 +273,12 @@ function TaskDetailBody({
     runs: experience.shows('task.runs'),
     wakes: experience.shows('task.wakes'),
     waiting: experience.shows('task.waiting') && (isWaitingCategory(item.status.semanticCategory) || item.status.semanticCategory === 'completed'),
+    offers: experience.shows('task.waiting') && !item.archivedAt && (['unstarted', 'started'].includes(item.status.semanticCategory) || isWaitingCategory(item.status.semanticCategory)),
     liveWork: experience.shows('task.live_work'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
+  const free = item.status.semanticCategory === 'unstarted' && !item.assignee && !item.delegate && !item.claim && !item.blocked
   const canLink = shown.threadLinks || shown.codeLinks
   const hasLinks =
     (shown.threadLinks && item.linkedThreads.length > 0) ||
@@ -585,6 +588,11 @@ function TaskDetailBody({
             {shown.waiting ? (
               <Suspense fallback={null}>
                 <TaskWaitingLine taskId={item.id} />
+              </Suspense>
+            ) : null}
+            {shown.offers ? (
+              <Suspense fallback={null}>
+                <TaskOfferLine canOffer={!disabled} free={free} taskId={item.id} />
               </Suspense>
             ) : null}
             {wide ? null : properties}

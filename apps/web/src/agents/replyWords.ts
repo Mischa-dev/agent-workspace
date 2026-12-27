@@ -9,6 +9,7 @@ export const BECAUSE_WORDS: Record<string, string> = {
   follow_up: 'following up',
   joins_in: 'joining in',
   note: 'a note',
+  offered: 'its turn to look',
 }
 
 /** Where a request stands. */

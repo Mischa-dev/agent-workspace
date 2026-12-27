@@ -1502,6 +1502,12 @@
   {
     "kind": "change",
     "module": "tasks",
+    "name": "task_offer",
+    "title": "Find someone for a task"
+  },
+  {
+    "kind": "change",
+    "module": "tasks",
     "name": "task_release",
     "title": "Release task"
   },
