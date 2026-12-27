@@ -18,6 +18,7 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
   const name = request.agent.displayName
   switch (request.status) {
     case 'claimed': {
+      if (!request.progress && request.because === 'offered') return `${name} is looking at this`
       if (!request.progress) return `${name} is writing a reply…`
       const updated = request.progressAt ? formatRelative(request.progressAt) : ''
       return `${name} is working · ${request.progress}${updated ? ` · updated ${updated}` : ''}`
@@ -30,6 +31,7 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
       if (request.agentReach === 'off') return `${name} is turned off`
       if (request.agentReach === 'never_connected') return `${name} has never connected`
       if (request.agentReach === 'offline') return `${name} isn’t running${lastSeen ? ` · ${lastSeen}` : ''}`
+      if (request.because === 'offered') return `Asking ${name}`
       if (request.unresponsiveAt) return request.agentReach === 'asleep' ? `${name} was called but didn’t pick this up` : `${name} hasn’t picked this up`
       if (request.agentReach === 'asleep') return `Waiting for ${name} to start`
       if (!lastSeen || request.agentReach === 'online' || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`

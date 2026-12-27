@@ -332,6 +332,33 @@ pub const REGISTRY: &[SettingDef] = &[
         default: "120",
     },
     SettingDef {
+        key: "pickups.messages",
+        label: "Find someone for messages that tag nobody",
+        description: "Put a message that tags nobody to one agent at a time until one of them takes it. Off, only agents that are tagged or set to join in hear it.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
+    },
+    SettingDef {
+        key: "pickups.tasks",
+        label: "Find someone for ready tasks",
+        description: "Put a task that is ready and has nobody on it to one agent at a time until one of them takes it. Tasks in the backlog are left alone.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
+    },
+    SettingDef {
+        key: "pickups.checks",
+        label: "Have finished work checked",
+        description: "When an agent finishes a task, ask a different agent to check it before a person has to.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
+    },
+    SettingDef {
         key: "messages.link_previews",
         label: "Link previews",
         description: "Show the title, description and picture of web pages linked in new messages.",
@@ -822,6 +849,17 @@ pub async fn space_integer(
     space_id: Uuid,
     key: &str,
 ) -> Result<i64, AppError> {
+    Ok(space_value(connection, space_id, key)
+        .await?
+        .as_i64()
+        .unwrap_or_default())
+}
+
+async fn space_value(
+    connection: &mut PgConnection,
+    space_id: Uuid,
+    key: &str,
+) -> Result<Value, AppError> {
     let definition = definition(key).ok_or(AppError::Validation("setting key"))?;
     let stored = sqlx::query_scalar::<_, Value>(
         r#"
@@ -842,8 +880,18 @@ pub async fn space_integer(
     Ok(stored
         .into_iter()
         .find(|value| definition.validate(value).is_ok())
-        .unwrap_or_else(|| definition.default_value())
-        .as_i64()
+        .unwrap_or_else(|| definition.default_value()))
+}
+
+/// One on/off setting as it applies in a space, read as `space_integer` is.
+pub async fn space_flag(
+    connection: &mut PgConnection,
+    space_id: Uuid,
+    key: &str,
+) -> Result<bool, AppError> {
+    Ok(space_value(connection, space_id, key)
+        .await?
+        .as_bool()
         .unwrap_or_default())
 }
 

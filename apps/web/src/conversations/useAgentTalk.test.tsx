@@ -70,7 +70,7 @@ function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ..
     canPost: true,
     conversationId: 'c-1',
     entries,
-    page: { replyRequests: replies, requests: questions },
+    page: { pickups: [], replyRequests: replies, requests: questions },
     refetch: () => Promise.resolve(),
     send,
     showsAnswers: true,

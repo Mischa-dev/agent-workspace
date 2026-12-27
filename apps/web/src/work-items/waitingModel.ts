@@ -8,6 +8,17 @@ export const isWaitingCategory = (category: string) => category === 'review' || 
 
 const count = (many: number, one: string) => `${many} ${many === 1 ? one : `${one}s`}`
 
+type TaskOffer = OpOutput<'task_offer_list'>['offers'][number]
+
+/** Who a task is put to now, or that nobody took it. */
+export function offerWords(offer: Pick<TaskOffer, 'asked' | 'state' | 'wantedFor'>) {
+  const check = offer.wantedFor === 'check'
+  if (offer.state === 'nobody') return check ? 'No agent could check this' : 'No agent could take this'
+  if (!offer.asked) return check ? 'Finding someone to check this' : 'Finding someone for this'
+  if (offer.asked.looking) return check ? `${offer.asked.name} is checking this` : `${offer.asked.name} is looking at this`
+  return check ? `Asking ${offer.asked.name} to check this` : `Asking ${offer.asked.name} to take this`
+}
+
 /**
  * What a task in review or verification waits on, in a few words for its
  * card and a sentence for its page. A blocked task already says so, so it
