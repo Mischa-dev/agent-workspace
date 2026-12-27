@@ -22,8 +22,7 @@ lose their answer, and time passing for more than two leases.
 cargo test -p agent-workspace-kernel leases::
 ```
 
-A few seconds: the kernel crate builds without the server. No database. CI runs it with the
-other Rust tests.
+A few seconds, with no server build and no database.
 
 ## What it covers
 
@@ -39,35 +38,28 @@ other Rust tests.
 | "renewal can't reach the database" / "extended the lease but its answer is lost" / "was refused but its answer is lost" | `extend_lease` answering `Err(())`, whatever its statement did |
 | "stops the handler" | `renew_lease` returning, which ends the `select!` in `execute` |
 
-Last confirmed against the code at commit `d0b13f8b`. When `jobs.rs` has
-changed since then, read the change against this table before trusting a
-pass, then move the commit here forward.
+Before trusting a pass, read your change against this table, and fix a row
+that no longer matches.
 
-Time in the model moves in sixths of a lease, and it refuses to run if a
-timing stops being a whole number of them (change `TICK` to divide the new
-timings). It assumes what the code assumes: a worker's clock and the
-database's run at the same rate, a sleeping worker wakes on time, and
-dropping a handler stops it at once. It does not cover what a handler does,
-`finish` (which only counts while the lease token is still the job's), or
-the cluster leases in `cluster/leases.rs` (the `cluster-leases` skill has
-their model).
+The header of `model.rs` says how the model counts time, what it assumes and
+what it leaves out. It refuses to run if a timing stops being a whole number
+of sixths of a lease (change `TICK` to divide the new timings). The cluster
+leases have a model of their own (the `cluster-leases` skill).
 
 ## What it found
 
 - **Holds:** a handler never runs at or after the end of its lease, a job
   whose handler started and then stopped is taken over, and a failed
   renewal can be survived (when it and the renewal before it were quick).
-- **Holds since AWD-225:** a worker waits a sixth of the lease between
-  renewals (`renewal_wait`), as long as one renewal may take. So a renewal
-  that takes its whole patience to fail, even after one that took its
-  whole patience to succeed, leaves room for one more try before
+- **Holds:** a worker waits a sixth of the lease between renewals
+  (`renewal_wait`), as long as one renewal may take. So a renewal that
+  takes its whole patience to fail, even after one that took its whole
+  patience to succeed, leaves room for one more try before
   `lease_still_held` says no; a second failure in a row stops the handler
   (the job is retried). The cost is a renewal every sixth of a lease for
   each running job.
-- **The past bugs it replays:** a claim that reached its worker late
-  started a second handler (fixed in 2c013368 by `confirm_lease`), and a
-  worker whose renewals kept failing ran beside its successor (fixed in
-  aace9b02 by `lease_still_held`).
+- The last two tests in `model.rs` turn a past fix off and show the bug it
+  stopped.
 
 ## Reading a failure
 
