@@ -104,7 +104,6 @@ pub mod packages;
 pub mod page_blocks;
 pub mod page_docs;
 pub mod password_reset;
-pub(crate) mod pickups;
 pub mod policy;
 pub mod policy_inventory;
 pub mod preflight;
@@ -154,6 +153,7 @@ pub mod storage_admission;
 #[cfg(test)]
 mod structure_guards;
 pub mod task_records;
+pub(crate) mod team;
 pub mod telemetry;
 pub mod template_library;
 pub mod tenancy;

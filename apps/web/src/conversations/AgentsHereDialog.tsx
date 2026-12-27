@@ -6,12 +6,11 @@ import { toastError } from '../app/mutations'
 import { Button, Dialog, EmptyState, ErrorState, Switch } from '../ui'
 
 /**
- * Who takes part here on their own (A2.9): each account that takes reply
- * requests and can see the channel or thread, with ambient mode on or off.
- * In ambient mode it hears every message and is invited to reply to each
- * one nobody prompted, waiting a few minutes after it answers.
+ * What each agent hears in this channel or thread: everything, or only what
+ * names it and the threads it is part of. This counts over the agent's own
+ * setting, here only, unless the agent acts only when it is called.
  */
-export function AmbientAgentsDialog({
+export function AgentsHereDialog({
   conversationId,
   onClose,
   open,
@@ -29,9 +28,9 @@ export function AmbientAgentsDialog({
   })
   const [busy, setBusy] = useState<string | null>(null)
 
-  const set = (accountId: string, displayName: string, ambient: boolean) => {
+  const set = (accountId: string, displayName: string, hearsEverything: boolean) => {
     setBusy(accountId)
-    void callOp('conversation_agent_settings_set', { conversation: conversationId, account: accountId, ambient })
+    void callOp('conversation_agent_settings_set', { conversation: conversationId, account: accountId, hearsEverything })
       .then(() => queryClient.invalidateQueries({ queryKey: key }))
       .catch((reason: unknown) => toastError(`${displayName} wasn’t changed`, reason))
       .finally(() => setBusy(null))
@@ -39,23 +38,19 @@ export function AmbientAgentsDialog({
 
   const accounts = listed.data?.accounts ?? []
   return (
-    <Dialog footer={<Button onClick={onClose}>Done</Button>} onClose={onClose} open={open} title="Ambient mode">
+    <Dialog footer={<Button onClick={onClose}>Done</Button>} onClose={onClose} open={open} title="What agents hear here">
       {listed.isError ? <ErrorState error={listed.error} onRetry={() => void listed.refetch()} title="This didn’t load" /> : null}
       {listed.isSuccess && accounts.length === 0 ? (
-        <EmptyState title="Nobody here takes reply requests">Add an agent to this space to have it join in here.</EmptyState>
+        <EmptyState title="No agents here">Add an agent to this space to have it take part.</EmptyState>
       ) : null}
       {accounts.map((account) => (
         <Switch
-          checked={account.ambient}
-          description={
-            account.ambient
-              ? `Hears every message and may reply to any. Waits ${Math.round(account.replyCooldownSeconds / 60)} min after answering.`
-              : 'Replies only when mentioned.'
-          }
+          checked={account.hearsEverything}
+          description={account.hearsEverything ? 'Hears everything here and decides for itself whether to speak.' : 'Hears only what names it, and threads it is part of.'}
           disabled={busy !== null}
           key={account.accountId}
           label={account.displayName}
-          onChange={(ambient) => set(account.accountId, account.displayName, ambient)}
+          onChange={(hears) => set(account.accountId, account.displayName, hears)}
         />
       ))}
     </Dialog>

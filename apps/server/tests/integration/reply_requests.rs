@@ -749,7 +749,7 @@ async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
         )
         .await;
     assert_eq!(own["outcome"], "ok", "{own}");
-    assert_eq!(own["value"]["speaksUp"], "when_asked", "{own}");
+    assert_eq!(own["value"]["speaksUp"], "joins_in", "{own}");
     assert_eq!(own["value"]["whoCanAsk"], "anyone", "{own}");
     assert_eq!(own["value"]["canEdit"], true, "{own}");
     assert_eq!(own["value"]["waiting"], 1, "{own}");
@@ -2239,7 +2239,7 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     assert_eq!(released["outcome"], "ok", "{released}");
 
     // Two agents in a group answer each other until the chain is as deep
-    // as the space allows (five by default); then nobody is asked.
+    // as the space allows (twenty by default); then nobody is asked.
     let (_, group) = owner
         .call(
             &app,
@@ -2277,11 +2277,13 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
         )
         .await;
     assert_eq!(passed["outcome"], "ok", "{passed}");
-    answer(&mara_mcp, &app, "@rook One.").await;
-    answer(&rook_mcp, &app, "@mara Two.").await;
-    answer(&mara_mcp, &app, "@rook Three.").await;
-    answer(&rook_mcp, &app, "@mara Four.").await;
-    answer(&mara_mcp, &app, "@rook Five.").await;
+    for turn in 1..=10 {
+        answer(&mara_mcp, &app, &format!("@rook Question {turn}.")).await;
+        if turn < 10 {
+            answer(&rook_mcp, &app, &format!("@mara Answer {turn}.")).await;
+        }
+    }
+    answer(&rook_mcp, &app, "@mara The last one.").await;
     assert_eq!(
         inbox_len(&rook_mcp, &app).await,
         0,
@@ -2290,7 +2292,7 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
     assert_eq!(
         depths().await,
-        [0, 0, 1, 2, 3, 4],
+        std::iter::once(0).chain(0..20).collect::<Vec<_>>(),
         "the person asked both; then one ask for each answer in the chain"
     );
 
@@ -2307,7 +2309,7 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     .fetch_one(&pool)
     .await
     .expect("turns");
-    assert_eq!(remaining, 6);
+    assert_eq!(remaining, 40);
 
     // Both settle the fresh ask: an answer that names nobody asks nobody.
     answer(&mara_mcp, &app, "Done.").await;

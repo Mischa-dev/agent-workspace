@@ -346,6 +346,12 @@ pub(crate) struct ReplySendInput {
     /// next message. Leave it out for an ordinary answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<replies::ReviewArguments>,
+    /// Pass true when nobody asked you by name. If someone wrote here since
+    /// you last read, nothing is posted and you get what they said
+    /// (status "not_sent", saidSince): take it in, then send again, send
+    /// something shorter, or call reply_pass.
+    #[serde(default)]
+    pub check_first: bool,
 }
 
 impl Targeted for ReplySendInput {
@@ -397,6 +403,7 @@ impl Operation for ReplySend {
                         links: input.links,
                         also_answers: input.also_answers,
                         review: input.review,
+                        check_first: input.check_first,
                         client_request_id: call.ctx.request_id.clone(),
                     },
                 ),

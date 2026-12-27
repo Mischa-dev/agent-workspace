@@ -307,7 +307,18 @@ class Held:
     cards: set = field(default_factory=set)
     # A command waiting for its confirmation: its answer comes with it.
     confirming: bool = False
+    # How often its answer gave way to what others wrote meanwhile.
+    looks: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class OthersWroteFirst(Exception):
+    """An answer nobody asked for by name wasn't posted: others wrote here
+    first. ``words`` tells Hermes what they said."""
+
+    def __init__(self, words: str) -> None:
+        super().__init__("others wrote first")
+        self.words = words
 
 
 class AgentWorkspaceAdapter(BasePlatformAdapter):
@@ -795,7 +806,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         # The session has the asked message either way; it is caught up to it
         # once the background is made.
         self._known.saw(session_key, asked_id, caught_up=caught_up)
-        return missed
+        # What asks nobody by name comes with how to judge whether to speak.
+        judge = None if held.command else _reading().team_words(held.claim)
+        return "\n\n".join(part for part in (judge, missed) if part) or None
 
     async def _fetch_files(self, attachments: list) -> list:
         """The files a person sent, saved where Hermes keeps media: (path,
@@ -1618,9 +1631,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             # ends, so it is closed then.
             held.outcome = outcome_name
             return
-        await self._close(held, outcome_name)
+        await self._close(held, outcome_name, event)
 
-    async def _close(self, held: Held, outcome_name: str) -> None:
+    async def _close(self, held: Held, outcome_name: str, event: Optional[MessageEvent] = None) -> None:
         """A turn is over: its answer closes its request and the follow-ups
         steered into it; then the turns that ran inside it are closed."""
         if held.reporting is not None and not held.reporting.done():
@@ -1641,8 +1654,26 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 # Hermes answers with these words when a turn broke.
                 await self._finish(held, release=_failure(held.pending))
                 await self._release_all(joined, _failure(held.pending))
+            elif outcome_name == "success" and _reading().optional(held.claim) and not held.sent and (
+                held.pending is None or _reading().says_nothing(held.pending)
+            ):
+                await self._pass(held)
+                await self._release_all(joined, "Read together with the message before it.")
             elif outcome_name == "success" and held.pending is not None:
-                answered = await self._flush_final(held, joined)
+                if event is None:
+                    held.looks = _reading().LOOKS  # no turn of its own to decide again in
+                try:
+                    answered = await self._flush_final(held, joined)
+                except OthersWroteFirst as first:
+                    held.looks += 1
+                    held.pending = held.pending_id = None
+                    held.pending_files = []
+                    held.last_said = held.drafted = ""
+                    held.pending_is_past = held.undraft = held.started = False
+                    # What was missed came with the first turn; this brings the rest.
+                    held.caught_up = True
+                    self._again = asyncio.ensure_future(self._decide_again(held, event, first.words))
+                    return
                 if answered is None:
                     await self._finish(held, release="The agent's answer couldn't be sent.")
                     await self._release_all(joined, "The agent's answer couldn't be sent.")
@@ -1747,6 +1778,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             "final": final,
             "clientRequestId": held.pending_id,
         }
+        if final and self._gives_way(held) and not also_answers:
+            arguments["checkFirst"] = True
         if held.pending_files:
             arguments["attachmentIds"] = list(held.pending_files)
         if final and also_answers and self._also_answers:
@@ -1761,6 +1794,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             arguments.pop("alsoAnswers")
             value = await asyncio.to_thread(self._call, "reply_send", arguments)
             self._also_answers = False
+        if (value or {}).get("status") == "not_sent":
+            raise OthersWroteFirst(_reading().said_meanwhile(value))
         sent_id = _message_id(value)
         if sent_id and held.pending_id:
             held.sent_ids[held.pending_id] = sent_id
@@ -1778,6 +1813,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         for attempt in range(3):
             try:
                 return await self._flush(held, final=True, also_answers=ids)
+            except OthersWroteFirst:
+                raise
             except Exception as error:  # noqa: BLE001  (a network or server failure)
                 logger.warning("Agent Workspace: reply_send failed (try %d): %r", attempt + 1, error)
                 if attempt < 2:
@@ -1795,6 +1832,50 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.5 * (attempt + 1))
         return False
+
+    def _gives_way(self, held: Held) -> bool:
+        """Whether its answer gives way to somebody who wrote first: nobody
+        asked this agent by name, and it said nothing here yet."""
+        return _reading().optional(held.claim) and not held.command and not held.sent and held.looks < _reading().LOOKS
+
+    async def _pass(self, held: Held) -> None:
+        """It read what asked nobody by name, and stays quiet."""
+        held.finished = True
+        try:
+            await asyncio.to_thread(self._call, "reply_pass", {"requestId": held.request_id, "generation": held.generation})
+        except Exception as error:  # noqa: BLE001
+            logger.debug("Agent Workspace: reply_pass failed: %r", error)
+
+    async def _decide_again(self, held: Held, event: MessageEvent, words: str) -> None:
+        """Its answer wasn't posted, because others wrote first: Hermes gets
+        what they said as another turn of the same session, for the same
+        request, once this one is over there."""
+        try:
+            for _ in range(50):
+                if held.session_key not in (getattr(self, "_active_sessions", None) or {}):
+                    break
+                await asyncio.sleep(0.1)
+            if held.stopped:
+                self._forget(held)
+                return
+            token = _HANDING_OVER.set(held)
+            try:
+                await self.handle_message(
+                    MessageEvent(
+                        text=words,
+                        message_type=MessageType.TEXT,
+                        source=event.source,
+                        raw_message=event.raw_message,
+                        message_id=held.request_id,
+                        timestamp=datetime.datetime.now(datetime.timezone.utc),
+                    )
+                )
+            finally:
+                _HANDING_OVER.reset(token)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Agent Workspace: couldn't ask again about %s: %r", held.request_id, error)
+            await self._finish(held, release="The agent hit an error and stopped.")
+            self._forget(held)
 
     async def _finish(self, held: Held, release: str) -> None:
         held.finished = True
@@ -2099,8 +2180,8 @@ def register(ctx):
         pii_safe=False,
         platform_hint=(
             "You are answering in Agent Workspace, a chat and task app shared by people and "
-            "agents. Markdown renders. Each message you get is one person's request in a "
-            "conversation; your last message of the turn is your answer. What was said "
+            "agents. Markdown renders. Each message you get was written in a conversation you "
+            "take part in; your last message of the turn is your answer. What was said "
             "there since your last turn comes above it as background, your own messages "
             "from other sessions included. People see your answer as you write it, and each "
             "tool you use as a step, so there's no need to announce them. When you need a "

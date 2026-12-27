@@ -11,6 +11,9 @@ import {
   WorkspaceChannel,
   askedMessage,
   background,
+  saidMeanwhile,
+  teamWords,
+  type ReplyOutcome,
   parseSettings,
   said,
   signStandard,
@@ -717,10 +720,12 @@ test('a question nobody answers, or stopped, is null', async () => {
 })
 
 test('every agent reads the same, whatever runs it', () => {
-  type Case = { name: string; me: string; mark: string | null; seen: string[]; claim: Claim; background: string | null; asked: string }
+  type Case = { name: string; me: string; mark: string | null; seen: string[]; claim: Claim; background: string | null; asked: string; team?: string; unsent?: ReplyOutcome; meanwhile?: string }
   const { cases } = JSON.parse(readFileSync(new URL('../../fixtures/reading/cases.json', import.meta.url), 'utf8')) as { cases: Case[] }
-  for (const { name, me, mark, seen, claim, background: expected, asked } of cases) {
+  for (const { name, me, mark, seen, claim, background: expected, asked, team, unsent, meanwhile } of cases) {
     assert.equal(background(claim, { mark, seen: new Set(seen) }, me), expected, name)
     assert.equal(said(askedMessage(claim)!), asked, name)
+    assert.equal(teamWords(claim), team ?? null, name)
+    if (unsent) assert.equal(saidMeanwhile(unsent), meanwhile, name)
   }
 })

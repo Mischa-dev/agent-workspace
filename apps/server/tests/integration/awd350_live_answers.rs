@@ -496,6 +496,12 @@ async fn a_tag_in_a_channel_brings_what_was_said_before_it() {
         return;
     };
     let rook = &world.agents["rook"];
+    // Only the tag asks it: what was said around it comes with that.
+    sqlx::query("UPDATE actors SET speaks_up = 'only_when_tagged' WHERE id = $1")
+        .bind(rook.actor)
+        .execute(world.pool())
+        .await
+        .expect("set when it speaks up");
     let (status, made) = op(
         &world,
         &world.owner,

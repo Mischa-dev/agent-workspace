@@ -41,6 +41,7 @@ from .channel import (
     unwrap,
     verify_push,
 )
+from .reading import optional, said_meanwhile
 
 __all__ = [
     "PUSH_TOLERANCE_SECONDS",
@@ -62,6 +63,7 @@ __all__ = [
     "parse_settings",
     "strip_leading_mentions",
     "RequestContext",
+    "NotSent",
     "asked",
     "Runner",
     "runner_settings_from_env",
@@ -318,9 +320,12 @@ class ReplyTools:
         client_request_id: str | None = None,
         also_answers: list[str] | None = None,
         review: dict[str, Any] | None = None,
+        check_first: bool = False,
     ) -> dict[str, Any]:
         """``final=False`` posts an interim message and keeps the claim. ``also_answers`` are
-        the other requests you hold that a final reply answers. ``review`` hands the work in."""
+        the other requests you hold that a final reply answers. ``review`` hands the work in.
+        ``check_first``: if others wrote since you last read, nothing is posted, the claim stays
+        yours and you get their words (``status`` "not_sent", ``saidSince``)."""
         args: dict[str, Any] = {"requestId": request_id, "generation": generation, "text": text}
         if final is not None:
             args["final"] = final
@@ -330,10 +335,17 @@ class ReplyTools:
             args["alsoAnswers"] = also_answers
         if review is not None:
             args["review"] = review
+        if check_first:
+            args["checkFirst"] = True
         return _unwrap(self.mcp.call_tool("reply_send", args)) or {}
 
-    def pass_(self, request_id: str, generation: int | None = None, reason: str | None = None) -> dict[str, Any]:
+    def pass_(
+        self, request_id: str, generation: int | None = None, reason: str | None = None, step_out: bool = False
+    ) -> dict[str, Any]:
+        """Stays quiet. ``step_out``: hear no more of this thread until someone names you there."""
         args: dict[str, Any] = {"requestId": request_id}
+        if step_out:
+            args["stepOut"] = True
         if generation is not None:
             args["generation"] = generation
         if reason:
@@ -494,6 +506,17 @@ class _Bell:
 # The runner
 
 
+class NotSent(Exception):
+    """An answer sent with ``check_first`` wasn't posted: others wrote first. The request is
+    still yours. ``words`` tells your agent what they said; ask it again, then ``reply`` with
+    what it says now, or ``pass_``."""
+
+    def __init__(self, outcome: Mapping[str, Any]) -> None:
+        super().__init__("others wrote first")
+        self.outcome = dict(outcome)
+        self.words = said_meanwhile(outcome)
+
+
 @dataclass
 class RequestContext:
     """One claimed request, and the calls that answer it."""
@@ -524,6 +547,12 @@ class RequestContext:
     @property
     def generation(self) -> int:
         return self.request["generation"]
+
+    @property
+    def optional(self) -> bool:
+        """Nobody asked this agent by name, so it may stay quiet: put ``reading.team_words(claim)``
+        above the message, and answer with ``check_first``."""
+        return optional(self.claim)
 
     @property
     def run_id(self) -> str | None:
@@ -688,10 +717,11 @@ class RequestContext:
         """One status line under the agent's name. Renews the lease."""
         self._tools.progress(self.request_id, self.generation, status)
 
-    def interim(self, text: str) -> None:
-        """A message that keeps the claim. It takes the place of what was streamed."""
+    def interim(self, text: str, check_first: bool = False) -> None:
+        """A message that keeps the claim. It takes the place of what was streamed.
+        ``check_first`` is ``reply``'s."""
         self._said()
-        self._tools.send(self.request_id, self.generation, text, final=False)
+        self._post(text, final=False, check_first=check_first)
         if self._words is not None:
             self._words.clear()
 
@@ -701,29 +731,47 @@ class RequestContext:
         also_answers: Iterable["RequestContext"] = (),
         changes: Iterable[str] | None = None,
         title: str | None = None,
+        check_first: bool = False,
     ) -> str | None:
         """The final answer. Closes the request, and the follow-ups it answers too. Gives the
         message's id.
 
         With ``changes``, a line for each thing that changed, it hands work in: whoever asked
         gets a card with Approve and Send back, and what they say comes to you as their next
-        message. ``title`` names the work; left out, the answer's first words do."""
-        self._done()
+        message. ``title`` names the work; left out, the answer's first words do.
+
+        With ``check_first``, raises ``NotSent`` instead of posting when others wrote here since
+        you last read. Use it when nobody asked you by name (``optional``)."""
+        if check_first:
+            self._said()
+        else:
+            self._done()
         others = [other.request_id for other in also_answers]
         review: dict[str, Any] | None = None
         if changes is not None:
             review = {"changes": [str(change) for change in changes][:MAX_CHANGES]}
             if title:
                 review["title"] = title
-        return self._tools.send(self.request_id, self.generation, text, also_answers=others, review=review).get("messageId")
+        answer = self._post(text, also_answers=others, review=review, check_first=check_first)
+        self._done()
+        return answer.get("messageId")
+
+    def _post(self, text: str, check_first: bool = False, **sent: Any) -> dict[str, Any]:
+        answer = self._tools.send(self.request_id, self.generation, text, check_first=check_first, **sent)
+        if check_first and answer.get("status") == "not_sent":
+            if self._words is not None:
+                self._words.clear()
+            raise NotSent(answer)
+        return answer
 
     def download(self, file_id: str) -> tuple[str, str, bytes]:
         """A file sent with a message: ``(name, content type, bytes)``."""
         return download(self._tools.mcp, file_id)
 
-    def pass_(self, reason: str | None = None) -> None:
+    def pass_(self, reason: str | None = None, step_out: bool = False) -> None:
+        """Stays quiet. ``step_out``: hear no more of this thread until someone names you there."""
         self._done()
-        self._tools.pass_(self.request_id, self.generation, reason)
+        self._tools.pass_(self.request_id, self.generation, reason, step_out)
 
     def release(self, reason: str) -> None:
         self._done()

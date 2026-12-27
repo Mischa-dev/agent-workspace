@@ -448,7 +448,7 @@ async fn create(
     .await?;
     Ok(match outcome {
         CreateWorkItemOutcome::Created { work_item_id, .. } => {
-            Box::pin(crate::pickups::task_changed(
+            Box::pin(crate::team::task_changed(
                 transaction,
                 actor.actor_id,
                 work_item_id,

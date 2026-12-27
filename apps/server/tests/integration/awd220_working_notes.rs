@@ -517,6 +517,8 @@ async fn a_note_reaches_who_it_answers_and_who_an_edit_names_and_is_never_chased
     // In a group, a note asks nobody until it names someone, an edit that
     // names them asks them, and the request is never chased.
     let group = world.conversations["ops"].clone();
+    let heard = asked(pool, rook).await;
+    assert_eq!(heard, 1, "Ben's question, which named nobody, and no note");
     let parked = call(
         app,
         codex,
@@ -524,7 +526,7 @@ async fn a_note_reaches_who_it_answers_and_who_an_edit_names_and_is_never_chased
         json!({"conversationId": group, "note": true, "text": "Parking the importer here."}),
     )
     .await;
-    assert_eq!(asked(pool, rook).await, 0);
+    assert_eq!(asked(pool, rook).await, heard);
     call(
         app,
         codex,
@@ -532,7 +534,7 @@ async fn a_note_reaches_who_it_answers_and_who_an_edit_names_and_is_never_chased
         json!({"messageId": parked["messageId"], "text": "Parking the importer here, @rook."}),
     )
     .await;
-    assert_eq!(asked(pool, rook).await, 1, "named by the edit");
+    assert_eq!(asked(pool, rook).await, heard + 1, "named by the edit");
     let chased = sqlx::query_scalar::<_, bool>(
         "SELECT bool_or(required OR claim_due_at IS NOT NULL) FROM reply_requests WHERE agent_actor_id = $1",
     )

@@ -24,7 +24,7 @@ import { useAutoMarkSeen } from './useAutoMarkSeen'
 import { ChannelDetails } from './ChannelDetails'
 import type { ChannelDetailsTab } from './channelDetailsTabs'
 import { ChannelMembers } from './ChannelMembers'
-import { AmbientAgentsDialog } from './AmbientAgentsDialog'
+import { AgentsHereDialog } from './AgentsHereDialog'
 import { MemoryDialog } from './MemoryDialog'
 import { useChannelTabs } from './ChannelTabs'
 import { ChannelTopicDialog } from './ChannelTopicDialog'
@@ -32,7 +32,7 @@ import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
 import { useConversationPanel } from './useConversationPanel'
 import { useConversationTimeline } from './useConversationTimeline'
-import { ReplyStatusList } from './ReplyStatus'
+import { ReplyStatusList, SeenBy } from './ReplyStatus'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { useConversationTools } from '../later/useConversationTools'
 import { useSidebarPlacement } from './useSidebarPlacement'
@@ -189,7 +189,7 @@ export function ChannelPage() {
   // Starring it, or keeping it in a section you named (C2.9).
   const placement = useSidebarPlacement(validBoundary ? channelId : '', useProjectExperience(projectId).shows('talk.sidebar_sections'))
   const [topicOpen, setTopicOpen] = useState(false)
-  const [ambientOpen, setAmbientOpen] = useState(false)
+  const [agentsHereOpen, setAgentsHereOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [joining, setJoining] = useState(false)
   const joinChannel = (join: boolean) => {
@@ -287,6 +287,7 @@ export function ChannelPage() {
     send: sender.send,
     showsAnswers: channelExperience.shows('talk.live_answers'),
     showsModes: channelExperience.shows('talk.while_working'),
+    showsSeen: channelExperience.shows('talk.seen_by'),
   })
   const archiveChannel = useArchiveConversation({
     conversationId: channelId,
@@ -426,7 +427,7 @@ export function ChannelPage() {
           ...(details.data?.canEdit ? [{ label: 'Topic and settings', icon: 'pencil' as const, onSelect: () => setTopicOpen(true) }] : []),
           ...(browseShown && details.data?.joined ? [{ label: 'Leave channel', icon: 'arrow-left' as const, onSelect: () => joinChannel(false) }] : []),
           ...(memoryShown && validBoundary ? [{ label: 'Memory…', icon: 'pencil' as const, onSelect: () => setMemoryOpen(true) }] : []),
-          ...(agentsShown && validBoundary ? [{ label: 'Ambient mode…', icon: 'users' as const, onSelect: () => setAmbientOpen(true) }] : []),
+          ...(agentsShown && validBoundary ? [{ label: 'What agents hear…', icon: 'users' as const, onSelect: () => setAgentsHereOpen(true) }] : []),
           ...placement.menu,
           ...tools.levelMenu,
           { separator: true as const },
@@ -449,7 +450,7 @@ export function ChannelPage() {
         title={name}
       />
       {placement.dialog}
-      {ambientOpen ? <AmbientAgentsDialog conversationId={channelId} onClose={() => setAmbientOpen(false)} open /> : null}
+      {agentsHereOpen ? <AgentsHereDialog conversationId={channelId} onClose={() => setAgentsHereOpen(false)} open /> : null}
       {memoryOpen ? <MemoryDialog conversationId={channelId} onClose={() => setMemoryOpen(false)} open /> : null}
       {topicOpen && details.data ? (
         <ChannelTopicDialog
@@ -551,15 +552,14 @@ export function ChannelPage() {
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []
             const requests = entry.message && !entry.message.removed ? (agents.requestsByMessage.get(entry.message.id) ?? []) : []
-            const pickup = entry.message && !entry.message.removed ? agents.pickupsByMessage.get(entry.message.id) : undefined
             return [
-              requests.length || pickup ? (
+              agents.seen && agents.seen.messageId === entry.message?.id ? <SeenBy agents={agents.seen.agents} key="seen" /> : null,
+              requests.length ? (
                 <ReplyStatusList
                   conversationId={channelId}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
-                  pickup={pickup}
                   requests={requests}
                 />
               ) : null,
