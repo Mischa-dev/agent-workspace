@@ -11,12 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from agent_workspace_runner import ChannelRefused, McpError, RequestContext, Runner, ToolError, reply_request_id
+from agent_workspace_runner import ChannelRefused, McpError, NotSent, RequestContext, Runner, ToolError, reply_request_id
+from agent_workspace_runner.reading import LOOKS, says_nothing
 
 from .process import ProgramError
 from .programs.base import PERMISSIONS, CannotResume, Found, Program, Session, Setup
 from .state import AgentHome, slug
-from .talk import NOTHING, Talk, prompt_of, split_answer, standing_words
+from .talk import Talk, prompt_of, split_answer, standing_words
 
 #: A session nobody has written to for this long is closed; it is picked up
 #: again from the program's own history.
@@ -187,28 +188,37 @@ class LinkedAgent:
 
     def _answer(self, conversation: Conversation, context: RequestContext) -> None:
         talk = Talk(context)
-        try:
-            text = self._turn(conversation, context, talk)
-        except ProgramError as error:
-            if not context.stopped.is_set():
-                context.release(str(error)[:500] or f"{self.program.title} couldn't answer.")
-            return
-        if context.stopped.is_set():
-            return
-        if not context.request.get("required", True) and (not text or NOTHING in text[:100]):
-            context.pass_()
-            return
-        parts = split_answer(text) or ["I finished, and have nothing to add."]
-        try:
-            for part in parts[:-1]:
-                context.interim(part)
-            context.reply(parts[-1])
-        except ToolError as error:
-            # Stopped or taken over while it was being written.
-            if error.retryable:
-                raise
+        meanwhile = None
+        for look in range(LOOKS + 1):
+            try:
+                text = self._turn(conversation, context, talk, meanwhile)
+            except ProgramError as error:
+                if not context.stopped.is_set():
+                    context.release(str(error)[:500] or f"{self.program.title} couldn't answer.")
+                return
+            if context.stopped.is_set():
+                return
+            if context.optional and (not text or says_nothing(text)):
+                context.pass_()
+                return
+            parts = split_answer(text) or ["I finished, and have nothing to add."]
+            # What nobody asked it by name gives way to whoever answered
+            # meanwhile: it hears what they said, and decides again.
+            check = context.optional and look < LOOKS
+            try:
+                for index, part in enumerate(parts[:-1]):
+                    context.interim(part, check_first=check and not index)
+                context.reply(parts[-1], check_first=check and len(parts) == 1)
+                return
+            except NotSent as unsent:
+                meanwhile = unsent.words
+            except ToolError as error:
+                # Stopped or taken over while it was being written.
+                if error.retryable:
+                    raise
+                return
 
-    def _turn(self, conversation: Conversation, context: RequestContext, talk: Talk) -> str:
+    def _turn(self, conversation: Conversation, context: RequestContext, talk: Talk, meanwhile: Optional[str]) -> str:
         setup = self.setup(context.claim)
         asked = str(context.request.get("messageId") or "")
         kept = self.home.sessions().get(conversation.id) or {}
@@ -224,7 +234,9 @@ class LinkedAgent:
                     conversation.session = self.program.session(self.found, setup, resume)
                     conversation.setup = setup
                 session = conversation.session
-                prompt = prompt_of(context.claim, self._me(), None if fresh else kept.get("lastSeen"))
+                prompt = meanwhile or prompt_of(context.claim, self._me(), None if fresh else kept.get("lastSeen"))
+                if meanwhile and fresh:
+                    prompt = f"{prompt_of(context.claim, self._me(), None)}\n\n{meanwhile}"
                 text = session.turn(prompt, talk).strip()
                 break
             except CannotResume:

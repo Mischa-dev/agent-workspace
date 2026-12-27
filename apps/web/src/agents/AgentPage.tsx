@@ -49,19 +49,19 @@ type SpeaksUp = 'when_asked' | 'joins_in' | 'only_when_tagged'
 
 const SPEAKS_UP: { value: SpeaksUp; label: string; description: string }[] = [
   {
-    value: 'when_asked',
-    label: 'When asked',
-    description: 'Answers DMs, mentions, groups it is in, and threads it is already working in. Takes its turn at messages and tasks nobody was named for. The usual choice.',
+    value: 'joins_in',
+    label: 'Part of the team',
+    description: 'Hears what people write in the projects it works in and decides for itself: answers, takes the work, or stays quiet. The usual choice.',
   },
   {
-    value: 'joins_in',
-    label: 'Joins in',
-    description: 'Also hears every new message in the channels of projects it works in, and speaks up when it has something useful.',
+    value: 'when_asked',
+    label: 'When it’s involved',
+    description: 'Hears DMs, mentions, groups it is in, and threads and tasks it is already part of. Nothing else reaches it.',
   },
   {
     value: 'only_when_tagged',
-    label: 'Only when tagged',
-    description: 'Only answers DMs and messages that name it, and is never offered work. Quietest; good for agents that cost a lot to run.',
+    label: 'Only when called',
+    description: 'Hears DMs and messages that name it, and nothing else. Good for a personal agent, or one that costs a lot to run.',
   },
 ]
 

@@ -1,7 +1,7 @@
 import { memoryKeys } from '../../memory/keys'
 import { laterKeys } from '../../later/keys'
 import type { RealtimeEnvelope } from '../realtimeModel'
-import { conversation, conversationThing, direct, inbox, linksOfMessage, offeredTasks, opAnswers, payloadId, rail, references, room, search, sidebar, sidebarSections, threads, type Handler, type HandlerContext, type Touch } from './touches'
+import { conversation, conversationThing, direct, inbox, linksOfMessage, opAnswers, payloadId, rail, references, room, search, sidebar, sidebarSections, threads, type Handler, type HandlerContext, type Touch } from './touches'
 
 // Chat's events (conversation.* and message.*). They name the conversation but not
 // its kind or parent, so where that matters the handler asks the cache: a
@@ -80,7 +80,6 @@ const replyRequests: Handler = (event) => {
     opAnswers('working_list'),
     opAnswers('request_list'),
     // Whose turn it is to take a task.
-    offeredTasks,
     // An open "Why?" for a message here says what became of its request.
     {
       id: `op:reply_reason_get:${id}`,

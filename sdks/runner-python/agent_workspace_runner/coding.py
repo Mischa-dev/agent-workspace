@@ -28,7 +28,7 @@ import time
 import urllib.parse
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
-from . import MAX_ANSWER_CHARS, RENEW_SECONDS, VERSION, RequestContext, reading, strip_leading_mentions
+from . import MAX_ANSWER_CHARS, RENEW_SECONDS, VERSION, NotSent, RequestContext, reading, strip_leading_mentions
 from .channel import unwrap
 
 __all__ = ["CodingAgent"]
@@ -100,8 +100,9 @@ class CodingAgent:
         for followup in later:
             self(followup)
 
-    def _answer(self, request: RequestContext, place: str) -> list[RequestContext]:
-        """One turn of the program. Gives the follow-ups that need a turn of their own."""
+    def _answer(self, request: RequestContext, place: str, words: str | None = None, looks: int = 0) -> list[RequestContext]:
+        """One turn of the program. Gives the follow-ups that need a turn of their own.
+        ``words``: what others said meanwhile, when its answer to this wasn't posted."""
         bound = request.claim.get("session") or {}
         session = self._sessions.get(place)
         if session is None and bound.get("harness") in (None, request._harness):
@@ -113,7 +114,8 @@ class CodingAgent:
                 allowed = self._allowed.setdefault(place, set())
                 turn = self._turn(self, request, shown, attempt, allowed, files if sent else None)
                 request.on_followup(turn.hear)
-                turn.run(self._prompt(request, place if attempt else None, sent))
+                prompt = self._prompt(request, place if attempt else None, sent)
+                turn.run(words if words and attempt else f"{prompt}\n\n{words}" if words else prompt)
                 if not (turn.lost_session and attempt):
                     break
         if turn.session:
@@ -130,12 +132,21 @@ class CodingAgent:
             for each in reversed(asked):
                 each.release(_cut(_one_line(turn.error), 300))
             return later
-        *before, last = _pieces(shown.answer(turn.answer))
-        for piece in before:
-            request.interim(piece)
-        message = request.reply(last, also_answers=joined)
         for each in asked:
             self._known.saw(place, each.request.get("messageId"), caught_up=each is request)
+        answer = shown.answer(turn.answer)
+        if request.optional and not joined and reading.says_nothing(answer):
+            request.pass_()
+            return later
+        *before, last = _pieces(answer)
+        # What nobody asked it by name gives way to whoever answered meanwhile.
+        look = request.optional and not joined and looks < reading.LOOKS
+        try:
+            for index, piece in enumerate(before):
+                request.interim(piece, check_first=look and not index)
+            message = request.reply(last, also_answers=joined, check_first=look and not before)
+        except NotSent as unsent:
+            return later + self._answer(request, place, unsent.words, looks + 1)
         self._known.saw(place, message)
         return later
 
@@ -149,6 +160,7 @@ class CodingAgent:
         said = strip_leading_mentions(reading.said(asked)) if asked else request.prompt
         quoted = reading.quoted_message(claim)
         parts = [
+            reading.team_words(claim),
             reading.background(claim, mark, seen, self._me),
             f"[It replies to this message from {quoted.get('author') or 'someone'}]\n{reading.said(quoted)}" if quoted else None,
             f"[Files sent with it]\n{chr(10).join(sent)}" if sent else None,

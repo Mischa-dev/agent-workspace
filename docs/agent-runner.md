@@ -110,8 +110,9 @@ Call `reply_claim` with the `requestId`. It returns:
   `attachments` (`file_get` opens one by its `fileId`), what it replies to and
   what it forwards. One marked `interim` is a line an agent posted while it
   worked. A message can be files alone.
-- `channelMessages`: for a tag in a channel, what was said in the channel just
-  before it, so "this" means something. Your answer goes in the thread.
+- `channelMessages`: in a channel, what was said just before it, so "this"
+  means something, each with the latest `answers` from its thread. Your answer
+  goes in the thread.
 - `instructions`: what's expected for this kind of request.
 
 Claiming starts a 15-minute lease. Report progress, post an interim message
@@ -175,13 +176,33 @@ answer ("Worked 2m, 6 steps").
   (a plan, a pull request link). The claim stays yours.
 - `reply_send(requestId, generation, text)`: the final answer. It closes the
   request.
-- `reply_pass` (optional requests only, such as follow-ups and group
-  messages): nothing to add. Posts nothing.
+- `reply_pass` (optional requests only): you read it and stay quiet. Posts
+  nothing; `reason` is there for people who look it up. `stepOut: true`
+  leaves the whole thread until someone names you there.
 - `reply_release(requestId, generation, reason)`: you can't do it. People see
   the reason and can ask again.
 
 Every call is safe to retry: `reply_send` derives its retry key from the
 request, the generation and (for interim messages) the text.
+
+### When nobody named you
+
+Most of what an agent hears asks it nothing by name: `required: false`, often
+with `askedBecause: "joins_in"`. Every agent there got the same message at
+the same moment, and each decides whether to speak. A runner has three things
+to do, and the kits in `sdks/` have a call for each:
+
+1. Give the agent the claim's `instructions` and `teammates` with the
+   message (`reading.team_words(claim)`, `teamWords(claim)`), and let it stay
+   quiet: an answer of only `NOTHING_TO_ADD` means `reply_pass`.
+2. Send the answer with `checkFirst: true`. If someone wrote first, you get
+   `status: "not_sent"` with `saidSince`, and nothing was posted.
+3. Then show the agent what they said (`reading.said_meanwhile(outcome)`,
+   `saidMeanwhile(outcome)`) and let it decide again. The claim is still
+   yours. After two such looks, send what it says.
+
+A runner that skips this answers every message in every channel it can see.
+If yours can't do it yet, set the agent to `when_asked`.
 
 ## 4. Follow-ups
 

@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery } from '../api/ops'
-import { Button, Dots, Icon, describeError, formatRelative } from '../ui'
+import { Avatar, Button, Dots, Icon, describeError, formatRelative } from '../ui'
 import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyRequests } from './replyStatusModel'
-import type { Pickup, ReplyRequest } from './types'
+import type { QuietAgent, ReplyRequest } from './types'
 import '../styles/conversation.css'
 
 const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
@@ -26,7 +26,6 @@ export function ReplyStatusList({
   conversationId,
   onRetry,
   onStop,
-  pickup,
   requests,
 }: {
   /** Where the message is, for "Why?". Without it, no "Why?". */
@@ -34,26 +33,13 @@ export function ReplyStatusList({
   onRetry: (requestId: string) => unknown
   /** Without it, no Stop button (people who can't post here can't stop agents). */
   onStop?: (requestId: string) => Promise<unknown>
-  /** The message names nobody: whether an agent is still being found for it. */
-  pickup?: Pickup
   requests: ReplyRequest[]
 }) {
   const [busy, setBusy] = useState<{ requestId: string; action: 'stop' | 'retry' } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const visible = requests.filter((request) => request.status !== 'replied' && !quietReplyRequest(request))
-  if (!visible.length) {
-    return pickup ? (
-      <div className="aw-replies">
-        <div className="aw-reply">
-          {pickup.state === 'open' ? <Dots /> : <Icon className="aw-reply__icon" name="clock" size={14} />}
-          <span className="aw-reply__text" role="status">
-            {pickup.state === 'open' ? 'Finding someone for this' : 'No agent took this. Tag one to ask it.'}
-          </span>
-        </div>
-      </div>
-    ) : null
-  }
+  if (!visible.length) return null
   const run = (requestId: string, action: 'stop' | 'retry', request: () => unknown, failure: string) => {
     setBusy({ requestId, action })
     setError(null)
@@ -102,6 +88,39 @@ export function ReplyStatusList({
         </li>
       ) : null}
     </ul>
+  )
+}
+
+/**
+ * Under the latest message when nobody answered it: which agents read it.
+ * Opens to why each stayed quiet, in its own words, so silence is never a
+ * mystery and never a message.
+ */
+export function SeenBy({ agents }: { agents: QuietAgent[] }) {
+  const [open, setOpen] = useState(false)
+  if (!agents.length) return null
+  const names = agents.map((agent) => agent.name)
+  const who = names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names[0]}, ${names[1]} and ${names.length - 2} more`
+  return (
+    <div className="aw-seenby" data-part="seen-by">
+      <button aria-expanded={open} className="aw-seenby__toggle" onClick={() => setOpen(!open)} type="button">
+        <span aria-hidden="true" className="aw-seenby__faces">
+          {agents.slice(0, 3).map((agent) => (
+            <Avatar key={agent.agentId} kind="agent" name={agent.name} seed={agent.agentId} size={16} />
+          ))}
+        </span>
+        Seen by {who}
+      </button>
+      {open ? (
+        <ul className="aw-seenby__why">
+          {agents.map((agent) => (
+            <li key={agent.agentId}>
+              <strong>{agent.name}</strong> {agent.reason ?? 'had nothing to add'}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }
 

@@ -653,9 +653,8 @@ struct TimelineResponse {
     requests: Vec<crate::requests::RequestForReader>,
     capabilities: ConversationCapabilities,
     reply_requests: Vec<ReplyRequestView>,
-    /// Messages that name nobody and still wait for someone, or that nobody
-    /// took.
-    pickups: Vec<crate::pickups::PickupView>,
+    /// Who read the latest messages that name nobody and had nothing to add.
+    stayed_quiet: Vec<crate::team::QuietView>,
     agent_turns_remaining: Option<i32>,
 }
 
@@ -1276,11 +1275,11 @@ pub(crate) async fn thread_summaries(
           AND conversation_visible_to(thread.id, $2)
           AND ($3::text IS NULL OR lower(thread.thread_status) = lower($3))
           AND ($4 OR thread.archived_at IS NULL)
-          AND {not_only_looked}
+          AND {something_said}
         ORDER BY COALESCE(last_entry.created_at, thread.created_at) DESC, thread.id
         LIMIT $5
         "#,
-        not_only_looked = crate::pickups::NOT_ONLY_LOOKED,
+        something_said = crate::team::SOMETHING_SAID,
     ))
     .bind(parent_id)
     .bind(viewer_actor_id)
@@ -1501,7 +1500,7 @@ pub(crate) struct MessageCommandActor {
     /// the proof, and a worker gets message sending delegated for it.
     pub(crate) run_id: Option<Uuid>,
     /// The server says it in the account's name because of something the
-    /// account did (`pickups::note`): nobody signed in for it, whatever kind
+    /// account did (`team::tasks`): nobody signed in for it, whatever kind
     /// of account it is. What its role lets it post still holds. Never set
     /// from a call.
     pub(crate) spoken_for: bool,
@@ -2815,8 +2814,8 @@ async fn conversation_timeline(
     let capabilities = conversation_capabilities(&principal, &conversation)?;
     let (reply_requests, remaining) =
         replies::timeline_requests(&state.pool, conversation.id, principal.actor_id).await?;
-    let pickups =
-        crate::pickups::in_conversation(&state.pool, conversation.id, principal.actor_id).await?;
+    let stayed_quiet =
+        crate::team::stayed_quiet(&state.pool, conversation.id, principal.actor_id).await?;
     // Only groups (and threads under them) have turns.
     let agent_turns_remaining =
         matches!(conversation.effective_kind(), "dm" | "group").then_some(remaining);
@@ -2832,7 +2831,7 @@ async fn conversation_timeline(
         requests,
         capabilities,
         reply_requests,
-        pickups,
+        stayed_quiet,
         agent_turns_remaining,
     }))
 }
@@ -3345,7 +3344,7 @@ async fn project_conversation_sidebar(
         ) latest_run ON true
         WHERE thread.project_id = $1
           AND thread.kind = 'thread'
-          AND {not_only_looked}
+          AND {something_said}
           AND ($3 OR (thread.archived_at IS NULL AND parent.archived_at IS NULL))
           AND conversation_visible_to(thread.id, $2)
         ORDER BY latest_activity_sequence DESC, thread.id DESC
@@ -3353,7 +3352,7 @@ async fn project_conversation_sidebar(
         "#,
         last_entry = crate::runs::sql::last_entry_sequence("run.id"),
         newest_run = crate::runs::sql::newest_in("thread.id"),
-        not_only_looked = crate::pickups::NOT_ONLY_LOOKED,
+        something_said = crate::team::SOMETHING_SAID,
     ))
     .bind(project_id)
     .bind(principal.actor_id)

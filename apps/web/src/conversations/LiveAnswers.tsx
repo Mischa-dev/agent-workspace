@@ -52,7 +52,7 @@ function useSeconds(from: string | null | undefined) {
 }
 
 /** What a live answer needs to know of its request. */
-export type AnswerInProgress = Pick<ReplyRequest, 'id' | 'agent' | 'generation' | 'draft' | 'progress' | 'steps' | 'stepCount' | 'claimedAt'>
+export type AnswerInProgress = Pick<ReplyRequest, 'id' | 'agent' | 'generation' | 'draft' | 'progress' | 'steps' | 'stepCount' | 'claimedAt' | 'because'>
 
 /**
  * One agent answering now: who it is, one line saying what it is doing,
@@ -83,14 +83,17 @@ export function LiveAnswer({
     },
     heard,
   )
-  const words = useFlowing(now.text)
+  // Nobody asked it by name, so it may still give way to someone who answers
+  // first: that it is typing shows, what it is typing doesn't.
+  const typing = request.because === 'joins_in' && Boolean(now.text)
+  const words = useFlowing(typing ? '' : now.text)
   const seconds = useSeconds(request.claimedAt)
   const [open, setOpen] = useState(stepsOpen)
   const [stopping, setStopping] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const steps = useId()
   const { agent } = request
-  const doing = asks === 'you' ? 'Needs your answer' : asks === 'someone' ? 'Waiting for an answer' : (now.doing ?? 'Working')
+  const doing = asks === 'you' ? 'Needs your answer' : asks === 'someone' ? 'Waiting for an answer' : (now.doing ?? (typing ? 'Typing' : 'Working'))
   const facts = [seconds === null || seconds < 3 ? null : workedFor(seconds), now.stepCount ? countLabel(now.stepCount, 'step') : null].filter(Boolean)
   const line = (
     <>

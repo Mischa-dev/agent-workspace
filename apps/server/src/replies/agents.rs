@@ -675,14 +675,15 @@ impl Operation for ReplyReasonGet {
         let tx = call.tx().await?;
         let conversation =
             crate::conversations::seen_conversation(tx, viewer, conversation_id).await?;
-        let (author, mentioned, note, reply_to) =
-            sqlx::query_as::<_, (Uuid, Vec<Uuid>, bool, Option<Uuid>)>(
+        let (author, mentioned, note, reply_to, by_hand) =
+            sqlx::query_as::<_, (Uuid, Vec<Uuid>, bool, Option<Uuid>, bool)>(
                 r#"
                 -- visibility: a message of the conversation just checked for the viewer
                 SELECT message.author_actor_id,
                        COALESCE(array_agg(mention.actor_id)
                                 FILTER (WHERE mention.actor_id IS NOT NULL), '{}'),
-                       message.register = 'note', message.reply_to_message_id
+                       message.register = 'note', message.reply_to_message_id,
+                       NOT message.automated AND message.via_oauth_grant_id IS NULL
                 FROM messages message
                 LEFT JOIN message_mentions mention ON mention.message_id = message.id
                 WHERE message.id = $1 AND message.conversation_id = $2
@@ -765,7 +766,7 @@ impl Operation for ReplyReasonGet {
                     asker: None,
                     while_working: None,
                     hand_off: false,
-                    by_hand: false,
+                    by_hand,
                 };
                 // A tag of one that answers by a run made a launch instead.
                 if let Some(launch) = launch_of(tx, message_id, agent).await? {
@@ -906,9 +907,11 @@ fn because_words(because: Because) -> &'static str {
         Because::Named => "the message names it",
         Because::Group => "a group message for everyone in it",
         Because::FollowUp => "a follow-up in a thread it is working in",
-        Because::JoinsIn => "it joins in on new posts here",
+        Because::JoinsIn => "it names nobody, so every agent here heard it",
         Because::Note => "a working note addressed to it",
-        Because::Offered => "nobody was named, and it was its turn to look",
+        Because::Ready => "the task was ready and nobody had it",
+        Because::Check => "the work was finished and could do with a second look",
+        Because::Notice => "it concerns a task it manages, holds or made",
     }
 }
 
@@ -926,7 +929,7 @@ fn skip_words(skip: Skip) -> &'static str {
         }
         Skip::NotAddressed => "the message wasn't for it. Name it to ask it.",
         Skip::OnlyWhenTagged => "it speaks only when named. Name it to ask it.",
-        Skip::CoolingDown => "it answered here a moment ago, so it waited before joining in.",
+        Skip::SteppedOut => "it said this thread isn't for it. Name it to bring it back.",
     }
 }
 
@@ -996,7 +999,7 @@ mod tests {
             Skip::ChainLimit,
             Skip::NotAddressed,
             Skip::OnlyWhenTagged,
-            Skip::CoolingDown,
+            Skip::SteppedOut,
         ] {
             assert!(skip_words(skip).ends_with('.'));
         }
