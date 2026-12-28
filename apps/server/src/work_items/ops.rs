@@ -223,9 +223,34 @@ impl Operation for TaskCreate {
             ))?),
         };
         let written = task_commands::create(call.state, call.ctx, space, &input).await?;
+        if let Some(task) = written.task_id() {
+            // The task stands either way: a link that fails is only logged.
+            if let Err(error) =
+                attach_where_asked(call.state, task, call.ctx.caller.account_id).await
+            {
+                tracing::warn!(
+                    category = error.log_category(),
+                    "a task's thread wasn't attached"
+                );
+            }
+        }
         settled(call, &written);
         Ok(written)
     }
+}
+
+async fn attach_where_asked(
+    state: &crate::AppState,
+    task: uuid::Uuid,
+    account: uuid::Uuid,
+) -> Result<(), crate::error::AppError> {
+    if crate::access::acting::current().answering.is_none() {
+        return Ok(());
+    }
+    let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    crate::team::tasks::attach_where_asked(&mut transaction, task, account).await?;
+    transaction.commit().await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

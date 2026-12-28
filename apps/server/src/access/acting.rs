@@ -20,6 +20,8 @@ pub struct Acting {
     pub run: Option<Uuid>,
     /// The operation's request id (`Idempotency-Key`, `clientRequestId`).
     pub request_id: Option<Arc<str>>,
+    /// The reply request the call says it is made for (`context`).
+    pub answering: Option<Uuid>,
 }
 
 tokio::task_local! {
@@ -44,12 +46,19 @@ impl Acting {
             requested_by: caller.requested_by,
             run: caller.run_id,
             request_id: None,
+            answering: None,
         }
     }
 
     /// The same, for the operation's request id.
     pub fn for_request(mut self, request_id: Option<&str>) -> Self {
         self.request_id = request_id.map(Arc::from);
+        self
+    }
+
+    /// The same, made for a reply request addressed to the caller.
+    pub fn answering(mut self, reply_request: Option<Uuid>) -> Self {
+        self.answering = reply_request;
         self
     }
 }

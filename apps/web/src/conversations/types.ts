@@ -236,8 +236,8 @@ export type ConversationTimelinePage = {
   /** Which agents have been asked to answer, and how it's going. A thread also
    * lists the channel tags answered in it. */
   replyRequests: ReplyRequest[]
-  /** Who read the latest messages that name nobody and had nothing to add. */
-  stayedQuiet: QuietAgent[]
+  /** Who heard the latest messages that name nobody and said nothing about them so far. */
+  heard: HeardAgent[]
   /** Questions and approvals raised here: the open ones and the latest settled. */
   requests: ConversationRequest[]
   /** Groups: agent messages left before a person has to say Continue. */
@@ -270,11 +270,12 @@ export type ReplyRequestStatus =
   /** A tag asked for a run that never started; `reason` says why. */
   | 'not_started'
 
-/** An agent that read a message that names nobody and stayed quiet. */
-export type QuietAgent = {
+/** An agent that heard a message that names nobody: still reading it, or with nothing to add. */
+export type HeardAgent = {
   messageId: string
   agentId: string
   name: string
+  state: 'reading' | 'quiet'
   /** Why, in its own words. */
   reason: string | null
 }
@@ -295,8 +296,10 @@ export type ReplyRequest = {
   agentLastSeenAt: string | null
   /** While it waits: whether the agent can pick it up at all. */
   agentReach?: AgentReachKey | null
-  /** A channel tag is answered in this thread, once the agent picks it up. */
+  /** The thread under a channel message, once the agent picks it up. */
   threadId?: string | null
+  /** Where its work shows and its answer goes: the channel, or that thread once it is in use. */
+  answersIn?: string | null
   /** A follow-up queued behind the request the agent is working on. */
   followsRequestId?: string | null
   /** Still waiting past the time to pick it up: nobody has. */

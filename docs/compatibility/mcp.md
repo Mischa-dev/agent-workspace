@@ -429,7 +429,9 @@ What a runner sees is in [agent-runner.md](../agent-runner.md).
 
 Behavior changes:
 
-- A person's @mention of an agent in a project channel is answered in a
+- (Since December 27, 2026 a short answer is posted in the channel instead,
+  and `reply_send` takes `place`: see [agent-runner.md](../agent-runner.md).)
+  A person's @mention of an agent in a project channel is answered in a
   thread started from that message. `reply_claim` starts the thread (or uses
   the one already started from it), and its `request.replyConversationId`
   says where `reply_send` posts. DMs, groups and their threads still answer

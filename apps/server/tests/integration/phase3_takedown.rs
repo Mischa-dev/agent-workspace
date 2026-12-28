@@ -70,8 +70,8 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
     assert_eq!(status, StatusCode::CREATED, "{pasted}");
     let pasted_id = pasted["message"]["id"].as_str().expect("paste").to_owned();
 
-    // Mara answers by asking for it to be taken down, and a thread is
-    // started from the paste, named after its first line.
+    // Mara answers in the thread, by asking for it to be taken down; the
+    // thread is started from the paste, named after its first line.
     let inbox = mara("inbox_list", json!({})).await;
     let request = inbox["value"]["requests"][0]["requestId"].clone();
     assert!(request.is_string(), "{inbox}");
@@ -82,6 +82,7 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
         json!({
             "requestId": request,
             "generation": claim["value"]["request"]["generation"],
+            "place": "thread",
             "text": "That message has a live token in it. Could an owner take it down? Bob, please rotate it."
         }),
     )
@@ -187,7 +188,7 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
         let tombstone = item(&read, &pasted_id);
         assert_eq!(tombstone["removed"], true, "{tombstone}");
         assert_eq!(tombstone["text"], "", "{tombstone}");
-        // A tag in a channel is answered in the thread started from it.
+        // Mara answered in the thread started from the paste.
         let thread_read = tool(
             app,
             token_,

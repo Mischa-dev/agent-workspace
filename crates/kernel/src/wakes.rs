@@ -156,7 +156,8 @@ pub struct Candidate {
     pub works_here: bool,
     pub named: bool,
     /// The message answers one this account wrote: a working note replying
-    /// to it, or the answer to what it asked.
+    /// to it, or the answer to what it asked. In a channel, also a reply to
+    /// what it said there, or what the person it just answered writes next.
     pub answers_its_message: bool,
     /// It has a request open in this thread, or wrote one of its latest
     /// messages.
@@ -408,7 +409,11 @@ pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
             // with every comment.
             let for_it = !message.author_answers || candidate.answers_its_message;
             let part_of_it = candidate.working_in_thread || candidate.has_the_task;
-            if matches!(message.place, Place::Thread) && part_of_it && for_it {
+            // A short answer stands in the channel itself, so what is said
+            // back to it there is a follow-up as it would be in a thread.
+            let said_back =
+                matches!(message.place, Place::Channel) && candidate.answers_its_message;
+            if said_back || (matches!(message.place, Place::Thread) && part_of_it && for_it) {
                 return Outcome::Ask {
                     required: false,
                     because: Because::FollowUp,
@@ -516,6 +521,44 @@ mod tests {
             ),
             follow_up
         );
+    }
+
+    #[test]
+    fn what_is_said_back_to_an_answer_in_a_channel_reaches_who_gave_it() {
+        let answered = Candidate {
+            answers_its_message: true,
+            speaks_up: SpeaksUp::WhenAsked,
+            ..member()
+        };
+        let follow_up = Outcome::Ask {
+            required: false,
+            because: Because::FollowUp,
+        };
+        let channel = message(Place::Channel);
+        assert_eq!(decide(&channel, &answered), follow_up);
+        assert_eq!(decide(&from_an_agent(Place::Channel), &answered), follow_up);
+        // Naming someone else is for them, and a setting still counts.
+        let naming = Message {
+            names_anyone: true,
+            ..channel
+        };
+        assert_eq!(
+            decide(&naming, &answered),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        let quiet = Candidate {
+            speaks_up: SpeaksUp::OnlyWhenTagged,
+            ..answered
+        };
+        assert_eq!(
+            decide(&channel, &quiet),
+            Outcome::Skip(Skip::OnlyWhenTagged)
+        );
+        let over = Message {
+            within_limits: false,
+            ..channel
+        };
+        assert_eq!(decide(&over, &answered), Outcome::Skip(Skip::ChainLimit));
     }
 
     #[test]

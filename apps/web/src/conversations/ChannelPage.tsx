@@ -32,7 +32,7 @@ import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
 import { useConversationPanel } from './useConversationPanel'
 import { useConversationTimeline } from './useConversationTimeline'
-import { ReplyStatusList, SeenBy } from './ReplyStatus'
+import { HeardBy } from './ReplyStatus'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { useConversationTools } from '../later/useConversationTools'
 import { useSidebarPlacement } from './useSidebarPlacement'
@@ -552,11 +552,12 @@ export function ChannelPage() {
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []
             const requests = entry.message && !entry.message.removed ? (agents.requestsByMessage.get(entry.message.id) ?? []) : []
+            const heard = agents.seen && agents.seen.messageId === entry.message?.id ? agents.seen.agents : []
             return [
-              agents.seen && agents.seen.messageId === entry.message?.id ? <SeenBy agents={agents.seen.agents} key="seen" /> : null,
-              requests.length ? (
-                <ReplyStatusList
+              requests.length || heard.length ? (
+                <HeardBy
                   conversationId={channelId}
+                  heard={heard}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}

@@ -2074,10 +2074,14 @@ pub(crate) struct SkillLine {
     pub name: String,
     /// When to use it.
     pub description: String,
-    pub page_id: String,
+    /// The page it is written on. Missing for one that comes with the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<String>,
     pub title: String,
-    pub version: i64,
-    pub updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     /// Not touched in months: check it's still right before relying on it.
     pub stale: bool,
 }
@@ -2095,14 +2099,55 @@ pub(crate) fn skill_lines(pages: Vec<memory::PageSummary>) -> Vec<SkillLine> {
             Some(SkillLine {
                 name: memory::skill_name(&page.title),
                 description: page.skill_description?,
-                page_id: page.id.to_string(),
+                page_id: Some(page.id.to_string()),
                 title: page.title,
-                version: page.version,
-                updated_at: page.updated_at,
+                version: Some(page.version),
+                updated_at: Some(page.updated_at),
                 stale: page.stale,
             })
         })
         .collect()
+}
+
+/// The skills that come with the app (`packages/agent-plugin/skills`), for
+/// an agent that didn't install the plugin. A space's own skill of the same
+/// name comes before one.
+fn skills_of_the_app(own: &[SkillLine]) -> Vec<SkillLine> {
+    crate::agent_plugin::skills()
+        .filter(|(name, _)| own.iter().all(|line| line.name != *name))
+        .filter_map(|(name, text)| {
+            let (description, _) = crate::agent_plugin::skill_parts(text)?;
+            Some(SkillLine {
+                name: name.to_owned(),
+                description: description.to_owned(),
+                page_id: None,
+                title: name.to_owned(),
+                version: None,
+                updated_at: None,
+                stale: false,
+            })
+        })
+        .collect()
+}
+
+/// A skill that comes with the app, by name.
+pub(crate) fn skill_of_the_app(name: &str) -> Option<SkillValue> {
+    let wanted = memory::skill_name(name);
+    let (name, text) = crate::agent_plugin::skills().find(|(name, _)| *name == wanted)?;
+    let (description, body) = crate::agent_plugin::skill_parts(text)?;
+    Some(SkillValue {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        body: body.to_owned(),
+        truncated: false,
+        page_id: None,
+        project_id: None,
+        version: None,
+        updated_at: None,
+        stale: false,
+        skill_md: text.to_owned(),
+        url: None,
+    })
 }
 
 pub(crate) async fn skill_list(
@@ -2126,7 +2171,12 @@ pub(crate) async fn skill_list(
         .await?;
         let skills = memory::list_skills(&state.pool, principal.project_id).await?;
         Ok::<_, AppError>(ToolResult::ok(SkillListValue {
-            skills: skill_lines(skills),
+            skills: {
+                let mut lines = skill_lines(skills);
+                let of_the_app = skills_of_the_app(&lines);
+                lines.extend(of_the_app);
+                lines
+            },
         }))
     }
     .await;
@@ -2138,7 +2188,8 @@ pub(crate) async fn skill_list(
 pub(crate) struct SkillGetArguments {
     // Read by the MCP middleware, which scopes the call to this project.
     #[allow(dead_code)]
-    /// The project. Needed with name; not with pageId.
+    /// The project, for one of its own skills by name. Not needed with
+    /// pageId, or for a skill that comes with the app.
     pub project_id: Option<String>,
     /// The skill's name, as skill_list shows it.
     pub name: Option<String>,
@@ -2155,16 +2206,23 @@ pub(crate) struct SkillValue {
     pub body: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
-    pub page_id: String,
-    pub project_id: String,
-    pub version: i64,
-    pub updated_at: String,
+    /// The page it is written on. This and the four like it are missing for
+    /// a skill that comes with the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub stale: bool,
     /// The same skill as a SKILL.md file, to save as
     /// `<skills folder>/<name>/SKILL.md` for a harness that loads skills from
     /// disk.
     pub skill_md: String,
-    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 /// A skill in the SKILL.md format: YAML front matter with the name and
@@ -2230,26 +2288,29 @@ pub(crate) async fn skill_get(
                 && !page.archived
                 && page.skill_description.is_some()
         }) else {
-            return Ok(ToolResult::not_found("That skill"));
+            return Ok(match arguments.name.as_deref().and_then(skill_of_the_app) {
+                Some(skill) => ToolResult::ok(skill),
+                None => ToolResult::not_found("That skill"),
+            });
         };
         let name = memory::skill_name(&page.title);
         let description = page.skill_description.clone().unwrap_or_default();
         let (body, truncated) = truncate_text(&page.body, PAGE_BODY_CHARACTERS);
         Ok::<_, AppError>(ToolResult::ok(SkillValue {
             skill_md: skill_md(&name, &description, &body),
-            url: link_url(
+            url: Some(link_url(
                 state,
                 None,
                 &crate::addresses::Target::page(page.project_id, page.id),
-            ),
+            )),
             name,
             description,
             body,
             truncated,
-            page_id: page.id.to_string(),
-            project_id: page.project_id.to_string(),
-            version: page.version,
-            updated_at: page.updated_at,
+            page_id: Some(page.id.to_string()),
+            project_id: Some(page.project_id.to_string()),
+            version: Some(page.version),
+            updated_at: Some(page.updated_at),
             stale: page.stale,
         }))
     }
