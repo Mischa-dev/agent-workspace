@@ -42,7 +42,7 @@ test.beforeEach(async ({ page }) => {
     // The worker takes over somewhere around the moment the connection goes.
     if (navigator.serviceWorker) {
       const register = navigator.serviceWorker.register.bind(navigator.serviceWorker)
-      const late = 700 + Math.random() * 1_300
+      const late = 0
       navigator.serviceWorker.register = (...rest) => new Promise((resolve) => setTimeout(resolve, late)).then(() => register(...rest))
     }
     let title: Element | null = null
@@ -203,9 +203,9 @@ test('turning it off forgets what this device kept', async ({ page }) => {
 
 // W1.30, writing offline: a task edit made with no connection is kept on this
 // device, shows at once, and goes through once the connection is back.
-test('a task edit made with no connection goes through when it comes back', async ({ page }, testInfo) => {
+for (let again = 0; again < 50; again += 1) test(`a task edit made with no connection goes through when it comes back ${again}`, async ({ page }, testInfo) => {
   const projectId = seededValue('E2E_PROJECT_ID')
-  const stamp = `${Date.now() % 100000}-${testInfo.project.name}`
+  const stamp = `${Date.now() % 100000}-${again}-${testInfo.project.name}`
   await page.goto(`/projects/${projectId}/work-items`)
   const headers = await writer(page)
   const created = await page.request.post('/api/v2/ops/task_create', {

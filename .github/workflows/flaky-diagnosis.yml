@@ -19,9 +19,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: a }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: b }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: c }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=20 -g "slash menu.*1440"', n: a }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=20 -g "slash menu.*1440"', n: b }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=20 -g "slash menu.*1440"', n: c }
+          - { slow: 1, pick: 'agent-work board-movement code-links conversation-review fields file-sources files forward-to-dm moved-addresses my-space offline -g "folds into one box|empty Ready column|at 1440px|desktop . inspect|390 px|at 1440|on a phone|desktop . forwards|private space leads|a task edit"', n: a }
+          - { slow: 1, pick: 'agent-work board-movement code-links conversation-review fields file-sources files forward-to-dm moved-addresses my-space offline -g "folds into one box|empty Ready column|at 1440px|desktop . inspect|390 px|at 1440|on a phone|desktop . forwards|private space leads|a task edit"', n: b }
     services:
       postgres:
         image: docker.io/library/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
