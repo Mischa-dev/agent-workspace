@@ -230,8 +230,17 @@ impl<'a> Writer<'a> {
                     (set != attribute.value).then_some(set)
                 }
                 "src" | "poster" | "data" => self.data(page, &attribute.value),
-                "href" | "xlink:href" if matches!(name, "link" | "image" | "use") => {
+                "href" | "xlink:href" if matches!(name, "link" | "image") => {
                     self.data(page, &attribute.value)
+                }
+                // Browsers draw no part of a `data:` picture this way.
+                "href" | "xlink:href" if name == "use" => {
+                    if let Address::File(path) = address(page, &attribute.value) {
+                        self.left_out.insert(format!(
+                            "the shapes used from {path}: put them in the page itself"
+                        ));
+                    }
+                    None
                 }
                 // A link someone follows: it stays, and one to another page
                 // of the bundle leads nowhere from here.
@@ -341,11 +350,7 @@ impl<'a> Writer<'a> {
                     return Some(String::new());
                 }
                 let css = self.css(&file, css, depth + 1);
-                Some(if conditions.is_empty() {
-                    css
-                } else {
-                    format!("@media {conditions} {{\n{css}\n}}")
-                })
+                Some(under(conditions, css))
             }
             Address::Inside => None,
             Address::Outside => {
@@ -365,8 +370,13 @@ impl<'a> Writer<'a> {
                     return None;
                 };
                 let kind = manifest::content_type(&path)?.replace("; ", ";");
+                // The part after `#` names a view of the picture.
+                let part = source
+                    .trim()
+                    .find('#')
+                    .map_or("", |at| &source.trim()[at..]);
                 Some(format!(
-                    "data:{kind};base64,{}",
+                    "data:{kind};base64,{}{part}",
                     base64::engine::general_purpose::STANDARD.encode(bytes)
                 ))
             }
@@ -548,6 +558,57 @@ fn without(tag: &str, attributes: &[Attribute], names: &[&str]) -> String {
     out
 }
 
+/// An imported stylesheet under what its `@import` asked for: a layer,
+/// then `supports(…)`, then media, in the order they are written.
+fn under(conditions: &str, css: String) -> String {
+    let mut rest = conditions.trim();
+    let mut around = Vec::new();
+    if find_ignoring_case(rest, "layer") == Some(0) {
+        let after = &rest["layer".len()..];
+        if after.starts_with('(') {
+            let end = parenthesis_end(after);
+            let name = after[1..end].trim_end_matches(')').trim();
+            around.push(format!("@layer {name}"));
+            rest = after[end..].trim_start();
+        } else if after.is_empty() || after.starts_with(char::is_whitespace) {
+            around.push("@layer".to_owned());
+            rest = after.trim_start();
+        }
+    }
+    if find_ignoring_case(rest, "supports(") == Some(0) {
+        let after = &rest["supports".len()..];
+        let end = parenthesis_end(after);
+        // A declaration keeps its parentheses, and a condition may have them.
+        around.push(format!("@supports {}", &after[..end]));
+        rest = after[end..].trim_start();
+    }
+    if !rest.is_empty() {
+        around.push(format!("@media {rest}"));
+    }
+    around
+        .into_iter()
+        .rev()
+        .fold(css, |css, rule| format!("{rule} {{\n{css}\n}}"))
+}
+
+/// Where the parenthesis `text` starts with is closed.
+fn parenthesis_end(text: &str) -> usize {
+    let mut open = 0usize;
+    for (at, letter) in text.char_indices() {
+        match letter {
+            '(' => open += 1,
+            ')' => {
+                open = open.saturating_sub(1);
+                if open == 0 {
+                    return at + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    text.len()
+}
+
 /// Text that can stand in a `style` element.
 fn style_text(css: &str) -> String {
     replace_ignoring_case(css, "</style", "<\\/style")
@@ -654,6 +715,57 @@ mod tests {
         );
         assert!(page.scripts);
         assert_eq!(page.left_out, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_import_keeps_its_layer_and_conditions() {
+        for (asked, rules) in [
+            ("", "a{}"),
+            (" layer(base)", "@layer base {\na{}\n}"),
+            (" layer", "@layer {\na{}\n}"),
+            (
+                " screen and (width > 40em)",
+                "@media screen and (width > 40em) {\na{}\n}",
+            ),
+            (
+                " layer(base.reset) supports(display: grid) print",
+                "@layer base.reset {\n@supports (display: grid) {\n@media print {\na{}\n}\n}\n}",
+            ),
+            (
+                " supports(not (gap: 1px))",
+                "@supports (not (gap: 1px)) {\na{}\n}",
+            ),
+        ] {
+            let page = written(&[
+                (
+                    "index.html",
+                    &format!("<style>@import \"base.css\"{asked};</style>"),
+                ),
+                ("base.css", "a{}"),
+            ]);
+            assert_eq!(page.html, format!("<style>{rules}</style>"), "{asked}");
+            assert!(page.left_out.is_empty(), "{asked}: {:?}", page.left_out);
+        }
+    }
+
+    #[test]
+    fn a_view_of_a_picture_is_kept_and_shapes_from_another_file_are_told() {
+        let page = written(&[
+            (
+                "index.html",
+                "<img src=\"icons.svg#check\"><svg><use href=\"icons.svg#check\"/><use href=\"#own\"/></svg>",
+            ),
+            ("icons.svg", "<svg/>"),
+        ]);
+        assert_eq!(
+            page.html,
+            "<img src=\"data:image/svg+xml;base64,PHN2Zy8+#check\"><svg><use \
+             href=\"icons.svg#check\"/><use href=\"#own\"/></svg>"
+        );
+        assert_eq!(
+            page.left_out,
+            ["the shapes used from icons.svg: put them in the page itself"]
+        );
     }
 
     #[test]
