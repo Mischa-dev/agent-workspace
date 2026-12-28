@@ -10,7 +10,10 @@ import { freshSpace } from './support/review'
 // the browser is offline; the dev server still serves the app itself, as the
 // service worker does for an installed app.
 
-test.use({ storageState: storageStatePath })
+// The built app's service worker takes the page over a moment after it opens.
+// When that happened just as a test cut the connection, the page's requests
+// weren't refused and what it did "offline" went straight through (AWD-379).
+test.use({ storageState: storageStatePath, serviceWorkers: 'block' })
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
