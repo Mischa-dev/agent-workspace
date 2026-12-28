@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { spaceHref, workspaceHref } from '../../src/app/href'
 import { at } from '../addresses'
 import { storageStatePath, webOrigin } from '../environment'
-import { APPEARANCE, agentIn, notBuilt, teammate } from '../support/acceptance'
+import { APPEARANCE, agentIn, notBuilt, teammate, withoutIds } from '../support/acceptance'
 import { freshSpace, look } from '../support/review'
 
 // AWD-340, acceptance scenario 2. Someone makes a budget sheet. An agent puts
@@ -115,7 +115,7 @@ test('2. a budget sheet feeds a page, a board and a what-if; a frozen copy is pu
   await look(page, 'acceptance-2-what-if')
   const untouched = await op('sheet_get', { projectId, sheet: sheet.id, range: 'B2:B4' })
   expect(JSON.stringify(untouched)).toContain('4200')
-  expect(JSON.stringify(untouched)).not.toContain('6300')
+  expect(withoutIds(JSON.stringify(untouched))).not.toContain('6300')
   // The teammate opens the same artifact and sees the sheet's numbers, not the owner's what-if.
   await mate.page.goto(toolAddress)
   const theirs = mate.page.frameLocator(`iframe[title="${whatIf}"]`)
@@ -191,7 +191,7 @@ test('2. a budget sheet feeds a page, a board and a what-if; a frozen copy is pu
   ]) {
     const answer = await call
     expect(answer.outcome, JSON.stringify(answer).slice(0, 300)).not.toBe('ok')
-    expect(JSON.stringify(answer)).not.toContain('5000')
+    expect(withoutIds(JSON.stringify(answer))).not.toContain('5000')
   }
   const searched = await mate.call('workspace_search', { query: budget })
   expect(JSON.stringify(searched)).not.toContain(sheet.id)

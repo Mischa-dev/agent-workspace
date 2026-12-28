@@ -584,16 +584,21 @@ class ReadingTests(unittest.TestCase):
     def test_every_agent_reads_the_same(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "reading", "cases.json")
         with open(path, encoding="utf-8") as handle:
-            cases = json.load(handle)["cases"]
-        for case in cases:
+            fixtures = json.load(handle)
+        for case in fixtures["cases"]:
             with self.subTest(case["name"]):
                 self.assertEqual(
                     reading.background(case["claim"], case["mark"], frozenset(case["seen"]), case["me"]), case["background"]
                 )
                 self.assertEqual(reading.said(reading.asked_message(case["claim"])), case["asked"])
                 self.assertEqual(reading.team_words(case["claim"]), case.get("team"))
+                self.assertEqual(reading.answer_words(case["claim"]), case.get("answer"))
                 if "unsent" in case:
                     self.assertEqual(reading.said_meanwhile(case["unsent"]), case["meanwhile"])
+        for says in fixtures["says"]:
+            with self.subTest(says["said"]):
+                self.assertEqual(reading.in_thread(says["said"]), (says["inThread"], says["text"]))
+                self.assertEqual(reading.being_written(says["said"])[1], says["showing"])
 
     def test_only_the_word_alone_says_nothing(self):
         for text in ("NOTHING_TO_ADD", " `NOTHING_TO_ADD`.\n"):

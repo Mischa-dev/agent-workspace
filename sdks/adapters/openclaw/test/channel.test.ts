@@ -196,6 +196,34 @@ test('what names nobody may be left alone, and an answer to it gives way to whoe
   assert.equal(bridge.answering(CONVERSATION), null)
 })
 
+test('it opens the thread for work and stays there', async () => {
+  const turns = [['IN_THREAD I\'ll rework it.', 'Reworked.'], ['IN_THREAD The long version.'], ['Two are left.']]
+  let heard: string | null = null
+  const { workspace, bridge } = bridgeWith(async (_turn, handle) => {
+    heard ??= handle.catchUp('s1')
+    handle.stream('IN_THR')
+    const said = turns.shift()!
+    for (const text of said.slice(0, -1)) await handle.deliver(text, 'block')
+    await handle.deliver(said.at(-1)!, 'final')
+  })
+  workspace.claimed = { answerGoesIn: 'channel' }
+  for (const id of ['r1', 'r2', 'r3']) {
+    await bridge.hear(replyEvent('reply.requested', id))
+    await settle()
+  }
+  assert.match(heard!, /context: \{"replyRequestId": "r1"\}/)
+  assert.deepEqual(
+    workspace.named('reply_send').map((a) => [a.text, a.final, a.place]),
+    [
+      ["I'll rework it.", false, 'thread'],
+      ['Reworked.', true, 'thread'],
+      ['The long version.', true, 'thread'],
+      ['Two are left.', true, undefined],
+    ],
+  )
+  assert.deepEqual(workspace.named('reply_stream'), [])
+})
+
 test('Stop aborts the turn and nothing more is sent for it', async () => {
   let stopped: AbortSignal | undefined
   let late: (() => Promise<void>) | undefined
@@ -309,7 +337,7 @@ test('a request runs as one OpenClaw turn and its final answers it', async () =>
 
   assert.equal(seen.ingress.subject.stableId, ASKER)
   assert.equal(seen.ingress.dmPolicy, 'open')
-  assert.equal(seen.context.message.bodyForAgent, 'what is left?')
+  assert.match(seen.context.message.bodyForAgent, /\n\n\[New message\]\nwhat is left\?$/)
   assert.equal(seen.context.extra.CommandInterpretationSuppressed, true)
   assert.equal(seen.dispatch.channel, CHANNEL)
   assert.ok(seen.dispatch.replyOptions.abortSignal instanceof AbortSignal)
@@ -628,7 +656,7 @@ test('a turn hears what the session missed, opens the files and knows what is re
   await handlers[0](replyEvent('reply.requested', 'r1'))
   await settle()
   const { message, media, supplemental } = seen.context
-  assert.match(message.bodyForAgent, /^\[Earlier in this conversation[^\n]+\n\[Bo\] The launch moved to Friday\.\n\n\[New message\]\nwhat is left\?\n\[Files sent with it: board\.png \(file id f1\)\]$/)
+  assert.match(message.bodyForAgent, /\n\n\[Earlier in this conversation[^\n]+\n\[Bo\] The launch moved to Friday\.\n\n\[New message\]\nwhat is left\?\n\[Files sent with it: board\.png \(file id f1\)\]$/)
   assert.equal(message.rawBody, 'what is left?')
   assert.deepEqual(media, [{ path: '/media/board.png', contentType: 'image/png', fileName: 'board.png', sizeBytes: 2, messageId: MESSAGE }])
   assert.deepEqual(toOpenClaw('saveMediaBuffer'), [{ text: 'f1', contentType: 'image/png', name: 'board.png' }])
@@ -647,7 +675,7 @@ test('a turn hears what the session missed, opens the files and knows what is re
   await settle()
   abort.abort()
   await running
-  assert.match(seen.context.message.bodyForAgent, /^\[Said in this conversation since your last turn here[^\n]+\n\[You\] The nightly job failed\.\n\n\[New message\]\nwhy\?$/)
+  assert.match(seen.context.message.bodyForAgent, /\n\n\[Said in this conversation since your last turn here[^\n]+\n\[You\] The nightly job failed\.\n\n\[New message\]\nwhy\?$/)
 })
 
 test('a message sent while it works is steered in and answered with it, or waits its turn', async () => {

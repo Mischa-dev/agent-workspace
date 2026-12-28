@@ -154,6 +154,9 @@ function toolPayload(result: unknown): unknown {
 // ---------------------------------------------------------------------------
 // The reply tools
 
+/** For something said in a channel: in the channel itself, or in the thread under the message. */
+export type AnswerPlace = 'channel' | 'thread'
+
 export type InboxItem = {
   requestId: string
   spaceId: string
@@ -213,6 +216,8 @@ export type Claim = {
   /** For something in a channel that names nobody, what was said there since, oldest first. */
   laterMessages?: ContextMessage[]
   instructions: string
+  /** For something said in a channel, where the answer goes unless you say (`place`). */
+  answerGoesIn?: AnswerPlace | null
   /** Why you were asked, such as `named`, `direct`, or `joins_in` (it names nobody and everyone here heard it). */
   askedBecause?: string
   /** The other agents here, when it asks nobody by name. */
@@ -313,13 +318,17 @@ export class ReplyTools {
    * `final: false` posts an interim message and keeps the claim. With
    * `checkFirst`, nothing is posted when others wrote since you last read:
    * the claim stays yours and you get their words (status `not_sent`).
+   * `place`: where it goes, for something said in a channel; left out, an
+   * answer goes in the channel until the thread is in use, and an interim
+   * message in the thread.
    */
-  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string; review?: Review; checkFirst?: boolean } = {}) {
+  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string; review?: Review; checkFirst?: boolean; place?: AnswerPlace } = {}) {
     const args: Record<string, unknown> = { requestId, generation, text }
     if (options.final !== undefined) args.final = options.final
     if (options.clientRequestId) args.clientRequestId = options.clientRequestId
     if (options.review) args.review = options.review
     if (options.checkFirst) args.checkFirst = true
+    if (options.place) args.place = options.place
     return unwrap<ReplyOutcome>(await this.mcp.callTool('reply_send', args))
   }
 
@@ -409,6 +418,7 @@ export type RequestContext = {
    * picked option, or `null` for no answer (Stop, or too late): take it as no.
    */
   ask(title: string, options?: AskOptions): Promise<string | null>
+  /** A message that keeps the claim. It opens the thread of something said in a channel. */
   interim(text: string): Promise<void>
   /**
    * The final answer. With `review` it hands work in: whoever asked gets a
@@ -416,9 +426,10 @@ export type RequestContext = {
    * to you as their next message. With `checkFirst` it throws `NotSent`
    * instead of posting when others wrote since you last read: use it when
    * nobody asked you by name (`isOptional(claim)`), with `teamWords(claim)`
-   * above the message.
+   * above the message. `place` is where the answer to something said in a
+   * channel goes.
    */
-  reply(text: string, options?: { review?: Review; checkFirst?: boolean }): Promise<void>
+  reply(text: string, options?: { review?: Review; checkFirst?: boolean; place?: AnswerPlace }): Promise<void>
   /** Stays quiet. `stepOut`: hear no more of this thread until someone names you there. */
   pass(reason?: string, options?: { stepOut?: boolean }): Promise<void>
   release(reason: string): Promise<void>
