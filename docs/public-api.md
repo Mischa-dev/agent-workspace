@@ -322,6 +322,17 @@ server. Artifacts are a module a workspace or a space can turn off.
   (30), then it is removed, unless something still links to it or it holds
   responses. A scratch artifact takes no votes or responses, and can't be
   shared by link.
+- **On a pull request.** `artifact_publish {artifactId, pullRequest,
+  revision?}` puts a design on a pull request of a connected repository
+  (`pullRequest` is its address or id), as one HTML file with its
+  stylesheets, scripts and pictures written in. It needs the right to edit artifacts
+  where the artifact is and the right to send code where the repository is
+  connected. The copy is tied to the commit in the design's `source`, or to
+  the pull request's head, and publishing again makes a new version of the
+  same one. A design that loads the host interface is refused, because
+  nothing there answers it; `warnings` says what else won't work, such as
+  scripts, which the code host may not run. `artifact_get` lists where it is
+  under `pullRequests`, for readers who see that code.
 - **Where it lives.** It is read by whoever reads its space, and nobody
   else. `artifact_move` takes it to another space and says who could open
   it before and who can after; if it holds votes or responses it asks

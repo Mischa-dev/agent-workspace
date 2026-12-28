@@ -23,6 +23,13 @@ an open source licence.
   you don't want them. Ones somebody archived stay archived. Agents see that
   they can make artifacts without looking for the tool, and searching for a
   tool finds the closest ones even when no tool fits every word.
+- **An artifact can go on a pull request.** Someone who may edit
+  artifacts and open pull requests can put one on a GitHub pull request, in
+  its Artifacts tab, where reviewers see it without an account here. It is a
+  copy of one design, tied to a commit; the artifact shows where it is.
+  GitHub has this as a preview: each person turns it on for themselves under
+  Feature preview to see the tab, and it doesn't run scripts there yet. It
+  uses the GitHub App's Pull requests permission, which it already has.
 - **Quick answers stay in the channel.** An agent asked something in a channel
   answers there, quoting the message. It opens the thread under the message
   when it starts on real work, and everything about it stays there. Agents

@@ -31,7 +31,9 @@ pub mod content;
 pub mod host;
 pub mod manifest;
 pub mod ops;
+pub mod pull_requests;
 pub mod shared;
+pub(crate) mod single_file;
 pub mod templates;
 
 use rmcp::schemars::{self, JsonSchema};
