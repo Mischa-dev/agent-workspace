@@ -120,8 +120,8 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{sent}");
-    // A message shows once every write that began before it has finished
-    // (other tests' writes too: the server's transactions share one count).
+    // A message shows once every write here that began before it has finished
+    // (a refused or rolled back one ends a moment after its answer).
     let mut all = json!({});
     for _ in 0..200 {
         all = call(app, codex, "message_list", json!({"spaceId": project})).await;
@@ -229,6 +229,57 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
     }
     assert_eq!(shown, ["fourth, behind a slow write"]);
 
+    // A write still running in another database on the same server is no
+    // reason to wait (AWD-378): transaction ids are shared by all of them,
+    // but it can't add a message here.
+    let elsewhere = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            (*world.pool().connect_options())
+                .clone()
+                .database("postgres"),
+        )
+        .await
+        .expect("another database");
+    let mut unrelated = elsewhere.begin().await.expect("a transaction");
+    let holder = sqlx::query_scalar::<_, i64>("SELECT txid_current()")
+        .fetch_one(&mut *unrelated)
+        .await
+        .expect("a transaction id");
+    call(
+        app,
+        codex,
+        "message_send",
+        json!({"conversationId": build, "text": "beside another database's write"}),
+    )
+    .await;
+    let mut beside = Vec::new();
+    for _ in 0..200 {
+        beside = texts(
+            &call(
+                app,
+                codex,
+                "message_list",
+                json!({"spaceId": project, "conversationId": build}),
+            )
+            .await,
+        );
+        if beside.last().is_some_and(|text| text.starts_with("beside")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let oldest = sqlx::query_scalar::<_, i64>("SELECT txid_snapshot_xmin(txid_current_snapshot())")
+        .fetch_one(world.pool())
+        .await
+        .expect("the server's oldest transaction");
+    assert!(oldest <= holder, "the other write was still running");
+    assert_eq!(
+        beside.last().map(String::as_str),
+        Some("beside another database's write")
+    );
+    unrelated.rollback().await.expect("rollback");
+
     // Narrowed to one thing's discussion, and without notes.
     let on_task = call(
         app,
@@ -247,7 +298,11 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
     .await;
     assert_eq!(
         texts(&loud),
-        ["first, in the channel", "fourth, behind a slow write"]
+        [
+            "first, in the channel",
+            "fourth, behind a slow write",
+            "beside another database's write"
+        ]
     );
 
     // A restored database carries positions from the server it was dumped
@@ -274,7 +329,7 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
     assert_eq!(moved, 1);
     let restored = call(app, codex, "message_list", json!({"spaceId": project})).await;
     assert_eq!(texts(&restored)[0], "third, on the task", "{restored}");
-    assert_eq!(texts(&restored).len(), 4);
+    assert_eq!(texts(&restored).len(), 5);
     let stale = tool(
         app,
         &codex.token,

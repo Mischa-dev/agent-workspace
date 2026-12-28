@@ -127,8 +127,8 @@ async fn links_go_out_with_a_message_once_and_as_written() {
     assert_eq!(stored, 2);
 
     // Readers see the links on the message, in both reads. message_list
-    // shows a message once every write that began before it has finished,
-    // other tests' writes too (as awd220_catch_up waits).
+    // shows a message once every write here that began before it has
+    // finished: the one refused above ends a moment after its answer.
     let mut read = json!({});
     let mut mine = None;
     for _ in 0..200 {
