@@ -385,13 +385,13 @@ pub struct ArtifactCreateInput {
     /// Make it from a built-in template instead of your own files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<TemplateInput>,
-    /// scratch (the default) expires and is then archived; kept stays;
-    /// pinned stays and shows first. Only a kept or pinned artifact
-    /// collects responses and votes.
+    /// kept (the default) stays; pinned stays and shows first; scratch is
+    /// temporary: it expires and is then archived, and can't be shared by
+    /// link or collect responses and votes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
-    /// For a scratch artifact: how many days it lasts (1 to 365). Left
-    /// out, the space's setting.
+    /// Makes it temporary (scratch), lasting this many days (1 to 365).
+    /// Left out, a scratch one lasts as long as the space's setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_in_days: Option<i64>,
     /// For a preview of code: the repository and the exact commit it was
@@ -418,17 +418,18 @@ impl Operation for ArtifactCreate {
     const PREVIEW: bool = true;
     const MAX_BODY_BYTES: usize = BUNDLE_BODY_BYTES;
     const TITLE: &'static str = "Create an artifact";
-    const DESCRIPTION: &'static str = "Make an artifact: a small interactive page (a design \
-        alternative, a calculator over a sheet's numbers, a poll, a form, a report, a game) \
-        that opens inside the workspace. Send its files (static HTML, CSS and browser \
+    const DESCRIPTION: &'static str = "Make an artifact: a small interactive HTML page (a \
+        demo, a design alternative, a calculator over a sheet's numbers, a poll, a form, a \
+        report, a chart, a game) that opens inside the workspace, where you can share it or \
+        publish it by link. Send its files (static HTML, CSS and browser \
         JavaScript; index.html opens first) or fill a built-in template \
         (artifact_template_list). It runs only in the browser of whoever opens it, in an \
         isolated frame with no network; to read workspace data or collect anything it \
         declares that in its manifest and uses the host interface (load _aw/host.js, then \
         window.workspace). The answer has its id, revision, address, who can open it, what \
-        it depends on and when it expires. Every problem with the bundle is reported in one \
-        refusal, and preview: true checks a bundle without saving it. It starts as scratch \
-        unless retention says kept; put it in your own space (spaceId \"me\") to keep it \
+        it depends on. Every problem with the bundle is reported in one \
+        refusal, and preview: true checks a bundle without saving it. It is kept unless you \
+        ask for a temporary one (retention scratch); put it in your own space (spaceId \"me\") to keep it \
         private, and move or copy it into a shared space when it is ready.";
     const EMITS: &'static [&'static str] = &["artifact.created"];
 
@@ -461,7 +462,14 @@ impl Operation for ArtifactCreate {
                 summary: input.summary,
                 created_by: actor,
                 owner: actor,
-                retention: input.retention.unwrap_or_default(),
+                // Days to last and nothing else said is a temporary one.
+                retention: input
+                    .retention
+                    .unwrap_or(if input.expires_in_days.is_some() {
+                        Retention::Scratch
+                    } else {
+                        Retention::default()
+                    }),
                 scratch_days: input.expires_in_days,
                 design,
             },
@@ -836,8 +844,8 @@ impl Operation for ArtifactUpdate {
         the current revision, and you read that, carry your change over and save again. \
         Files are added or replaced by path and the rest stay, so send only what changed. \
         Each save is a new revision; earlier ones stay in the history, and responses, votes \
-        and viewers' state carry on. Set retention to kept before collecting responses or \
-        votes. preview: true checks the change without saving it.";
+        and viewers' state carry on. A scratch artifact collects no responses or votes until \
+        retention is kept. preview: true checks the change without saving it.";
     const EMITS: &'static [&'static str] = &["artifact.revised", "artifact.updated"];
 
     type Input = ArtifactUpdateInput;
@@ -1183,7 +1191,7 @@ pub struct ArtifactDuplicateInput {
     /// The copy's title. Left out, the original's with "(copy)".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Left out, scratch.
+    /// Left out, kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
 }

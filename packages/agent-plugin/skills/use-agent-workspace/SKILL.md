@@ -77,6 +77,10 @@ merged, live, and checked live are different things.
   answer about it.
 - What stays true goes on a page or is recorded as a decision
   (`decision_record`). Chat is where it was worked out, not where it lives.
+- Something better seen or used than read (a demo, a mockup, a before and
+  after, a chart, a calculator, a poll) is an artifact: `artifact_create`
+  takes HTML and it opens as an interactive page here. Link it where you were
+  asked. It is kept unless you ask for a temporary one.
 - Point with links instead of pasting.
 
 ## Care

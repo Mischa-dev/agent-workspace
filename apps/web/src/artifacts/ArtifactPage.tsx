@@ -138,7 +138,7 @@ export function ArtifactPage() {
       !isTemplate && experience.shows('area.code') && resourceItem.code(() => setAsking('code')),
     ],
     place: [
-      // A scratch artifact expires, so it is kept before it is shared.
+      // A temporary artifact expires, so it is kept before it is shared.
       can.publish && !archived && !isTemplate && artifact.retention !== 'scratch' && resourceItem.share(() => setAsking('share')),
       can.edit && resourceItem.copy(() => setAsking('copy')),
       !archived && !isTemplate && experience.shows('workspace.templates') && resourceItem.template(() => setAsking('template')),
@@ -191,7 +191,7 @@ export function ArtifactPage() {
         {artifact.summary ? <p className="aw-artifact__summary">{artifact.summary}</p> : null}
         {isTemplate && !archived ? <TemplateBanner noun="artifact" spaceId={projectId} /> : null}
         {!archived && artifact.retention === 'scratch' && collects ? (
-          <Banner tone="info">A scratch artifact doesn’t take votes or responses, because it expires. Keep it to start collecting.</Banner>
+          <Banner tone="info">A temporary artifact doesn’t take votes or responses, because it expires. Keep it to start collecting.</Banner>
         ) : null}
         {problems.map((problem) => (
           <Banner key={problem} tone="warning">

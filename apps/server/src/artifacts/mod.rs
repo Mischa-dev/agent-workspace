@@ -14,9 +14,10 @@
 //!   restoring an older one makes a new revision with the old files, so
 //!   history only grows. Responses, votes and viewers' state belong to the
 //!   artifact, not to a revision, so no change of design loses them.
-//! - **Retention**: a `scratch` artifact expires (seven days unless the
-//!   space says otherwise) and is then archived; `kept` and `pinned` ones
-//!   stay. An archived one can be restored until its recovery window ends
+//! - **Retention**: an artifact is `kept` until someone archives it
+//!   (`pinned` shows it first), unless whoever makes it asks for a temporary
+//!   one: a `scratch` artifact expires (seven days unless the space says
+//!   otherwise) and is then archived. An archived one can be restored until its recovery window ends
 //!   ([`cleanup`]).
 //! - Who reads it is who reads its space; a private one lives in someone's
 //!   personal space. Changing it takes `artifacts.edit` there.
@@ -60,9 +61,9 @@ pub const MAX_NOTE_CHARACTERS: usize = 500;
 #[schemars(rename = "ArtifactRetention")]
 pub enum Retention {
     /// Temporary: archived when it expires.
-    #[default]
     Scratch,
     /// Stays until someone archives it.
+    #[default]
     Kept,
     /// Kept, and shown first in its space.
     Pinned,
@@ -855,6 +856,14 @@ pub(crate) async fn create(
         problems.push(Problem {
             at: "expiresInDays".into(),
             message: "A scratch artifact lasts 1 to 365 days.".into(),
+        });
+    }
+    if new.scratch_days.is_some() && new.retention != Retention::Scratch {
+        problems.push(Problem {
+            at: "expiresInDays".into(),
+            message: "Only a scratch artifact expires. Leave expiresInDays out, or set \
+                      retention to scratch."
+                .into(),
         });
     }
     problems.extend(check_design(connection, new.created_by, &new.design).await?);
