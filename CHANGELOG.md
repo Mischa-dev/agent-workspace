@@ -18,7 +18,9 @@ an open source licence.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made
-  before are kept too, and ones that had expired come back. Agents see that
+  before are kept too, and ones that had expired come back. That includes any
+  made temporary on purpose, which can't be told apart: archive those again if
+  you don't want them. Ones somebody archived stay archived. Agents see that
   they can make artifacts without looking for the tool, and searching for a
   tool finds the closest ones even when no tool fits every word.
 - **An artifact can go on a pull request.** Someone who may edit
