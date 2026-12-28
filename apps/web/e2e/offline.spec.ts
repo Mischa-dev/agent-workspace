@@ -12,6 +12,57 @@ import { freshSpace } from './support/review'
 
 test.use({ storageState: storageStatePath })
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __log: string[] }
+    w.__log = []
+    const say = (text: string) => w.__log.push(`${Math.round(performance.now())} ${text}`)
+    const name = (node: EventTarget | null) => (node instanceof HTMLElement ? `${node.tagName}.${node.className}`.slice(0, 40) : String(node))
+    for (const kind of ['focusin', 'focusout', 'input', 'change']) document.addEventListener(kind, (event) => say(`${kind} ${name(event.target)}`), true)
+    const push = history.replaceState.bind(history)
+    history.replaceState = (...rest: Parameters<typeof history.replaceState>) => {
+      say(`replace ${String(rest[2])}`)
+      return push(...rest)
+    }
+    const ask = window.fetch.bind(window)
+    window.fetch = async (...rest: Parameters<typeof fetch>) => {
+      const input = rest[0]
+      const url = (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).replace(/^https?:\/\/[^/]+/, '').slice(0, 90)
+      try {
+        const answer = await ask(...rest)
+        say(`${answer.status} ${url}`)
+        return answer
+      } catch (error) {
+        say(`LOST ${url}`)
+        throw error
+      }
+    }
+    let title: Element | null = null
+    new MutationObserver(() => {
+      const now = document.querySelector('.aw-task__title')
+      if (now !== title) {
+        say(now ? (title ? 'title replaced' : 'title appears') : 'title gone')
+        title = now
+      }
+    }).observe(document, { childList: true, subtree: true })
+  })
+})
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return
+  const seen = await page.evaluate(() => ({
+    url: location.pathname,
+    focus: document.activeElement?.outerHTML.slice(0, 160),
+    toasts: [...document.querySelectorAll('[class*="toast"]')].map((node) => node.textContent).slice(0, 4),
+    title: (document.querySelector('.aw-task__title') as HTMLTextAreaElement | null)?.value,
+    saving: document.querySelector('.aw-task__saving')?.textContent,
+    blocks: [...document.querySelectorAll('.aw-live__doc > *')].slice(0, 20).map((node) => `${node.tagName} ${node.getAttribute('data-block-id')} ${node.textContent?.slice(0, 24)}`),
+    main: document.querySelector('main')?.textContent?.slice(0, 300),
+    log: (window as unknown as { __log?: string[] }).__log?.slice(-70),
+  })).catch((error: unknown) => String(error))
+  console.log(`LOOK-DETAIL ${info.title} #${info.repeatEachIndex}\n${JSON.stringify(seen, null, 1)}\nLOOK-END`)
+})
+
 test.describe('queued replies on a narrow phone', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
 

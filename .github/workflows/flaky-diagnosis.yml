@@ -18,8 +18,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spec: [editor, offline]
-        slow: [1, 4]
+        include:
+          - { slow: 1, pick: 'zz-diagnose-editor.spec.ts' }
+          - { slow: 4, pick: 'zz-diagnose-editor.spec.ts' }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=30 -g "slash menu.*1440"', n: a }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=30 -g "slash menu.*1440"', n: b }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=90 -g "a task edit"', n: a }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=90 -g "a task edit"', n: b }
     services:
       postgres:
         image: docker.io/library/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
@@ -53,6 +58,15 @@ jobs:
           corepack enable --install-directory "$HOME/.local/bin" pnpm
           export PATH="$HOME/.local/bin:$PATH"
           pnpm install --frozen-lockfile --reporter=silent
-          E2E_SERVER_BINARY="$PWD/target/debug/agent-workspace-server" E2E_DATABASE_BASE="$CI_DATABASE_BASE" CI=1 \
-            E2E_DATABASE_NAME="aw_e2e_diag" \
-            pnpm --filter @agent-workspace/web exec playwright test --project=chromium zz-diagnose-${{ matrix.spec }}.spec.ts
+          # Two lanes side by side, as CI runs them.
+          lane() {
+            E2E_SERVER_BINARY="$PWD/target/debug/agent-workspace-server" E2E_DATABASE_BASE="$CI_DATABASE_BASE" CI=1 \
+              E2E_DATABASE_NAME="aw_e2e_diag_$1" E2E_RUN="lane-$1" E2E_SERVER_PORT="$((3190 + $1 * 10))" E2E_WEB_PORT="$((5190 + $1 * 10))" \
+              pnpm --filter @agent-workspace/web exec playwright test --project=chromium ${{ matrix.pick }}
+          }
+          lane 1 > one.txt 2>&1 & one=$!
+          lane 2 > two.txt 2>&1 & two=$!
+          wait $one || failed=1
+          wait $two || failed=1
+          cat one.txt two.txt
+          [ -z "${failed:-}" ]
