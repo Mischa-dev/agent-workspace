@@ -2122,6 +2122,18 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &[],
             },
             KindDecl {
+                kind: "artifact_pull_requests",
+                table: "artifact_pull_requests",
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("repository_id", "repositories"),
+                    ("published_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "artifact_state",
                 table: "artifact_state",
                 references: &[

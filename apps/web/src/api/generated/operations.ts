@@ -94,6 +94,8 @@ export type ArtifactHostInterface = { script: string; usage: string; version: nu
 
 export type ArtifactManifest = { bindings?: ArtifactBinding[]; entry?: string; interface?: number; polls?: ArtifactPoll[]; responses?: ArtifactResponseChannel[]; state?: boolean }
 
+export type ArtifactOnPullRequest = { commit?: string | null; number: number; publishedAt: string; publishedByName: string; repository: string; revision: number; url: string }
+
 export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; labels?: Record<string, string>; results?: ArtifactPollResults; title?: string | null }
 
 export type ArtifactPollResults = "everyone" | "voters" | "managers"
@@ -1392,11 +1394,11 @@ export type AppLimitSetOutput = { accountId: string; managed: boolean; permissio
 
 export type ArtifactArchiveInput = { artifactId: string }
 
-export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactCreateInput = { expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateInput | null; title: string }
 
-export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactDataGetInput = { artifactId: string; bindings?: string[] | null; revision?: number | null }
 
@@ -1404,11 +1406,11 @@ export type ArtifactDataGetOutput = { artifactId: string; bindings: ArtifactBind
 
 export type ArtifactDuplicateInput = { artifactId: string; retention?: ArtifactRetention | null; title?: string | null; toSpaceId?: string | null }
 
-export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactGetInput = { artifactId: string; includeFiles?: boolean; includeSource?: boolean; revision?: number | null }
 
-export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactHistoryInput = { artifactId: string; limit?: number | null }
 
@@ -1421,6 +1423,10 @@ export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; 
 export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
 
 export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience; linksEnded: number }
+
+export type ArtifactPublishInput = { artifactId: string; pullRequest: string; revision?: number | null }
+
+export type ArtifactPublishOutput = { commit?: string | null; revision: number; url: string; warnings: string[] }
 
 export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null; review?: string | null }
 
@@ -1436,7 +1442,7 @@ export type ArtifactResponseSendOutput = { channel: string; responseId: string }
 
 export type ArtifactRestoreInput = { artifactId: string; keep?: boolean }
 
-export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactStateSetInput = { artifactId: string; key: string; value?: unknown }
 
@@ -1448,7 +1454,7 @@ export type ArtifactTemplateListOutput = { brandPacks: ArtifactBrandPack[]; host
 
 export type ArtifactUpdateInput = { artifactId: string; expectedRevision?: number | null; expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; removeFiles?: string[] | null; replaceFiles?: boolean; restoreRevision?: number | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; summary?: string | null; template?: ArtifactTemplateInput | null; title?: string | null }
 
-export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactViewStartInput = { artifactId: string; revision?: number | null }
 
@@ -3557,6 +3563,7 @@ export type Operations = {
   artifact_history: { input: ArtifactHistoryInput; output: ArtifactHistoryOutput }
   artifact_list: { input: ArtifactListInput; output: ArtifactListOutput }
   artifact_move: { input: ArtifactMoveInput; output: ArtifactMoveOutput }
+  artifact_publish: { input: ArtifactPublishInput; output: ArtifactPublishOutput }
   artifact_response_list: { input: ArtifactResponseListInput; output: ArtifactResponseListOutput }
   artifact_response_review: { input: ArtifactResponseReviewInput; output: ArtifactResponseReviewOutput }
   artifact_response_send: { input: ArtifactResponseSendInput; output: ArtifactResponseSendOutput }

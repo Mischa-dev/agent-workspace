@@ -1016,18 +1016,18 @@ pub(crate) async fn about(
     Ok(tasks.into_iter().map(|row| row.task).collect())
 }
 
-/// An agent made or took a task for something it was asked (the call's
-/// `context`): the thread of that ask is attached to the task, so whoever
-/// opens either finds the other. A thread nobody has used yet shows on the
-/// task once something is said in it.
+/// An agent made or took a task for something it was asked: the call's
+/// `context` says so, or the task was made from the message it was asked
+/// with. The thread of that ask is attached to the task, so whoever opens
+/// either finds the other. A thread nobody has used yet shows on the task
+/// once something is said in it. An ask the agent merely holds isn't taken
+/// for the reason: several sessions can work as one account.
 pub(crate) async fn attach_where_asked(
     connection: &mut PgConnection,
     task_id: Uuid,
     account: Uuid,
+    from_message: Option<Uuid>,
 ) -> Result<(), AppError> {
-    let Some(request_id) = crate::access::acting::current().answering else {
-        return Ok(());
-    };
     let thread = sqlx::query_scalar::<_, Uuid>(
         r#"
         SELECT thread.id FROM reply_requests request
@@ -1035,13 +1035,16 @@ pub(crate) async fn attach_where_asked(
           ON thread.id = COALESCE(request.thread_id, request.conversation_id)
          AND thread.kind = 'thread'
         JOIN task_rows task ON task.id = $2 AND task.project_id = thread.project_id
-        WHERE request.id = $1 AND request.agent_actor_id = $3
+        WHERE (request.id = $1 OR ($1 IS NULL AND request.message_id = $4))
+          AND request.agent_actor_id = $3
           AND conversation_visible_to(thread.id, $3)
+        LIMIT 1
         "#,
     )
-    .bind(request_id)
+    .bind(crate::access::acting::current().answering)
     .bind(task_id)
     .bind(account)
+    .bind(from_message)
     .fetch_optional(&mut *connection)
     .await?;
     if let Some(thread) = thread

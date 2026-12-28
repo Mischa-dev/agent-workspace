@@ -757,6 +757,22 @@
     "title": "Move an artifact"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_publish",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Put an artifact on a pull request"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],

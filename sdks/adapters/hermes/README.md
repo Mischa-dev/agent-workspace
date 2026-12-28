@@ -80,8 +80,16 @@ Optional settings:
   <prompt>` says it's queued and is answered by a turn of its own later. With
   `queue` or `interrupt`, each follow-up gets its own turn after the one
   running.
+- **Channel or thread.** Something asked in a channel is answered in the
+  channel. For real work, or when someone asks for a thread, Hermes begins
+  what it says with the word `IN_THREAD`: said before it starts, that is posted
+  at once and opens the thread, and its steps and answer follow there. The
+  word itself is never shown. Needs a server whose claims say `answerGoesIn`.
+- **Tasks.** Hermes is told, with each message, how to attach a task it makes
+  or takes for it to the thread (`context` on `task_create` and `task_claim`).
 - **Threads.** A tag in a channel and the follow-ups in its thread are one
-  Hermes chat (the thread), so they share a session. A session handed over
+  Hermes chat (the thread), so they share a session, wherever the answer is
+  posted. A session handed over
   from the command line (`/handoff`) goes on in a thread of its own.
 - **Reactions.** When someone reacts to a message the agent sent, Hermes's
   hooks hear it (`reaction:added`, with the reaction's name, such as
@@ -106,9 +114,9 @@ Optional settings:
   `<Hermes home>/agent_workspace/sessions.json`, so a restart repeats
   nothing; deleting the file only means each session's next request brings
   the latest 10 messages again.
-- **A tag in a channel** starts a thread. What the channel was talking about
-  just before comes with the thread's first turn, as background, and the
-  tags in a message stay in its text.
+- **A tag in a channel** brings what the channel was talking about just
+  before with the session's first turn, as background, and the tags in a
+  message stay in its text.
 - **Files.** Files Hermes sends (documents, images, video, voice, `MEDIA:`
   paths) are uploaded and attached to the answer, the caption as its text.
   Files over 4 MiB go up through an upload link.

@@ -3,7 +3,7 @@
 // agent; `sdks/fixtures/reading` holds the cases each kit is tested against.
 
 import { fileCursor, type CursorStore } from './channel.ts'
-import type { Claim, ContextMessage, Teammate } from './index.ts'
+import type { AnswerPlace, Claim, ContextMessage, Teammate } from './index.ts'
 
 /** How much of a conversation comes with a turn: messages, and characters of each. */
 export const CONTEXT_MESSAGES = 20
@@ -18,6 +18,12 @@ const KNOWN_MESSAGES = 100
  * and I have nothing to add. Nothing is posted.
  */
 export const NOTHING_TO_ADD = 'NOTHING_TO_ADD'
+/**
+ * What an agent begins with to answer something said in a channel in the
+ * thread under it. It is never shown.
+ */
+export const IN_THREAD = 'IN_THREAD'
+const OPENS_THREAD = new RegExp(`^\\s*[\`"*[]*${IN_THREAD}[\`"*\\].:]*(?:\\s+|$)`)
 /**
  * How often an answer nobody asked for by name gives way to what others wrote
  * meanwhile; after that it is posted as it is.
@@ -158,6 +164,30 @@ export function saysNothing(text: string): boolean {
   return text.trim().replace(/^[`"*.[\]]+|[`"*.[\]]+$/g, '') === NOTHING_TO_ADD
 }
 
+/** Whether what an agent says begins with the word that puts it in the thread, and the rest of it. */
+export function inThread(text: string): { chosen: boolean; text: string } {
+  const found = OPENS_THREAD.exec(text)
+  return found ? { chosen: true, text: text.slice(found[0].length) } : { chosen: false, text }
+}
+
+/**
+ * `inThread` for words still being written: while they may yet become that
+ * word, there is nothing to show.
+ */
+export function beingWritten(text: string): { chosen: boolean; text: string } {
+  const start = text.trim().replace(/^[`"*[]+/, '')
+  return start && IN_THREAD.startsWith(start) ? { chosen: false, text: '' } : inThread(text)
+}
+
+/**
+ * `reply_send`'s `place` for an agent that chose the thread, or `undefined` to
+ * leave it out: only what was said in a channel has a choice, and a server
+ * from before it doesn't take the argument.
+ */
+export function placeFor(claim: Claim, choseThread: boolean): AnswerPlace | undefined {
+  return choseThread && claim.answerGoesIn ? 'thread' : undefined
+}
+
 /** Whether nobody waits for this agent in particular: it may stay quiet. */
 export function isOptional(claim: Claim): boolean {
   return claim.request.required === false
@@ -182,6 +212,30 @@ export function teamWords(claim: Claim): string | null {
   ]
     .filter(Boolean)
     .join('\n\n')
+}
+
+/**
+ * For something said in a channel or a thread, what goes above it: where the
+ * answer goes and how to choose the thread, and how a task made for it is
+ * attached there. `null` anywhere else.
+ */
+export function answerWords(claim: Claim): string | null {
+  const { conversationKind, requestId } = claim.request
+  if (!['channel', 'thread'].includes(conversationKind) || !requestId) return null
+  return [
+    '[From Agent Workspace, about answering the new message below]',
+    claim.answerGoesIn === 'channel' &&
+      'Your answer is posted in the channel itself: right for a question, a fact or a quick result, which ' +
+        'is most of them. When it is real work, will take some back and forth, or they ask for a thread, use ' +
+        `the thread under the message: begin with the word ${IN_THREAD}. Do it in the first thing you say, ` +
+        `before you start, such as "${IN_THREAD} I'll rework the export and test it.": that is posted right ` +
+        'away and opens the thread, and your steps and your answer follow there. Nobody sees the word.',
+    'When you make or take a task for this, pass ' +
+      `context: {"replyRequestId": "${requestId}"} to task_create or task_claim: ` +
+      'it attaches the task and the thread to each other.',
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 /**
