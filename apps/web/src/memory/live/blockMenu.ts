@@ -23,7 +23,7 @@ export function blockMenu(editor: Editor, index: number, options: BlockMenuOptio
   // Someone else may add, move or remove blocks while the menu is open, so
   // each action finds the block again as it picks: never the one that now
   // sits where this one was.
-  const mark = { id, node: block.node }
+  const mark = { id, node: block.node, doc }
   const act = (run: (at: number) => unknown) => () => {
     const at = indexOfMarked(editor.state.doc, mark)
     if (at === null) options.onGone?.()
