@@ -88,7 +88,7 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
       files: [{ path: 'index.html', text: design(take.name, take.colour, take.words) }],
       source: { repositoryId: code.repository, commit: code.headSha, label: 'offline-mode' },
       note: 'First pass',
-      retention: 'scratch',
+      retention: 'scratch' as const,
     }
     const key = `acc1-${tag}-${index}`
     const first = await finch.done('artifact_create', input, key)
