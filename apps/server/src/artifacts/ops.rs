@@ -1415,6 +1415,11 @@ impl Operation for ArtifactPublish {
                          inside the workspace. Make one for the pull request that shows what \
                          matters as plain HTML and CSS, with the values written in."
                     }
+                    single_file::Refused::TooLarge => {
+                        "This design comes to more than 16 MiB as one file. A picture or a \
+                         stylesheet counts each time it is used: make them smaller, or use \
+                         them less often."
+                    }
                     single_file::Refused::NoPage => {
                         "This design doesn't open with an HTML page, so it can't be shown there."
                     }

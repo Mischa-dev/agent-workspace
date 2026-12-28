@@ -18,8 +18,14 @@ use base64::Engine as _;
 
 use super::{BundleFile, content::SDK_PATH, manifest};
 
+/// The most the files written into the page may come to. A file counts
+/// each time it is written, so a small design that names one file over and
+/// over, or whose stylesheets import each other, stops here.
+const MOST_WRITTEN: usize = 16 * 1024 * 1024;
 /// How deep stylesheets may import each other.
 const MOST_IMPORTS: usize = 8;
+/// The most things left out that are told.
+const MOST_NOTES: usize = 30;
 
 /// A design in one file, and what of it won't work there.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -38,6 +44,8 @@ pub(crate) enum Refused {
     NeedsWorkspace,
     /// Its entry isn't a page with text.
     NoPage,
+    /// It comes to more than one file may hold.
+    TooLarge,
 }
 
 /// Writes the design that opens with `entry` as one HTML file.
@@ -50,6 +58,8 @@ pub(crate) fn write(entry: &str, files: &[BundleFile]) -> Result<SingleFile, Ref
         left_out: BTreeSet::new(),
         scripts: false,
         needs_workspace: false,
+        left: Some(MOST_WRITTEN),
+        importing: Vec::new(),
     };
     let page = writer
         .files
@@ -59,6 +69,9 @@ pub(crate) fn write(entry: &str, files: &[BundleFile]) -> Result<SingleFile, Ref
     let html = writer.page(entry, page);
     if writer.needs_workspace {
         return Err(Refused::NeedsWorkspace);
+    }
+    if writer.left.is_none() {
+        return Err(Refused::TooLarge);
     }
     Ok(SingleFile {
         html,
@@ -82,6 +95,11 @@ struct Writer<'a> {
     left_out: BTreeSet<String>,
     scripts: bool,
     needs_workspace: bool,
+    /// How much more may be written; `None` once it was too much, and
+    /// nothing is written from then on.
+    left: Option<usize>,
+    /// The stylesheets being written, each imported by the one before.
+    importing: Vec<String>,
 }
 
 /// One attribute of a tag: its name in lower case, its value as a browser
@@ -94,6 +112,18 @@ struct Attribute {
 }
 
 impl<'a> Writer<'a> {
+    /// Takes room for `bytes` more, or says there is none.
+    fn room(&mut self, bytes: usize) -> bool {
+        self.left = self.left.and_then(|left| left.checked_sub(bytes));
+        self.left.is_some()
+    }
+
+    fn note(&mut self, note: String) {
+        if self.left_out.len() < MOST_NOTES {
+            self.left_out.insert(note);
+        }
+    }
+
     fn page(&mut self, path: &str, html: &str) -> String {
         let mut out = String::with_capacity(html.len());
         let mut rest = html;
@@ -159,6 +189,7 @@ impl<'a> Writer<'a> {
                 self.needs_workspace = true;
             }
             Address::File(path) => match self.text(&path) {
+                Some(code) if !self.room(code.len()) => {}
                 Some(code) => {
                     out.push_str(&without(
                         tag,
@@ -236,7 +267,7 @@ impl<'a> Writer<'a> {
                 // Browsers draw no part of a `data:` picture this way.
                 "href" | "xlink:href" if name == "use" => {
                     if let Address::File(path) = address(page, &attribute.value) {
-                        self.left_out.insert(format!(
+                        self.note(format!(
                             "the shapes used from {path}: put them in the page itself"
                         ));
                     }
@@ -246,8 +277,7 @@ impl<'a> Writer<'a> {
                 // of the bundle leads nowhere from here.
                 "href" => {
                     if let Address::File(path) = address(page, &attribute.value) {
-                        self.left_out
-                            .insert(format!("the link to {path}: only the first page is copied"));
+                        self.note(format!("the link to {path}: only the first page is copied"));
                     }
                     None
                 }
@@ -290,15 +320,13 @@ impl<'a> Writer<'a> {
     /// A stylesheet with what it imports written in and its files as
     /// `data:` addresses.
     fn css(&mut self, path: &str, css: &str, depth: usize) -> String {
+        if !self.room(css.len()) {
+            return String::new();
+        }
         let mut out = String::with_capacity(css.len());
         let mut rest = css;
         loop {
-            let next = [
-                rest.find("/*"),
-                find_ignoring_case(rest, "@import"),
-                find_ignoring_case(rest, "url("),
-            ];
-            let Some(at) = next.into_iter().flatten().min() else {
+            let Some(at) = css_next(rest) else {
                 out.push_str(rest);
                 return out;
             };
@@ -345,11 +373,17 @@ impl<'a> Writer<'a> {
                     return None;
                 };
                 if depth >= MOST_IMPORTS {
-                    self.left_out
-                        .insert(format!("{file}: stylesheets import each other too deep"));
+                    self.note(format!("{file}: stylesheets import each other too deep"));
                     return Some(String::new());
                 }
+                // A browser reads a stylesheet that imports itself once.
+                if file == path || self.importing.contains(&file) {
+                    self.note(format!("{file}: it imports itself"));
+                    return Some(String::new());
+                }
+                self.importing.push(path.to_owned());
                 let css = self.css(&file, css, depth + 1);
+                self.importing.pop();
                 Some(under(conditions, css))
             }
             Address::Inside => None,
@@ -370,6 +404,11 @@ impl<'a> Writer<'a> {
                     return None;
                 };
                 let kind = manifest::content_type(&path)?.replace("; ", ";");
+                let bytes = *bytes;
+                // Base64 writes four letters for three bytes.
+                if !self.room(bytes.len() / 3 * 4 + 64) {
+                    return None;
+                }
                 // The part after `#` names a view of the picture.
                 let part = source
                     .trim()
@@ -395,14 +434,12 @@ impl<'a> Writer<'a> {
     }
 
     fn missing(&mut self, path: &str) {
-        self.left_out
-            .insert(format!("{path}: the design has no such file"));
+        self.note(format!("{path}: the design has no such file"));
     }
 
     fn outside(&mut self, source: &str) {
         let short = source.chars().take(120).collect::<String>();
-        self.left_out
-            .insert(format!("{short}: it is on another site"));
+        self.note(format!("{short}: it is on another site"));
     }
 }
 
@@ -612,6 +649,22 @@ fn parenthesis_end(text: &str) -> usize {
 /// Text that can stand in a `style` element.
 fn style_text(css: &str) -> String {
     replace_ignoring_case(css, "</style", "<\\/style")
+}
+
+/// Where the next comment, `@import` or `url(` of a stylesheet starts.
+fn css_next(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let starts = |at: usize, what: &[u8]| {
+        bytes
+            .get(at..at + what.len())
+            .is_some_and(|part| part.eq_ignore_ascii_case(what))
+    };
+    bytes.iter().enumerate().position(|(at, byte)| match byte {
+        b'/' => starts(at, b"/*"),
+        b'@' => starts(at, b"@import"),
+        b'u' | b'U' => starts(at, b"url("),
+        _ => false,
+    })
 }
 
 /// A `url(…)` at the start of `text`: what it names, and where it ends.
@@ -824,12 +877,54 @@ mod tests {
             let page = written(&[("index.html", html)]);
             assert!(page.html.starts_with('<'), "{html}: {}", page.html);
         }
-        // Stylesheets that import each other end.
+        // Stylesheets that import each other, or themselves, end.
         let page = written(&[
             ("index.html", "<link rel=stylesheet href=a.css>"),
             ("a.css", "@import 'b.css';"),
             ("b.css", "@import url(a.css);"),
         ]);
-        assert!(!page.left_out.is_empty());
+        assert_eq!(page.left_out, ["a.css: it imports itself"]);
+    }
+
+    /// A few bytes can ask for a great deal: each of these would come to
+    /// gigabytes, and is refused after a bounded amount of work.
+    #[test]
+    fn a_small_design_that_writes_out_huge_is_refused() {
+        let again = |line: &str| line.repeat(400);
+        let sheets = bundle(&[
+            ("index.html", "<link rel=stylesheet href=a.css>"),
+            ("a.css", &again("@import 'b.css';")),
+            ("b.css", &again("@import 'c.css';")),
+            ("c.css", &again("@import 'd.css';")),
+            ("d.css", "i{}"),
+        ]);
+        assert_eq!(write("index.html", &sheets), Err(Refused::TooLarge));
+        let big = "x".repeat(1024 * 1024);
+        for tag in [
+            "<img src=big.txt>",
+            "<script src=big.txt></script>",
+            "<style>a{b:url(big.txt)}</style>",
+        ] {
+            let files = bundle(&[("index.html", &tag.repeat(1000)), ("big.txt", &big)]);
+            assert_eq!(write("index.html", &files), Err(Refused::TooLarge), "{tag}");
+        }
+        // Importing itself over and over writes it once.
+        let page = written(&[
+            ("index.html", "<link rel=stylesheet href=a.css>"),
+            ("a.css", &(again("@import 'a.css';") + "i{}")),
+        ]);
+        assert_eq!(page.html, "<style>i{}</style>");
+        // A long stylesheet is read once through, not once for each comment.
+        let long = "/**/".repeat(500_000);
+        let page = written(&[
+            ("index.html", "<link rel=stylesheet href=a.css>"),
+            ("a.css", &long),
+        ]);
+        assert_eq!(page.html.len(), long.len() + "<style></style>".len());
+        // What is left out is told, up to a point.
+        let many = (0..500)
+            .map(|n| format!("<img src=gone{n}.png>"))
+            .collect::<String>();
+        assert_eq!(written(&[("index.html", &many)]).left_out.len(), MOST_NOTES);
     }
 }
