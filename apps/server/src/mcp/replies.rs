@@ -744,10 +744,6 @@ pub(crate) async fn reply_claim(
             return ReplyToolResult::unavailable();
         }
     };
-    if let Err(error) = crate::team::reads_from_now(&mut transaction, request_id).await {
-        tracing::error!(category = error.log_category(), "reply_claim failed");
-        return ReplyToolResult::unavailable();
-    }
     let request =
         sqlx::query_as::<_, InboxItem>(&format!("{INBOX_ITEM_SELECT} WHERE request.id = $1"))
             .bind(request_id)
@@ -2283,6 +2279,11 @@ pub(crate) async fn claim_in(
             progress_at = CASE WHEN request.status = 'pending'
                                THEN NULL ELSE request.progress_at END,
             lease_expires_at = now() + make_interval(mins => $4),
+            -- It starts reading: what is written from here on, it may not
+            -- have seen. Set here and not by a second update, which would
+            -- check the row's conversation again and so lock it after the
+            -- request, the other way round from a claim that opens the thread.
+            seen_at = clock_timestamp(),
             updated_at = now()
         FROM conversations conversation
         WHERE request.id = $1

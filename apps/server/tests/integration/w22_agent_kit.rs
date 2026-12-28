@@ -154,7 +154,14 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     )
     .await;
     let listed = call("skill_list", json!({"spaceId": "WORK"})).await;
-    assert_eq!(listed["value"]["skills"], json!([]), "{listed}");
+    assert!(
+        listed["value"]["skills"]
+            .as_array()
+            .expect("skills")
+            .iter()
+            .all(|skill| skill["pageId"].is_null()),
+        "only the app's own are left: {listed}"
+    );
     let missing = call(
         "skill_get",
         json!({"spaceId": "WORK", "name": "deploying-the-web-app"}),
