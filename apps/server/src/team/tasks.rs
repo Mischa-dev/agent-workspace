@@ -1026,6 +1026,7 @@ pub(crate) async fn attach_where_asked(
     connection: &mut PgConnection,
     task_id: Uuid,
     account: Uuid,
+    from_message: Option<Uuid>,
 ) -> Result<(), AppError> {
     let thread = sqlx::query_scalar::<_, Uuid>(
         r#"
@@ -1034,19 +1035,16 @@ pub(crate) async fn attach_where_asked(
           ON thread.id = COALESCE(request.thread_id, request.conversation_id)
          AND thread.kind = 'thread'
         JOIN task_rows task ON task.id = $2 AND task.project_id = thread.project_id
-        WHERE request.id = COALESCE($1::uuid, (
-                  SELECT asked.id FROM links made
-                  JOIN reply_requests asked
-                    ON asked.message_id = made.to_thing_id AND asked.agent_actor_id = $3
-                  WHERE made.from_thing_id = $2 AND made.kind = 'made_from'
-                  LIMIT 1))
+        WHERE (request.id = $1 OR ($1 IS NULL AND request.message_id = $4))
           AND request.agent_actor_id = $3
           AND conversation_visible_to(thread.id, $3)
+        LIMIT 1
         "#,
     )
     .bind(crate::access::acting::current().answering)
     .bind(task_id)
     .bind(account)
+    .bind(from_message)
     .fetch_optional(&mut *connection)
     .await?;
     if let Some(thread) = thread
