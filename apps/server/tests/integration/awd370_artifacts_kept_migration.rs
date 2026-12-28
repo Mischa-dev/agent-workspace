@@ -3,14 +3,9 @@
 //! failure: one that somebody archived comes back or is never deleted, or
 //! one that only the timer archived is still deleted.
 
-use std::borrow::Cow;
+use sqlx::Executor;
 
-use sqlx::{Executor, migrate::Migrator, postgres::PgPoolOptions};
-use uuid::Uuid;
-
-use super::support::db::schema_pool;
-
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+use super::support::db::{MIGRATOR, db_before};
 
 /// The change of default: everything before it is the old shape.
 const FIRST_NEW: i64 = 20261228022743;
@@ -94,33 +89,10 @@ const OLD: &[Old] = &[
 
 #[tokio::test]
 async fn old_temporary_artifacts_are_kept_and_archived_ones_stay_archived() {
-    let Ok(database_url) = std::env::var("AGENT_WORKSPACE_DATABASE_URL") else {
-        eprintln!("skipping PostgreSQL integration test: AGENT_WORKSPACE_DATABASE_URL is unset");
+    let Some(db) = db_before("awd370", FIRST_NEW).await else {
         return;
     };
-    let admin = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&database_url)
-        .await
-        .expect("admin");
-    let schema = format!("awd370_{}", Uuid::now_v7().simple());
-    admin
-        .execute(format!("CREATE SCHEMA {schema}").as_str())
-        .await
-        .expect("schema");
-    let pool = schema_pool(&database_url, &schema).await;
-
-    let before = Migrator {
-        migrations: Cow::Owned(
-            MIGRATOR
-                .iter()
-                .filter(|migration| migration.version < FIRST_NEW)
-                .cloned()
-                .collect(),
-        ),
-        ..Migrator::DEFAULT
-    };
-    before.run(&pool).await.expect("the old shape");
+    let pool = db.pool.clone();
     for statement in [
         format!(
             "INSERT INTO organizations (id, name, slug) VALUES ('{WORKSPACE}', 'Acme', 'acme')"
@@ -197,4 +169,6 @@ async fn old_temporary_artifacts_are_kept_and_archived_ones_stay_archived() {
         }
     }
     assert_eq!(purge_after.len(), OLD.len());
+
+    db.finish().await;
 }
