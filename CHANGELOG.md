@@ -15,6 +15,12 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Artifacts are kept.** A new artifact stays until someone archives it.
+  Before, it was archived after a week and deleted a month later unless
+  someone pressed Keep. Making a temporary one is now a choice. Artifacts made
+  before are kept too, and ones that had expired come back. Agents see that
+  they can make artifacts without looking for the tool, and searching for a
+  tool finds the closest ones even when no tool fits every word.
 - **Quick answers stay in the channel.** An agent asked something in a channel
   answers there, quoting the message. It opens the thread under the message
   when it starts on real work, and everything about it stays there. What you

@@ -40997,7 +40997,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_create": {
       "post": {
-        "description": "Make an artifact: a small interactive page (a design alternative, a calculator over a sheet's numbers, a poll, a form, a report, a game) that opens inside the workspace. Send its files (static HTML, CSS and browser JavaScript; index.html opens first) or fill a built-in template (artifact_template_list). It runs only in the browser of whoever opens it, in an isolated frame with no network; to read workspace data or collect anything it declares that in its manifest and uses the host interface (load _aw/host.js, then window.workspace). The answer has its id, revision, address, who can open it, what it depends on and when it expires. Every problem with the bundle is reported in one refusal, and preview: true checks a bundle without saving it. It starts as scratch unless retention says kept; put it in your own space (spaceId \"me\") to keep it private, and move or copy it into a shared space when it is ready. Needs \"Edit artifacts\" where it acts.",
+        "description": "Make an artifact: a small interactive HTML page (a demo, a design alternative, a calculator over a sheet's numbers, a poll, a form, a report, a chart, a game) that opens inside the workspace, where you can share it or publish it by link. Send its files (static HTML, CSS and browser JavaScript; index.html opens first) or fill a built-in template (artifact_template_list). It runs only in the browser of whoever opens it, in an isolated frame with no network; to read workspace data or collect anything it declares that in its manifest and uses the host interface (load _aw/host.js, then window.workspace). The answer has its id, revision, address, who can open it, what it depends on. Every problem with the bundle is reported in one refusal, and preview: true checks a bundle without saving it. It is kept unless you ask for a temporary one (retention scratch); put it in your own space (spaceId \"me\") to keep it private, and move or copy it into a shared space when it is ready. Needs \"Edit artifacts\" where it acts.",
         "operationId": "artifact_create",
         "parameters": [
           {
@@ -41036,7 +41036,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "expiresInDays": {
-                    "description": "For a scratch artifact: how many days it lasts (1 to 365). Left\nout, the space's setting.",
+                    "description": "Makes it temporary (scratch), lasting this many days (1 to 365).\nLeft out, a scratch one lasts as long as the space's setting.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -41080,7 +41080,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "scratch (the default) expires and is then archived; kept stays;\npinned stays and shows first. Only a kept or pinned artifact\ncollects responses and votes."
+                    "description": "kept (the default) stays; pinned stays and shows first; scratch is\ntemporary: it expires and is then archived, and can't be shared by\nlink or collect responses and votes."
                   },
                   "source": {
                     "anyOf": [
@@ -41965,7 +41965,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Left out, scratch."
+                    "description": "Left out, kept."
                   },
                   "title": {
                     "description": "The copy's title. Left out, the original's with \"(copy)\".",
@@ -46117,7 +46117,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_update": {
       "post": {
-        "description": "Save a new design of an artifact, or change its title, summary and how long it lasts. A design change (files, removeFiles, replaceFiles, manifest, template or restoreRevision) needs expectedRevision, the revision you read with artifact_get: when someone saved another design since, yours is refused with the current revision, and you read that, carry your change over and save again. Files are added or replaced by path and the rest stay, so send only what changed. Each save is a new revision; earlier ones stay in the history, and responses, votes and viewers' state carry on. Set retention to kept before collecting responses or votes. preview: true checks the change without saving it. Needs \"Edit artifacts\" where it acts.",
+        "description": "Save a new design of an artifact, or change its title, summary and how long it lasts. A design change (files, removeFiles, replaceFiles, manifest, template or restoreRevision) needs expectedRevision, the revision you read with artifact_get: when someone saved another design since, yours is refused with the current revision, and you read that, carry your change over and save again. Files are added or replaced by path and the rest stay, so send only what changed. Each save is a new revision; earlier ones stay in the history, and responses, votes and viewers' state carry on. A scratch artifact collects no responses or votes until retention is kept. preview: true checks the change without saving it. Needs \"Edit artifacts\" where it acts.",
         "operationId": "artifact_update",
         "parameters": [
           {
