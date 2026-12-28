@@ -99,6 +99,12 @@ pub fn skills() -> impl Iterator<Item = (&'static str, &'static str)> {
     })
 }
 
+/// A skill's description and its instructions, from its file.
+pub fn skill_parts(text: &'static str) -> Option<(&'static str, &'static str)> {
+    let (fields, body) = front_matter(text)?;
+    Some((field(&fields, "description")?, body))
+}
+
 fn version() -> String {
     format!(
         "{}+{}",

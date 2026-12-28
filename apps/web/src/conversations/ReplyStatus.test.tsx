@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ReplyStatusList, SeenBy } from './ReplyStatus'
+import { ReplyStatusList, HeardBy } from './ReplyStatus'
 import { describeReplyRequest } from './replyStatusModel'
 import type { ReplyRequest } from './types'
 
@@ -69,16 +69,26 @@ describe('ReplyStatusList', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('says who read a message nobody answered, and why each stayed quiet', () => {
-    const quiet = (agentId: string, name: string, reason: string | null) => ({ messageId: 'message-1', agentId, name, reason })
-    const { container, rerender } = render(<SeenBy agents={[]} />)
+  it('says on one line who heard a message, and keeps everyone in it while they decide', async () => {
+    const heard = (agentId: string, name: string, state: 'reading' | 'quiet', reason: string | null = null) => ({ messageId: 'message-1', agentId, name, state, reason })
+    const onStop = vi.fn().mockResolvedValue(undefined)
+    const line = (agents: ReturnType<typeof heard>[], requests: ReplyRequest[] = []) => <HeardBy heard={agents} onRetry={vi.fn()} onStop={onStop} requests={requests} />
+    const { container, rerender } = render(line([]))
     expect(container).toBeEmptyDOMElement()
-    rerender(<SeenBy agents={[quiet('a', 'Codex', 'Just a thank you'), quiet('b', 'Mara', null), quiet('c', 'Rook', null), quiet('d', 'Iona', null)]} />)
-    const seen = screen.getByRole('button', { name: 'Seen by Codex, Mara and 2 more' })
-    expect(screen.queryByText('Just a thank you')).not.toBeInTheDocument()
-    fireEvent.click(seen)
-    expect(screen.getByText('Just a thank you')).toBeVisible()
-    expect(screen.getAllByText('had nothing to add')).toHaveLength(3)
+
+    // One works, one reads, one is done: each has its own place.
+    rerender(line([heard('b', 'Mara', 'quiet', 'Just a thank you'), heard('c', 'Rook', 'reading')], [request({ because: 'joins_in', required: false })]))
+    const button = screen.getByRole('button', { name: 'Codex is working · Rook is reading · Mara had nothing to add' })
+    expect(screen.queryByText(/Just a thank you/)).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(screen.getByText(/Just a thank you/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Codex' }))
+    await waitFor(() => expect(onStop).toHaveBeenCalledWith('request-1'))
+
+    // The one that worked and then passed is still named, with the others.
+    rerender(line([heard('agent-1', 'Codex', 'quiet'), heard('b', 'Mara', 'quiet', 'Just a thank you'), heard('c', 'Rook', 'quiet')]))
+    expect(screen.getByRole('button', { name: 'Read by Codex, Mara and Rook, nothing to add' })).toBeVisible()
+    expect(screen.getAllByText('had nothing to add')).toHaveLength(2)
   })
 
   it('takes back what waits its turn, and leaves the Stop to the answer being written', async () => {

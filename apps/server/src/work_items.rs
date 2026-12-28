@@ -468,6 +468,9 @@ struct LinkedThreadView {
     parent_channel_name: String,
     archived_at: Option<String>,
     newest_run_state: Option<String>,
+    /// Nothing happened in it yet (`replies::place`): it isn't shown.
+    #[serde(default, skip_serializing)]
+    only_opened: bool,
     #[serde(deserialize_with = "crate::addresses::deserialize_anywhere")]
     href: String,
 }
@@ -2166,6 +2169,8 @@ const WORK_ITEM_SELECT: &str = concat!(
                     'archivedAt', thread.archived_at::text,
                     'newestRunState', "#,
     crate::runs::sql::newest_state_in_thread!(),
+    ", 'onlyOpened', ",
+    crate::replies::place::only_opened!(),
     r#",
                     'href', '/projects/' || item.project_id || '/threads/' || thread.id
                 ) ORDER BY link.created_at, thread.id
@@ -2466,8 +2471,9 @@ fn work_item_view(
         .map_err(|_| AppError::Internal("invalid Work Item label projection"))?;
     let acceptance_criteria = serde_json::from_value(row.acceptance_criteria)
         .map_err(|_| AppError::Internal("invalid Work Item criteria projection"))?;
-    let linked_threads = serde_json::from_value(row.linked_threads)
+    let mut linked_threads: Vec<LinkedThreadView> = serde_json::from_value(row.linked_threads)
         .map_err(|_| AppError::Internal("invalid linked Thread projection"))?;
+    linked_threads.retain(|thread| !thread.only_opened);
     // Linked code only for those whose role lets them see code here.
     let linked_repositories = if capabilities.code {
         serde_json::from_value(row.linked_repositories)

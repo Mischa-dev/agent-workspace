@@ -20,6 +20,8 @@ export type Envelope<T> =
 
 export type About = { id: string; kind: string }
 
+export type AboutTask = { id: string; key: string; status: string; title: string }
+
 export type AcceptanceCriterionProjection = { completed: boolean; id: string; position: number; text: string }
 
 export type AccountLine = { accountId: string; bankedResets?: number | null; connected: boolean; harness: string; name: string; readyTasks: number; windows: WindowLine[] }
@@ -57,6 +59,8 @@ export type Aggregate = ("sum" | "average" | "min" | "max") | "count" | "count_v
 export type Align = "left" | "center" | "right"
 
 export type AnswerEntry = { columns: string[]; durationMs?: number | null; error?: string | null; parameters: unknown; ranAt?: string | null; reviewed: boolean; rowCount: number; rows: unknown[]; running: boolean; truncated: boolean }
+
+export type AnswerPlace = "channel" | "thread"
 
 export type AppAgent = { accountId: string; actAs: string; agentConnectionId: string; handle: string; name: string; paused: boolean }
 
@@ -234,7 +238,7 @@ export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" 
 
 export type ContextMessage = { answers?: ThreadAnswer[]; at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
-export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
+export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; tasks?: AboutTask[]; url: string }
 
 export type ConversationFile = { contentType: string; createdAt: string; height?: number | null; id: string; messageId: string; name: string; size: number; width?: number | null }
 
@@ -952,7 +956,7 @@ export type SidebarItem = { conversationId: string; hidden: boolean; kind: strin
 
 export type SidebarSection = { collapsed: boolean; id: string; items: SidebarItem[]; kind: string; name: string; position: number; show: string; sort: string; version: number }
 
-export type SkillLine = { description: string; name: string; pageId: string; stale: boolean; title: string; updatedAt: string; version: number }
+export type SkillLine = { description: string; name: string; pageId?: string | null; stale: boolean; title: string; updatedAt?: string | null; version?: number | null }
 
 export type SkippedLine = { project: string; reason: string }
 
@@ -2610,9 +2614,9 @@ export type ReleaseSettingsSetInput = { finishOn: FinishOn; space: string }
 
 export type ReleaseSettingsSetOutput = { finishOn: FinishOn }
 
-export type ReplyClaimInput = { requestId: string }
+export type ReplyClaimInput = { pictures?: boolean | null; requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; laterMessages?: ContextMessage[]; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; teammates?: PresentTeammate[] }
+export type ReplyClaimOutput = { answerGoesIn?: AnswerPlace | null; askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; laterMessages?: ContextMessage[]; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; tasks?: AboutTask[]; teammates?: PresentTeammate[] }
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string; stepOut?: boolean }
 
@@ -2634,7 +2638,7 @@ export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; checkFirst?: boolean; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; review?: ReviewArguments | null; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; checkFirst?: boolean; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; place?: AnswerPlace | null; requestId: string; review?: ReviewArguments | null; text: string }
 
 export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
@@ -2928,7 +2932,7 @@ export type SidebarSectionSetOutput = { sections: SidebarSection[]; workspaceSpa
 
 export type SkillGetInput = { name?: string | null; pageId?: string | null; projectId?: string | null }
 
-export type SkillGetOutput = { body: string; description: string; name: string; pageId: string; projectId: string; skillMd: string; stale: boolean; truncated?: boolean; updatedAt: string; url: string; version: number }
+export type SkillGetOutput = { body: string; description: string; name: string; pageId?: string | null; projectId?: string | null; skillMd: string; stale: boolean; truncated?: boolean; updatedAt?: string | null; url?: string | null; version?: number | null }
 
 export type SkillListInput = { projectId: string }
 
