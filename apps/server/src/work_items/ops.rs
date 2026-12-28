@@ -225,8 +225,10 @@ impl Operation for TaskCreate {
         let written = task_commands::create(call.state, call.ctx, space, &input).await?;
         if let Some(task) = written.task_id() {
             // The task stands either way: a link that fails is only logged.
-            if let Err(error) =
-                attach_where_asked(call.state, task, call.ctx.caller.account_id).await
+            if (input.from_message_id.is_some()
+                || crate::access::acting::current().answering.is_some())
+                && let Err(error) =
+                    attach_where_asked(call.state, task, call.ctx.caller.account_id).await
             {
                 tracing::warn!(
                     category = error.log_category(),
@@ -244,9 +246,6 @@ async fn attach_where_asked(
     task: uuid::Uuid,
     account: uuid::Uuid,
 ) -> Result<(), crate::error::AppError> {
-    if crate::access::acting::current().answering.is_none() {
-        return Ok(());
-    }
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     crate::team::tasks::attach_where_asked(&mut transaction, task, account).await?;
     transaction.commit().await?;

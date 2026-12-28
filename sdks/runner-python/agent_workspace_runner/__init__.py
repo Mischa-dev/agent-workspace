@@ -321,11 +321,14 @@ class ReplyTools:
         also_answers: list[str] | None = None,
         review: dict[str, Any] | None = None,
         check_first: bool = False,
+        place: str | None = None,
     ) -> dict[str, Any]:
         """``final=False`` posts an interim message and keeps the claim. ``also_answers`` are
         the other requests you hold that a final reply answers. ``review`` hands the work in.
         ``check_first``: if others wrote since you last read, nothing is posted, the claim stays
-        yours and you get their words (``status`` "not_sent", ``saidSince``)."""
+        yours and you get their words (``status`` "not_sent", ``saidSince``). ``place``: for
+        something said in a channel, "channel" or "thread"; left out, an answer goes in the
+        channel until the thread is in use, and an interim message in the thread."""
         args: dict[str, Any] = {"requestId": request_id, "generation": generation, "text": text}
         if final is not None:
             args["final"] = final
@@ -337,6 +340,8 @@ class ReplyTools:
             args["review"] = review
         if check_first:
             args["checkFirst"] = True
+        if place:
+            args["place"] = place
         return _unwrap(self.mcp.call_tool("reply_send", args)) or {}
 
     def pass_(
@@ -718,8 +723,8 @@ class RequestContext:
         self._tools.progress(self.request_id, self.generation, status)
 
     def interim(self, text: str, check_first: bool = False) -> None:
-        """A message that keeps the claim. It takes the place of what was streamed.
-        ``check_first`` is ``reply``'s."""
+        """A message that keeps the claim. It takes the place of what was streamed, and opens
+        the thread of something said in a channel. ``check_first`` is ``reply``'s."""
         self._said()
         self._post(text, final=False, check_first=check_first)
         if self._words is not None:
@@ -732,6 +737,7 @@ class RequestContext:
         changes: Iterable[str] | None = None,
         title: str | None = None,
         check_first: bool = False,
+        place: str | None = None,
     ) -> str | None:
         """The final answer. Closes the request, and the follow-ups it answers too. Gives the
         message's id.
@@ -741,7 +747,9 @@ class RequestContext:
         message. ``title`` names the work; left out, the answer's first words do.
 
         With ``check_first``, raises ``NotSent`` instead of posting when others wrote here since
-        you last read. Use it when nobody asked you by name (``optional``)."""
+        you last read. Use it when nobody asked you by name (``optional``).
+
+        ``place`` is where the answer to something said in a channel goes: "channel" or "thread"."""
         if check_first:
             self._said()
         else:
@@ -752,7 +760,7 @@ class RequestContext:
             review = {"changes": [str(change) for change in changes][:MAX_CHANGES]}
             if title:
                 review["title"] = title
-        answer = self._post(text, also_answers=others, review=review, check_first=check_first)
+        answer = self._post(text, also_answers=others, review=review, check_first=check_first, place=place)
         self._done()
         return answer.get("messageId")
 

@@ -262,6 +262,8 @@ export type SendOptions = {
     final?: boolean
     /** A final reply's other requests in the conversation it answers too (follow-ups taken into the work). */
     alsoAnswers?: string[]
+    /** Where it goes, for something said in a channel. */
+    place?: 'channel' | 'thread'
   }
   /** Your own id for the message; it comes back as `clientMessageId` on `message.created`. */
   clientMessageId?: string
@@ -481,6 +483,7 @@ export class WorkspaceChannel {
       }
       if (options.reply.final !== undefined) args.final = options.reply.final
       if (options.reply.alsoAnswers?.length) args.alsoAnswers = options.reply.alsoAnswers
+      if (options.reply.place) args.place = options.reply.place
       if (options.clientMessageId) args.clientRequestId = options.clientMessageId
       if (options.attachmentIds?.length) args.attachmentIds = options.attachmentIds
       const value = unwrap<{ messageId: string | null }>(await this.tools.callTool('reply_send', args))
