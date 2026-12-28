@@ -1,0 +1,57 @@
+# Temporary: finds out why two browser tests fail now and then (AWD-379).
+# Lives on this branch only; never merged.
+name: Flaky diagnosis
+on:
+  push:
+    branches: [claude/flaky-diagnosis]
+permissions:
+  contents: read
+  actions: read
+env:
+  CI_RUN_ID: gh${{ github.run_id }}_${{ github.run_attempt }}
+  CI_DATABASE_BASE: postgres://aw_app:aw_app@127.0.0.1:5432
+  PLAYWRIGHT_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: [editor, offline]
+        slow: [1, 4]
+    services:
+      postgres:
+        image: docker.io/library/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: aw_ci
+          POSTGRES_PASSWORD: aw_ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --shm-size 512m
+          --health-cmd "pg_isready -U aw_ci" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: tools/ci/postgres-role.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: server-binary
+          path: target/debug
+          run-id: 52231385757
+          github-token: ${{ github.token }}
+      - name: Look
+        env:
+          SLOW: ${{ matrix.slow }}
+        run: |
+          chmod +x target/debug/agent-workspace-server
+          corepack enable --install-directory "$HOME/.local/bin" pnpm
+          export PATH="$HOME/.local/bin:$PATH"
+          pnpm install --frozen-lockfile --reporter=silent
+          E2E_SERVER_BINARY="$PWD/target/debug/agent-workspace-server" E2E_DATABASE_BASE="$CI_DATABASE_BASE" CI=1 \
+            E2E_DATABASE_NAME="aw_e2e_diag" \
+            pnpm --filter @agent-workspace/web exec playwright test --project=chromium zz-diagnose-${{ matrix.spec }}.spec.ts
