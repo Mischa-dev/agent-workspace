@@ -81,5 +81,5 @@ export type Timeline = {
   requests: ThreadRequest[]
   capabilities: ConversationCapabilities & { workerInvoke: boolean }
   replyRequests: ConversationTimelinePage['replyRequests']
-  stayedQuiet: ConversationTimelinePage['stayedQuiet']
+  heard: ConversationTimelinePage['heard']
 }

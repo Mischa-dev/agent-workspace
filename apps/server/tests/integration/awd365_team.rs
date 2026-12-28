@@ -306,13 +306,18 @@ async fn everyone_hears_what_names_nobody_and_sees_what_the_others_do() {
     // has answered all the same.
     let message = owner_says(&world, place, &[], "And tonight?").await;
     let jay = claim(&world, message, "jay").await;
-    // What was settled in the thread before comes with it.
-    let before = jay["channelMessages"]
+    // What was settled in the channel before comes with it.
+    let before: Vec<_> = jay["channelMessages"]
         .as_array()
-        .and_then(|said| said.last())
-        .expect("what was said before");
-    assert_eq!(before["answers"][0]["text"], "The disk was full.", "{jay}");
-    assert_eq!(before["answers"][1]["text"], "It fills again by Sunday.");
+        .expect("what was said before")
+        .iter()
+        .map(|said| said["text"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(
+        before[1..],
+        ["The disk was full.", "It fills again by Sunday."],
+        "{jay}"
+    );
     let said = json!({
         "requestId": jay["request"]["requestId"], "generation": jay["request"]["generation"],
         "text": "It will fail again.", "final": false, "checkFirst": true
@@ -353,13 +358,13 @@ async fn of_two_answers_sent_at_once_the_second_is_held_back() {
     let rook = claim(&world, message, "rook").await;
     let wren = claim(&world, message, "wren").await;
 
-    // Nothing is posted in the thread until both have looked.
+    // Nothing is posted in the channel until both have looked.
     let mut busy = world.pool().begin().await.expect("transaction");
-    sqlx::query("SELECT 1 FROM conversations WHERE origin_message_id = $1 FOR UPDATE")
-        .bind(message)
+    sqlx::query("SELECT 1 FROM conversations WHERE id = $1 FOR UPDATE")
+        .bind(place)
         .fetch_one(&mut *busy)
         .await
-        .expect("the thread both answer in");
+        .expect("the channel both answer in");
     let both_looked = async {
         tokio::time::sleep(Duration::from_millis(1500)).await;
         busy.commit().await.expect("free");
@@ -435,7 +440,7 @@ async fn small_talk_goes_by_without_a_sound_and_says_who_read_it() {
     }
     let page = timeline(&world, place).await;
     assert_eq!(page["replyRequests"], json!([]), "{page}");
-    let quiet: BTreeSet<_> = page["stayedQuiet"]
+    let quiet: BTreeSet<_> = page["heard"]
         .as_array()
         .expect("who read it")
         .iter()
@@ -820,5 +825,267 @@ async fn an_agent_that_leads_a_project_manages_it() {
     };
     tokio::join!(lead("jay"), lead("wren"), lead("rook"), lead("jay"));
     assert_eq!(jobs().await, 1);
+    world.finish().await;
+}
+
+async fn replies(world: &Workspace, agent: &str, claim: &Value, more: Value) -> Value {
+    let mut arguments = json!({
+        "requestId": claim["request"]["requestId"],
+        "generation": claim["request"]["generation"],
+    });
+    for (field, value) in more.as_object().expect("arguments") {
+        arguments[field] = value.clone();
+    }
+    does(world, &world.agents[agent], "reply_send", arguments).await
+}
+
+/// Where a message is, and what it quotes.
+async fn stands(world: &Workspace, sent: &Value) -> (Uuid, Option<Uuid>) {
+    let message: Uuid = sent["messageId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{sent}"))
+        .parse()
+        .expect("id");
+    sqlx::query_as("SELECT conversation_id, reply_to_message_id FROM messages WHERE id = $1")
+        .bind(message)
+        .fetch_one(world.pool())
+        .await
+        .expect("message")
+}
+
+async fn threads_of(world: &Workspace, place: Uuid) -> Vec<Value> {
+    let (_, threads) = send(
+        &world.app,
+        world.owner.browser.request(
+            "GET",
+            &format!("/api/v1/conversations/{place}/threads"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    threads["threads"].as_array().expect("threads").clone()
+}
+
+fn thread_of(claim: &Value) -> Uuid {
+    claim["request"]["threadId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{claim}"))
+        .parse()
+        .expect("thread")
+}
+
+/// AWD-369: a quick answer is read where the question was, and what is said
+/// back to it there reaches the agent that gave it, named or not.
+#[tokio::test]
+async fn a_short_answer_stands_in_the_channel_and_can_be_answered_there() {
+    let Some(world) = world("place_channel", &["rook", "wren"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    for agent in ["rook", "wren"] {
+        settings(&world, agent, "when_asked").await;
+    }
+    let asked_first = owner_says(&world, place, &["rook"], "is the export fixed?").await;
+    let also = owner_says(&world, place, &["rook"], "and is it live?").await;
+    let first = claim(&world, asked_first, "rook").await;
+    assert_eq!(first["answerGoesIn"], "channel", "{first}");
+    // Its work shows in the channel while nothing is in the thread.
+    let page = timeline(&world, place).await;
+    let shown = page["replyRequests"]
+        .as_array()
+        .and_then(|all| {
+            all.iter()
+                .find(|one| one["messageId"] == asked_first.to_string())
+        })
+        .expect("the request");
+    assert_eq!(shown["answersIn"], place.to_string(), "{shown}");
+
+    let answered = replies(
+        &world,
+        "rook",
+        &first,
+        json!({ "text": "Yes, since noon." }),
+    )
+    .await;
+    assert_eq!(stands(&world, &answered).await, (place, Some(asked_first)));
+    assert_eq!(threads_of(&world, place).await, Vec::<Value>::new());
+    // What else was asked in the channel still waits for its own answer.
+    assert_eq!(
+        asked(&world, also).await,
+        [("rook".to_owned(), "pending".to_owned())].into()
+    );
+    let second = claim(&world, also, "rook").await;
+    let answered = replies(&world, "rook", &second, json!({ "text": "Since one." })).await;
+    let sent: Uuid = answered["messageId"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("id");
+    // The same answer sent again is the same message, wherever things went.
+    let again = replies(&world, "rook", &second, json!({ "text": "Since one." })).await;
+    assert_eq!(again["messageId"], answered["messageId"]);
+
+    // Said right after it, by who asked: for the one that answered.
+    let next = owner_says(&world, place, &[], "Did anyone tell support?").await;
+    assert_eq!(hearers(&world, next).await, names(&["rook"]));
+    // Someone else's next line isn't.
+    let other = says(&world, &world.people["lena"], place, &[], "Lunch?").await;
+    assert_eq!(hearers(&world, other).await, names(&[]));
+    // A quote says who it is for, however long ago that was.
+    let (status, quoted) = send(
+        &world.app,
+        world.people["lena"].browser.request(
+            "POST",
+            &format!("/api/v1/conversations/{place}/messages"),
+            Some(&Uuid::now_v7().to_string()),
+            json!({"content": {"version": 1, "nodes": [{"type": "text", "text": "Which release?"}]},
+                   "replyToMessageId": sent}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{quoted}");
+    let quoted: Uuid = quoted["message"]["id"]
+        .as_str()
+        .expect("id")
+        .parse()
+        .expect("id");
+    assert_eq!(hearers(&world, quoted).await, names(&["rook"]));
+    world.finish().await;
+}
+
+/// Work opens the thread, and from then on everything about it is there.
+#[tokio::test]
+async fn work_goes_in_the_thread_and_stays_there() {
+    let Some(world) = world("place_thread", &["rook", "wren"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    let message = owner_says(&world, place, &["rook", "wren"], "can you two fix it?").await;
+    let rook = claim(&world, message, "rook").await;
+    let thread = thread_of(&rook);
+    let on_it = json!({ "text": "I take the export.", "final": false });
+    let sent = replies(&world, "rook", &rook, on_it).await;
+    assert_eq!(stands(&world, &sent).await, (thread, None));
+    assert_eq!(threads_of(&world, place).await.len(), 1);
+    // The other finds it in use, and both end there.
+    let wren = claim(&world, message, "wren").await;
+    assert_eq!(wren["answerGoesIn"], "thread", "{wren}");
+    assert_eq!(thread_of(&wren), thread);
+    let sent = replies(
+        &world,
+        "wren",
+        &wren,
+        json!({ "text": "The rest is done." }),
+    )
+    .await;
+    assert_eq!(stands(&world, &sent).await, (thread, None));
+    let loud = json!({ "text": "Fixed, all of it.", "place": "channel" });
+    let sent = replies(&world, "rook", &rook, loud).await;
+    assert_eq!(stands(&world, &sent).await, (place, Some(message)));
+
+    // An agent that chooses the thread gets it, and one asked something with
+    // buttons there doesn't leave it out of sight.
+    let message = owner_says(&world, place, &["rook"], "and the import?").await;
+    let rook = claim(&world, message, "rook").await;
+    let question = json!({
+        "conversationId": thread_of(&rook), "title": "Drop the old rows?",
+        "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}],
+        "context": { "replyRequestId": rook["request"]["requestId"] }
+    });
+    does(&world, &world.agents["rook"], "request_create", question).await;
+    assert_eq!(threads_of(&world, place).await.len(), 2);
+    let sent = replies(&world, "rook", &rook, json!({ "text": "Done." })).await;
+    assert_eq!(stands(&world, &sent).await, (thread_of(&rook), None));
+    world.finish().await;
+}
+
+/// A task made or taken for what was asked and the thread it was asked in
+/// lead to each other, and a private one stays with its members.
+#[tokio::test]
+async fn a_thread_and_its_tasks_find_each_other() {
+    let Some(world) = world("place_tasks", &["rook", "wren"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    let message = owner_says(&world, place, &["rook"], "please rework the export").await;
+    let rook = claim(&world, message, "rook").await;
+    assert_eq!(rook["tasks"], Value::Null, "{rook}");
+    let context = json!({ "replyRequestId": rook["request"]["requestId"] });
+    let mut made = Vec::new();
+    for title in ["Rework the export", "Document the export"] {
+        let task = does(
+            &world,
+            &world.agents["rook"],
+            "task_create",
+            json!({ "projectId": world.project(SPACE), "title": title, "context": context }),
+        )
+        .await;
+        made.push(task["taskId"].as_str().expect("task").to_owned());
+    }
+    let read = async |task: &str| {
+        let (status, item) = send(
+            &world.app,
+            world.owner.browser.request(
+                "GET",
+                &format!(
+                    "/api/v1/projects/{}/work-items/{task}",
+                    world.project(SPACE)
+                ),
+                None,
+                Value::Null,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{item}");
+        item["linkedThreads"].clone()
+    };
+    // Nothing is in the thread yet, so the task doesn't offer it.
+    assert_eq!(read(&made[0]).await, json!([]));
+    let on_it = json!({ "text": "Starting on it.", "final": false });
+    replies(&world, "rook", &rook, on_it).await;
+    let thread = thread_of(&rook);
+    for task in &made {
+        assert_eq!(read(task).await[0]["id"], thread.to_string());
+    }
+
+    // Asked there, another agent is told what the thread is about.
+    let next = owner_says(&world, thread, &["wren"], "can you review?").await;
+    let wren = claim(&world, next, "wren").await;
+    let about: BTreeSet<_> = wren["tasks"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{wren}"))
+        .iter()
+        .map(|task| task["title"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(
+        about,
+        ["Rework the export", "Document the export"]
+            .map(str::to_owned)
+            .into()
+    );
+    let open = does(
+        &world,
+        &world.agents["wren"],
+        "conversation_get",
+        json!({ "conversationId": thread }),
+    )
+    .await;
+    assert_eq!(
+        open["conversation"]["tasks"].as_array().map(Vec::len),
+        Some(2),
+        "{open}"
+    );
+    // Taking a task there is for an account it was asked of: naming another
+    // agent's request attaches nothing and is refused.
+    let refused = tool(
+        &world.app,
+        &world.agents["wren"].token,
+        &world.agents["wren"].session,
+        "task_claim",
+        json!({ "taskId": made[0], "context": context }),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     world.finish().await;
 }

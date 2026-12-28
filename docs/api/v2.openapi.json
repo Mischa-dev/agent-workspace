@@ -17,6 +17,31 @@
         ],
         "type": "object"
       },
+      "AboutTask": {
+        "description": "A task a conversation is about, as an agent asked there is told of it.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "Such as AW-12.",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "title",
+          "status"
+        ],
+        "type": "object"
+      },
       "AcceptanceCriterionProjection": {
         "properties": {
           "completed": {
@@ -965,6 +990,21 @@
           "truncated"
         ],
         "type": "object"
+      },
+      "AnswerPlace": {
+        "description": "Where an agent wants its answer.",
+        "oneOf": [
+          {
+            "const": "channel",
+            "description": "In the channel, quoting the message.",
+            "type": "string"
+          },
+          {
+            "const": "thread",
+            "description": "In the thread under the message.",
+            "type": "string"
+          }
+        ]
       },
       "AppAgent": {
         "description": "An agent an app acts as, or could.",
@@ -4765,6 +4805,13 @@
               "null"
             ]
           },
+          "tasks": {
+            "description": "The tasks this thread is about (task_link attaches one; task_get\nopens one, with its other threads).",
+            "items": {
+              "$ref": "#/components/schemas/AboutTask"
+            },
+            "type": "array"
+          },
           "url": {
             "type": "string"
           }
@@ -8496,7 +8543,7 @@
             "type": "string"
           },
           "replyConversationId": {
-            "description": "Where reply_send posts: the conversation itself, or for a tag in a\nproject channel the thread started from the message when you claim it.",
+            "description": "The place of this ask, the same for everything about it: the\nconversation itself, or for something said in a channel the thread\nunder the message, made when you claim it. Key your session on it.\nThe claim's answerGoesIn says whether the answer is posted in that\nthread or in the channel.",
             "type": "string"
           },
           "requestId": {
@@ -8510,7 +8557,7 @@
             "type": "string"
           },
           "threadId": {
-            "description": "The thread a channel tag is answered in, once claimed.",
+            "description": "The thread under a channel message, once claimed.",
             "type": [
               "string",
               "null"
@@ -18917,7 +18964,11 @@
             "type": "string"
           },
           "pageId": {
-            "type": "string"
+            "description": "The page it is written on. Missing for one that comes with the app.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stale": {
             "description": "Not touched in months: check it's still right before relying on it.",
@@ -18927,20 +18978,23 @@
             "type": "string"
           },
           "updatedAt": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "version": {
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
           "name",
           "description",
-          "pageId",
           "title",
-          "version",
-          "updatedAt",
           "stale"
         ],
         "type": "object"
@@ -164742,7 +164796,7 @@
     },
     "/api/v2/w/{workspace}/ops/reply_claim": {
       "post": {
-        "description": "Claim a reply request before answering it. Returns the conversation and recent messages. Claiming again renews the 15-minute lease. Needs \"Post messages\" where it acts.",
+        "description": "Claim a reply request before answering it. Returns the conversation, recent messages and the pictures sent with the message you were asked about. Claiming again renews the 15-minute lease. Needs \"Post messages\" where it acts.",
         "operationId": "reply_claim",
         "parameters": [
           {
@@ -164771,6 +164825,13 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "pictures": {
+                    "description": "false leaves out the pictures sent with the message, for a program\nthat fetches them itself. Their file ids are listed either way.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
                   "requestId": {
                     "description": "The reply request to claim, from inbox_list.",
                     "type": "string"
@@ -164817,6 +164878,17 @@
                         },
                         "value": {
                           "properties": {
+                            "answerGoesIn": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/AnswerPlace"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For something said in a channel: where your answer goes unless you\nsay otherwise with reply_send's place."
+                            },
                             "askedBecause": {
                               "description": "Why you were asked: direct (a DM), named, group (a group message for\neveryone), follow_up (a thread you are part of), joins_in (it names\nnobody, so everyone here heard it), note, or about a task: ready,\ncheck or notice.",
                               "type": [
@@ -164830,7 +164902,7 @@
                               "type": "boolean"
                             },
                             "channelMessages": {
-                              "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the thread your answer goes in.",
+                              "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the message and its thread.",
                               "items": {
                                 "$ref": "#/components/schemas/ContextMessage"
                               },
@@ -164902,6 +164974,13 @@
                                 }
                               ],
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
+                            },
+                            "tasks": {
+                              "description": "The tasks this conversation is about: what is being done, and where\nits description, criteria, files and other threads are (task_get).",
+                              "items": {
+                                "$ref": "#/components/schemas/AboutTask"
+                              },
+                              "type": "array"
                             },
                             "teammates": {
                               "description": "The other agents here: what each is for, and what each is doing about\nthis now.",
@@ -165051,6 +165130,17 @@
                         },
                         "value": {
                           "properties": {
+                            "answerGoesIn": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/AnswerPlace"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For something said in a channel: where your answer goes unless you\nsay otherwise with reply_send's place."
+                            },
                             "askedBecause": {
                               "description": "Why you were asked: direct (a DM), named, group (a group message for\neveryone), follow_up (a thread you are part of), joins_in (it names\nnobody, so everyone here heard it), note, or about a task: ready,\ncheck or notice.",
                               "type": [
@@ -165064,7 +165154,7 @@
                               "type": "boolean"
                             },
                             "channelMessages": {
-                              "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the thread your answer goes in.",
+                              "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the message and its thread.",
                               "items": {
                                 "$ref": "#/components/schemas/ContextMessage"
                               },
@@ -165136,6 +165226,13 @@
                                 }
                               ],
                               "description": "Your session in this conversation, if you bound one with\n`session_bind`: resume it rather than starting cold."
+                            },
+                            "tasks": {
+                              "description": "The tasks this conversation is about: what is being done, and where\nits description, criteria, files and other threads are (task_get).",
+                              "items": {
+                                "$ref": "#/components/schemas/AboutTask"
+                              },
+                              "type": "array"
                             },
                             "teammates": {
                               "description": "The other agents here: what each is for, and what each is doing about\nthis now.",
@@ -167434,6 +167531,17 @@
                       "array",
                       "null"
                     ]
+                  },
+                  "place": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/AnswerPlace"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "For something asked in a channel: \"channel\" posts it there, quoting\nthe message; \"thread\" in the thread under it. Left out, a final\nanswer goes in the channel and anything with final: false in the\nthread, and once the thread is in use everything goes there."
                   },
                   "requestId": {
                     "type": "string"
@@ -199138,7 +199246,7 @@
     },
     "/api/v2/w/{workspace}/ops/skill_get": {
       "post": {
-        "description": "Load a skill by name (with projectId) or pageId, and follow it. Also returns it as a SKILL.md file, for harnesses that keep skills on disk.",
+        "description": "Load a skill by name (with projectId for a space's own) or pageId, and follow it. skill_list has them: a space's own, and those that come with the app. Also returns it as a SKILL.md file, for harnesses that keep skills on disk.",
         "operationId": "skill_get",
         "parameters": [
           {
@@ -199172,7 +199280,7 @@
                     ]
                   },
                   "projectId": {
-                    "description": "The project. Needed with name; not with pageId.",
+                    "description": "The project, for one of its own skills by name. Not needed with\npageId, or for a skill that comes with the app.",
                     "type": [
                       "string",
                       "null"
@@ -199228,10 +199336,17 @@
                               "type": "string"
                             },
                             "pageId": {
-                              "type": "string"
+                              "description": "The page it is written on. This and the four like it are missing for\na skill that comes with the app.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "projectId": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "skillMd": {
                               "description": "The same skill as a SKILL.md file, to save as\n`<skills folder>/<name>/SKILL.md` for a harness that loads skills from\ndisk.",
@@ -199244,27 +199359,31 @@
                               "type": "boolean"
                             },
                             "updatedAt": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "url": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "version": {
                               "format": "int64",
-                              "type": "integer"
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "name",
                             "description",
                             "body",
-                            "pageId",
-                            "projectId",
-                            "version",
-                            "updatedAt",
                             "stale",
-                            "skillMd",
-                            "url"
+                            "skillMd"
                           ],
                           "title": "SkillValue",
                           "type": "object"
@@ -199412,10 +199531,17 @@
                               "type": "string"
                             },
                             "pageId": {
-                              "type": "string"
+                              "description": "The page it is written on. This and the four like it are missing for\na skill that comes with the app.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "projectId": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "skillMd": {
                               "description": "The same skill as a SKILL.md file, to save as\n`<skills folder>/<name>/SKILL.md` for a harness that loads skills from\ndisk.",
@@ -199428,27 +199554,31 @@
                               "type": "boolean"
                             },
                             "updatedAt": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "url": {
-                              "type": "string"
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "version": {
                               "format": "int64",
-                              "type": "integer"
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "name",
                             "description",
                             "body",
-                            "pageId",
-                            "projectId",
-                            "version",
-                            "updatedAt",
                             "stale",
-                            "skillMd",
-                            "url"
+                            "skillMd"
                           ],
                           "title": "SkillValue",
                           "type": "object"

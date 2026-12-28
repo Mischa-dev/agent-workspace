@@ -12,7 +12,7 @@ import { useMessageActions } from '../conversations/MessageActions'
 import { useReplyTarget } from '../conversations/replyTarget'
 import { OriginMessage } from '../conversations/OriginMessage'
 import { RevealInThread } from '../conversations/quotedMessage'
-import { ReplyStatusList, SeenBy } from '../conversations/ReplyStatus'
+import { HeardBy } from '../conversations/ReplyStatus'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { ThreadStatusButton } from '../conversations/threadBoard'
 import { useRefreshThreads } from '../conversations/threadModel'
@@ -34,6 +34,7 @@ import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
 import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
+import { ThreadTasks } from './ThreadTasks'
 import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
@@ -247,6 +248,15 @@ export function ThreadPanel({
         <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} ref={closeButton} size="sm" />
       </div>
       {conversation?.threadOutcome ? <p className="aw-threadpanel__outcome">{conversation.threadOutcome}</p> : null}
+      {timeline && searchWorkItems && tools.experience.shows('talk.thread_tasks') ? (
+        <ThreadTasks
+          canAttach={canPost}
+          onChanged={() => void thread.timeline.refetch()}
+          projectId={projectId}
+          tasks={timeline.linkedWorkItems}
+          threadId={threadId}
+        />
+      ) : null}
       <ConversationTimeline
         busy={thread.timeline.isPending || older.loading}
         followLinks={false}
@@ -298,10 +308,7 @@ export function ThreadPanel({
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <>
-                  {agents.seen?.messageId === entry.message.id ? <SeenBy agents={agents.seen.agents} /> : null}
-                  <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
-                </>
+                <HeardBy conversationId={threadId} heard={agents.seen?.messageId === entry.message.id ? agents.seen.agents : []} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
               ) : null
             }
             renderReactions={messageActions.reactionsFor}

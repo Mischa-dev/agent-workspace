@@ -343,11 +343,12 @@ async fn view(
         None
     };
     let viewer = caller.account_id;
-    let recent = sqlx::query_as::<_, RecentAsk>(
+    let recent = sqlx::query_as::<_, RecentAsk>(&format!(
         r#"
         SELECT request.id AS request_id, request.conversation_id,
                conversation.kind::text AS conversation_kind,
-               conversation.project_id AS space_id, request.thread_id,
+               conversation.project_id AS space_id,
+               NULLIF({answers_in}, request.conversation_id) AS thread_id,
                CASE WHEN conversation.kind IN ('channel', 'thread', 'comments')
                     THEN NULLIF(conversation_title(conversation), '') END AS conversation_name,
                request.message_id, request.status, request.asked_because, request.required,
@@ -365,7 +366,8 @@ async fn view(
         ORDER BY request.created_at DESC, request.id
         LIMIT $4
         "#,
-    )
+        answers_in = super::place::ANSWERS_IN,
+    ))
     .bind(agent)
     .bind(viewer)
     .bind(workspace_id)

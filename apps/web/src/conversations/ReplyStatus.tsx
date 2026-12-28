@@ -4,10 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery } from '../api/ops'
 import { Avatar, Button, Dots, Icon, describeError, formatRelative } from '../ui'
-import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyRequests } from './replyStatusModel'
-import type { QuietAgent, ReplyRequest } from './types'
+import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeHeard, summarizeReplyRequests } from './replyStatusModel'
+import type { HeardAgent, ReplyRequest } from './types'
 import '../styles/conversation.css'
-import './seenBy.css'
+import './heardBy.css'
 
 const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
 /** The reason is the agent's own words. */
@@ -93,34 +93,61 @@ export function ReplyStatusList({
 }
 
 /**
- * Under the latest message when nobody answered it: which agents read it.
- * Opens to why each stayed quiet, in its own words, so silence is never a
- * mystery and never a message.
+ * Under a message that names nobody: everyone who heard it, on one line that
+ * stays while they make up their minds. It opens to a line for each, with a
+ * Stop for one at work and, for one that stayed quiet, why in its own words,
+ * so silence is never a mystery and never a message.
  */
-export function SeenBy({ agents }: { agents: QuietAgent[] }) {
+export function HeardBy({
+  conversationId,
+  heard,
+  onRetry,
+  onStop,
+  requests,
+}: {
+  conversationId?: string
+  heard: HeardAgent[]
+  onRetry: (requestId: string) => unknown
+  onStop?: (requestId: string) => Promise<unknown>
+  requests: ReplyRequest[]
+}) {
   const [open, setOpen] = useState(false)
-  if (!agents.length) return null
-  const names = agents.map((agent) => agent.name)
-  const who = names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names[0]}, ${names[1]} and ${names.length - 2} more`
+  const working = requests.filter((request) => request.status === 'claimed')
+  const others = requests.filter((request) => request.status !== 'claimed')
+  const silent = heard.filter((agent) => !requests.some((request) => request.agent.id === agent.agentId))
+  // Nobody to list beside it: the usual line says more about one at work.
+  if (!silent.length) return <ReplyStatusList conversationId={conversationId} onRetry={onRetry} onStop={onStop} requests={requests} />
+  const busy = working.length > 0 || silent.some((agent) => agent.state === 'reading')
+  const faces = [
+    ...working.map((request) => ({ id: request.agent.id, name: request.agent.displayName })),
+    ...silent.map((agent) => ({ id: agent.agentId, name: agent.name })),
+  ].sort((left, right) => left.name.localeCompare(right.name))
   return (
-    <div className="aw-seenby" data-part="seen-by">
-      <button aria-expanded={open} className="aw-seenby__toggle" onClick={() => setOpen(!open)} type="button">
-        <span aria-hidden="true" className="aw-seenby__faces">
-          {agents.slice(0, 3).map((agent) => (
-            <Avatar key={agent.agentId} kind="agent" name={agent.name} seed={agent.agentId} size={16} />
+    <div className="aw-heard" data-part="seen-by">
+      <button aria-expanded={open} className="aw-heard__toggle" onClick={() => setOpen(!open)} type="button">
+        <span aria-hidden="true" className="aw-heard__faces">
+          {faces.slice(0, 3).map((agent) => (
+            <Avatar key={agent.id} kind="agent" name={agent.name} seed={agent.id} size={16} />
           ))}
         </span>
-        Seen by {who}
+        <span role="status">{summarizeHeard(working.map((request) => request.agent.displayName), silent)}</span>
+        {busy ? <Dots /> : null}
       </button>
       {open ? (
-        <ul className="aw-seenby__why">
-          {agents.map((agent) => (
-            <li key={agent.agentId}>
-              <strong>{agent.name}</strong> {agent.reason ?? 'had nothing to add'}
-            </li>
+        <>
+          {working.map((request) => (
+            <ReplyStatusList conversationId={conversationId} key={request.id} onRetry={onRetry} onStop={onStop} requests={[request]} />
           ))}
-        </ul>
+          <ul className="aw-heard__why">
+            {silent.map((agent) => (
+              <li key={agent.agentId}>
+                <strong>{agent.name}</strong> {agent.state === 'reading' ? 'is reading this' : agent.reason ? `had nothing to add: “${agent.reason}”` : 'had nothing to add'}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
+      {others.length ? <ReplyStatusList conversationId={conversationId} onRetry={onRetry} onStop={onStop} requests={others} /> : null}
     </div>
   )
 }
