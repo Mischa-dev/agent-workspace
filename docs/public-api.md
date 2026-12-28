@@ -286,8 +286,8 @@ server. Artifacts are a module a workspace or a space can turn off.
   `[{path, base64}]`, `index.html` first) with an optional `manifest`, or a
   `template` (`artifact_template_list` names the built-in ones and their
   inputs, a note on filling each and an example that works as sent). The
-  answer has its id, revision, address, who can open it, what it depends on
-  and when it expires. Every problem with a bundle comes back
+  answer has its id, revision, address, who can open it and what it depends
+  on. Every problem with a bundle comes back
   in one refusal, and `preview: true` checks without saving. A retry with
   the same request id makes nothing more.
 - **How a template's design looks.** Every built-in template takes a
@@ -314,12 +314,14 @@ server. Artifacts are a module a workspace or a space can turn off.
   never changed. `workspace_search` finds an artifact by its title and
   summary (`kinds: ["artifacts"]`, or `kind:artifact` in the query); the
   text of a design's files is not searched.
-- **How long it lasts.** An artifact starts as `scratch` and is archived
-  after `artifacts.scratch_days` (7 unless the workspace sets another).
-  `retention: "kept"` keeps it, `"pinned"` also lists it first. An archived
-  one can be restored (`artifact_restore`) for `artifacts.recovery_days`
+- **How long it lasts.** An artifact is kept (`retention: "kept"`) until someone
+  archives it; `"pinned"` also lists it first. `retention: "scratch"`, or
+  `expiresInDays`, makes a temporary one: it is archived after that many days,
+  or after `artifacts.scratch_days` (7 unless the workspace sets another). An
+  archived one can be restored (`artifact_restore`) for `artifacts.recovery_days`
   (30), then it is removed, unless something still links to it or it holds
-  responses. Only a kept artifact takes votes and responses.
+  responses. A scratch artifact takes no votes or responses, and can't be
+  shared by link.
 - **Where it lives.** It is read by whoever reads its space, and nobody
   else. `artifact_move` takes it to another space and says who could open
   it before and who can after; if it holds votes or responses it asks

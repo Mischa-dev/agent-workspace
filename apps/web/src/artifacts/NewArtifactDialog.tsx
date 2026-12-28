@@ -7,9 +7,8 @@ import { Banner, Button, Checkbox, Dialog, SelectField, TextArea, TextField, des
 import { EMPTY_FORM, FORM_WORDS, TEMPLATE_KEYS, formProblem, templateInputs, type TemplateForm, type TemplateKey } from './templateForms'
 
 /**
- * Starts an artifact from a built-in template. It is made as a scratch: a
- * working preview only this space can open, archived after a while unless
- * someone keeps it.
+ * Starts an artifact from a built-in template. It is kept, unless whoever
+ * makes it asks for a temporary one, which is archived after a while.
  */
 export function NewArtifactDialog({
   initialKey = 'compare',
@@ -26,6 +25,7 @@ export function NewArtifactDialog({
   const templates = useQuery(opQuery('artifact_template_list', {}))
   const [key, setKey] = useState<TemplateKey>(initialKey)
   const [form, setForm] = useState<TemplateForm>(EMPTY_FORM)
+  const [temporary, setTemporary] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const sheets = useQuery({ ...opQuery('sheet_list', { projectId: spaceId }), enabled: key === 'what_if' })
@@ -49,7 +49,7 @@ export function NewArtifactDialog({
     setBusy(true)
     setFailed(null)
     try {
-      const made = await callOp('artifact_create', { spaceId, title: form.heading.trim().slice(0, 200), template: { key, inputs: templateInputs(key, form) } })
+      const made = await callOp('artifact_create', { spaceId, title: form.heading.trim().slice(0, 200), template: { key, inputs: templateInputs(key, form) }, ...(temporary ? { retention: 'scratch' as const } : {}) })
       await invalidateOps(client, ['artifact_list'])
       onClose()
       onCreated(made.artifact)
@@ -62,7 +62,7 @@ export function NewArtifactDialog({
 
   return (
     <Dialog
-      dirty={form !== EMPTY_FORM}
+      dirty={form !== EMPTY_FORM || temporary}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -131,6 +131,12 @@ export function NewArtifactDialog({
           <TextField label="Accent colour (optional)" maxLength={7} mono onChange={(event) => set({ accent: event.target.value })} placeholder="#1d4ed8" value={form.accent} />
         </div>
       </div>
+      <Checkbox
+        checked={temporary}
+        description="It’s archived after a few days unless someone keeps it, and doesn’t take votes or responses."
+        label="Temporary"
+        onChange={setTemporary}
+      />
     </Dialog>
   )
 }

@@ -69,7 +69,7 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
   const task = await op('task_create', { projectId, title: `Offline notice ${tag}`, status: 'Backlog' })
   await op('task_link', { taskId: task.workItemId, pullRequestId: code.open })
 
-  // In a conversation the person asks; the agent answers with three scratch
+  // In a conversation the person asks; the agent answers with three temporary
   // designs, each made from the pull request's head commit and tied to it.
   const { conversation } = await op('conversation_start', {
     people: [finch.actorId],
@@ -88,10 +88,11 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
       files: [{ path: 'index.html', text: design(take.name, take.colour, take.words) }],
       source: { repositoryId: code.repository, commit: code.headSha, label: 'offline-mode' },
       note: 'First pass',
+      retention: 'scratch' as const,
     }
     const key = `acc1-${tag}-${index}`
     const first = await finch.done('artifact_create', input, key)
-    // Temporary, the agent's own, and it says what it was made from.
+    // Temporary as asked, the agent's own, and it says what it was made from.
     expect(first.artifact.retention).toBe('scratch')
     expect(first.artifact.expiresAt).toBeTruthy()
     expect(first.artifact.createdBy).toBe(finch.actorId)
@@ -121,7 +122,7 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
   await expect(cards).toHaveCount(3)
   for (const one of made) {
     const card = cards.filter({ hasText: one.title })
-    await expect(card.getByText(/^Scratch, archived .+ · by Finch$/)).toBeVisible()
+    await expect(card.getByText(/^Temporary, archived .+ · by Finch$/)).toBeVisible()
     await expect(card.getByRole('button', { name: `Keep ${one.title}` })).toBeVisible()
   }
   await expect(page.locator('iframe.aw-artifact-frame__window')).toHaveCount(0)
@@ -225,7 +226,7 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
   await look(page, 'acceptance-1-expired')
   // Inside its recovery window it comes back from there, with its design, its maker and its source.
   await banner.getByRole('button', { name: `Restore ${made[0].title}` }).click()
-  await expect(banner.getByText(/^Scratch, archived .+ · by Finch$/)).toBeVisible()
+  await expect(banner.getByText(/^Temporary, archived .+ · by Finch$/)).toBeVisible()
   const back = await op('artifact_get', { artifactId: made[0].id, includeFiles: true, includeSource: true })
   expect(back.artifact).toMatchObject({ retention: 'scratch', createdBy: finch.actorId, owner: finch.actorId, revision: 1 })
   expect(back.artifact.archivedAt ?? null).toBeNull()

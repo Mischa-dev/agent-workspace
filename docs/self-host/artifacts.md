@@ -67,7 +67,8 @@ A design is at most 200 files and 8 MiB, with no file over 4 MiB; files are
 kept in the database and counted once per artifact however many designs
 share them.
 
-A new artifact is a scratch: it is archived after
+An artifact is kept until someone archives it. Whoever makes one can ask for
+a temporary one (`scratch`), which is archived after
 `artifacts.scratch_days` (7 by default) unless someone keeps it. An archived
 artifact can be restored for `artifacts.recovery_days` (30 by default) and
 is then removed for good, unless something still links to it or it holds

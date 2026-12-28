@@ -7,7 +7,7 @@ export function lifeLine(artifact: Pick<ArtifactView, 'archivedAt' | 'archivedRe
     const why = artifact.archivedReason === 'expired' ? 'Expired' : 'Archived'
     return artifact.restorableUntil ? `${why}, kept until ${formatShortDate(artifact.restorableUntil, now)}` : why
   }
-  if (artifact.retention === 'scratch') return artifact.expiresAt ? `Scratch, archived ${formatRelative(artifact.expiresAt, now)}` : 'Scratch'
+  if (artifact.retention === 'scratch') return artifact.expiresAt ? `Temporary, archived ${formatRelative(artifact.expiresAt, now)}` : 'Temporary'
   return artifact.retention === 'pinned' ? 'Pinned' : null
 }
 
