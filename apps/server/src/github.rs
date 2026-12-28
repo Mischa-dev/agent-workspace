@@ -683,16 +683,18 @@ pub(crate) struct PutArtifact {
     pub(crate) number: i64,
     /// The pull request's head as it was put there.
     pub(crate) head_sha: String,
-    /// The commit it is tied to.
-    pub(crate) commit: Option<String>,
+    /// The whole commit it is tied to.
+    pub(crate) commit: String,
 }
 
 /// Puts a page (one HTML file) on a pull request of a repository connected
 /// to `project_id`, as an artifact beside its conversation. Under the same
 /// `name` again it is a new version of the same one. `source` is the commit
 /// the page was made from, whole or its start; without one it is tied to
-/// the pull request's head. Holds no transaction; the caller has checked
-/// the person may send code from this space.
+/// the pull request's head. It is never put there untied: the code host
+/// would show an untied page for every later commit too. Holds no
+/// transaction; the caller has checked the person may send code from this
+/// space.
 pub(crate) async fn put_artifact(
     state: &AppState,
     project_id: Uuid,
@@ -766,15 +768,22 @@ pub(crate) async fn put_artifact(
         ));
     };
     let head_sha = pull_request.head.sha;
-    let commit = artifact_commit(source, &head_sha);
+    let commit = match artifact_commit(source, &head_sha) {
+        ArtifactCommit::Whole(commit) => commit,
+        ArtifactCommit::StartsWith(start) => client
+            .whole_commit(&token, &owner, &repository, start)
+            .await
+            .ok()
+            .flatten()
+            .ok_or(AppError::Conflict(
+                "artifact_commit_unknown",
+                "GitHub didn't find the one commit this design was made from, so the artifact \
+                 wasn't put there. Save the design again with the whole commit in source, or \
+                 without one to tie it to the pull request's head.",
+            ))?,
+    };
     match client
-        .put_pull_request_artifact(
-            &token,
-            (&owner, &repository, number),
-            name,
-            html,
-            commit.as_deref(),
-        )
+        .put_pull_request_artifact(&token, (&owner, &repository, number), name, html, &commit)
         .await
         .map_err(map_github_error)?
     {
@@ -810,15 +819,28 @@ pub(crate) async fn put_artifact(
     }
 }
 
-/// The whole commit a page made from `source` is tied to, given the pull
-/// request's head: `None` when only the start of another commit is known.
-fn artifact_commit(source: Option<&str>, head_sha: &str) -> Option<String> {
+/// The commit a page is tied to on a pull request.
+#[derive(Debug, PartialEq, Eq)]
+enum ArtifactCommit<'a> {
+    Whole(String),
+    /// Only its start is known: the code host has to say which it is.
+    StartsWith(&'a str),
+}
+
+/// What a page made from `source` is tied to, given the pull request's head.
+fn artifact_commit<'a>(source: Option<&'a str>, head_sha: &str) -> ArtifactCommit<'a> {
     match source {
-        None => Some(head_sha.to_owned()),
-        Some(source) if head_sha.starts_with(source) => Some(head_sha.to_owned()),
-        Some(source) if is_commit_sha(source) => Some(source.to_owned()),
-        Some(_) => None,
+        None => ArtifactCommit::Whole(head_sha.to_owned()),
+        Some(source) if head_sha.starts_with(source) => ArtifactCommit::Whole(head_sha.to_owned()),
+        Some(source) if is_commit_sha(source) => ArtifactCommit::Whole(source.to_owned()),
+        Some(source) => ArtifactCommit::StartsWith(source),
     }
+}
+
+/// `sha` if it is a whole commit that begins with `start`. The code host
+/// also answers for a branch or tag that is named like one.
+fn whole_commit_from(start: &str, sha: String) -> Option<String> {
+    (is_commit_sha(&sha) && sha.starts_with(start)).then_some(sha)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1215,7 +1237,7 @@ impl GitHubClient {
         (owner, repository, number): (&str, &str, u64),
         name: &str,
         html: &str,
-        commit: Option<&str>,
+        commit: &str,
     ) -> Result<Result<u64, StatusCode>, GitHubError> {
         let mut url =
             reqwest::Url::parse(&self.config.api_base_url).map_err(|_| GitHubError::Response)?;
@@ -1230,10 +1252,7 @@ impl GitHubClient {
                 "artifacts",
                 name,
             ]);
-        let mut body = json!({ "type": "embedded_html", "body": html });
-        if let Some(commit) = commit {
-            body["commit_oid"] = commit.into();
-        }
+        let body = json!({ "type": "embedded_html", "body": html, "commit_oid": commit });
         let response = self
             .http
             .put(url)
@@ -6275,6 +6294,36 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert_eq!(task_keys_in(&many).len(), MAX_TASK_KEYS);
+    }
+
+    // A page put there with no commit is shown for later commits as well,
+    // so the start of an older commit is looked up, never dropped.
+    #[test]
+    fn an_artifact_is_always_tied_to_a_whole_commit() {
+        let head = "a1b2c3d".to_owned() + &"0".repeat(33);
+        let older = "b1b2c3d".to_owned() + &"0".repeat(33);
+        for source in [None, Some(&head[..7]), Some(head.as_str())] {
+            assert_eq!(
+                artifact_commit(source, &head),
+                ArtifactCommit::Whole(head.clone())
+            );
+        }
+        assert_eq!(
+            artifact_commit(Some(&older), &head),
+            ArtifactCommit::Whole(older.clone())
+        );
+        assert_eq!(
+            artifact_commit(Some(&older[..7]), &head),
+            ArtifactCommit::StartsWith(&older[..7])
+        );
+
+        assert_eq!(
+            whole_commit_from(&older[..7], older.clone()),
+            Some(older.clone())
+        );
+        // A branch named like the start of a commit, and half an answer.
+        assert_eq!(whole_commit_from(&older[..7], head), None);
+        assert_eq!(whole_commit_from(&older[..7], older[..12].to_owned()), None);
     }
 
     #[test]

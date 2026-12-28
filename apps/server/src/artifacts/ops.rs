@@ -1447,11 +1447,10 @@ impl Operation for ArtifactPublish {
                     .to_owned(),
             );
         }
-        if put.commit.as_deref() != Some(put.head_sha.as_str()) {
+        if put.commit != put.head_sha {
             warnings.push(format!(
                 "It was made from {}, and the pull request is at {} now.",
-                source.unwrap_or("another commit"),
-                put.head_sha
+                put.commit, put.head_sha
             ));
         }
         let tx = call.tx().await?;
@@ -1463,7 +1462,7 @@ impl Operation for ArtifactPublish {
                 at: &at,
                 name: &name,
                 revision,
-                commit: put.commit.as_deref(),
+                commit: Some(&put.commit),
                 external_number: put.number,
                 url: &put.url,
                 actor,
@@ -1486,7 +1485,7 @@ impl Operation for ArtifactPublish {
         Ok(ArtifactPublished {
             url: put.url,
             revision,
-            commit: put.commit,
+            commit: Some(put.commit),
             warnings,
         })
     }
