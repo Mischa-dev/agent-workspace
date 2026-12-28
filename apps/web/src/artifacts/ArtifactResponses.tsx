@@ -87,7 +87,7 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
               <EmptyState icon="inbox" title={filter === 'waiting' ? 'Nothing waits for a decision' : `No ${filter} responses`} />
             ) : (
               <EmptyState icon="inbox" title="No responses yet">
-                {artifact.retention === 'scratch' ? 'A scratch artifact doesn’t take responses. Keep it to start collecting.' : 'Responses show up here as people send them.'}
+                {artifact.retention === 'scratch' ? 'A temporary artifact doesn’t take responses. Keep it to start collecting.' : 'Responses show up here as people send them.'}
               </EmptyState>
             )
           ) : null}

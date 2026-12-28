@@ -4,7 +4,7 @@
 //! of a full migration, and drops it when done. Where the database role can't
 //! create databases, a test gets a migrated schema instead.
 
-use std::{sync::Arc, time::Duration};
+use std::{borrow::Cow, sync::Arc, time::Duration};
 
 use sha2::{Digest, Sha256};
 use sqlx::{
@@ -12,7 +12,7 @@ use sqlx::{
 };
 use uuid::Uuid;
 
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 pub(crate) async fn schema_pool(database_url: &str, schema: &str) -> PgPool {
     let schema = Arc::new(schema.to_owned());
@@ -342,13 +342,47 @@ async fn copy_of(base: &str, admin: PgPool, template: &str) -> Db {
 }
 
 async fn migrated_schema(base: &str, admin: PgPool, name: &str) -> Db {
+    let db = empty_schema(base, admin, name).await;
+    MIGRATOR.run(&db.pool).await.expect("apply migrations");
+    db
+}
+
+/// A schema for one test of a migration on data, with only the migrations
+/// before `first_new`: fill it as it was then, and run `MIGRATOR` for the
+/// rest. It is dropped as [`db`]'s is. `None` (and a note) without the
+/// test database.
+pub(crate) async fn db_before(name: &str, first_new: i64) -> Option<Db> {
+    let Ok(base) = std::env::var("AGENT_WORKSPACE_DATABASE_URL") else {
+        eprintln!("skipping PostgreSQL integration test: AGENT_WORKSPACE_DATABASE_URL is unset");
+        return None;
+    };
+    let admin = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&base)
+        .await
+        .expect("connect");
+    let db = empty_schema(&base, admin, name).await;
+    let before = Migrator {
+        migrations: Cow::Owned(
+            MIGRATOR
+                .iter()
+                .filter(|migration| migration.version < first_new)
+                .cloned()
+                .collect(),
+        ),
+        ..Migrator::DEFAULT
+    };
+    before.run(&db.pool).await.expect("the old shape");
+    Some(db)
+}
+
+async fn empty_schema(base: &str, admin: PgPool, name: &str) -> Db {
     let schema = format!("{name}_{}", Uuid::now_v7().simple());
     sqlx::query(&format!("CREATE SCHEMA {schema}"))
         .execute(&admin)
         .await
         .expect("create schema");
     let pool = schema_pool(base, &schema).await;
-    MIGRATOR.run(&pool).await.expect("apply migrations");
     Db {
         pool,
         url: base.to_owned(),

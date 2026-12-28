@@ -150,6 +150,12 @@
     "title": "Move an artifact"
   },
   {
+    "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_publish",
+    "title": "Put an artifact on a pull request"
+  },
+  {
     "kind": "create",
     "module": "artifacts",
     "name": "artifact_response_send",

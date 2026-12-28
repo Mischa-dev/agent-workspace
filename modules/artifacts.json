@@ -24,6 +24,7 @@
     "artifact_archive": "change",
     "artifact_restore": "change",
     "artifact_move": "change",
+    "artifact_publish": "change",
     "artifact_state_set": "change",
     "artifact_response_review": "change",
     "artifact_vote_set": "change"

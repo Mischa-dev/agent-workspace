@@ -1572,6 +1572,51 @@
         },
         "type": "object"
       },
+      "ArtifactOnPullRequest": {
+        "description": "A pull request an artifact is on.",
+        "properties": {
+          "commit": {
+            "description": "The commit it is tied to there.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "The pull request's number.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByName": {
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, as owner/name.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The design it shows there.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the artifact opens there.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "number",
+          "url",
+          "revision",
+          "publishedByName",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
       "ArtifactPoll": {
         "additionalProperties": false,
         "description": "A poll: one vote per account.",
@@ -40705,6 +40750,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -40874,6 +40926,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -40997,7 +41056,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_create": {
       "post": {
-        "description": "Make an artifact: a small interactive page (a design alternative, a calculator over a sheet's numbers, a poll, a form, a report, a game) that opens inside the workspace. Send its files (static HTML, CSS and browser JavaScript; index.html opens first) or fill a built-in template (artifact_template_list). It runs only in the browser of whoever opens it, in an isolated frame with no network; to read workspace data or collect anything it declares that in its manifest and uses the host interface (load _aw/host.js, then window.workspace). The answer has its id, revision, address, who can open it, what it depends on and when it expires. Every problem with the bundle is reported in one refusal, and preview: true checks a bundle without saving it. It starts as scratch unless retention says kept; put it in your own space (spaceId \"me\") to keep it private, and move or copy it into a shared space when it is ready. Needs \"Edit artifacts\" where it acts.",
+        "description": "Make an artifact: a small interactive HTML page (a demo, a design alternative, a calculator over a sheet's numbers, a poll, a form, a report, a chart, a game) that opens inside the workspace, where you can share it or publish it by link. Send its files (static HTML, CSS and browser JavaScript; index.html opens first) or fill a built-in template (artifact_template_list). It runs only in the browser of whoever opens it, in an isolated frame with no network; to read workspace data or collect anything it declares that in its manifest and uses the host interface (load _aw/host.js, then window.workspace). The answer has its id, revision, address, who can open it, what it depends on. Every problem with the bundle is reported in one refusal, and preview: true checks a bundle without saving it. It is kept unless you ask for a temporary one (retention scratch); put it in your own space (spaceId \"me\") to keep it private, and move or copy it into a shared space when it is ready. Needs \"Edit artifacts\" where it acts.",
         "operationId": "artifact_create",
         "parameters": [
           {
@@ -41036,7 +41095,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "expiresInDays": {
-                    "description": "For a scratch artifact: how many days it lasts (1 to 365). Left\nout, the space's setting.",
+                    "description": "Makes it temporary (scratch), lasting this many days (1 to 365).\nLeft out, a scratch one lasts as long as the space's setting.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -41080,7 +41139,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "scratch (the default) expires and is then archived; kept stays;\npinned stays and shows first. Only a kept or pinned artifact\ncollects responses and votes."
+                    "description": "kept (the default) stays; pinned stays and shows first; scratch is\ntemporary: it expires and is then archived, and can't be shared by\nlink or collect responses and votes."
                   },
                   "source": {
                     "anyOf": [
@@ -41188,6 +41247,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -41357,6 +41423,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -41965,7 +42038,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Left out, scratch."
+                    "description": "Left out, kept."
                   },
                   "title": {
                     "description": "The copy's title. Left out, the original's with \"(copy)\".",
@@ -42050,6 +42123,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42219,6 +42299,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42452,6 +42539,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42621,6 +42715,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -43863,6 +43964,403 @@
           }
         },
         "summary": "Move an artifact",
+        "tags": [
+          "artifacts"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/artifact_publish": {
+      "post": {
+        "description": "Put an artifact on a pull request, where reviewers open it without an account here: a before and after of a visible change, a demo, a diagram, a report of measurements. Everyone who can read the repository can read it. It is a copy of one design, tied to the commit the design was made from (source) or else the pull request's head; publish again after a change and it becomes a new version of the same one. The copy can't reach the workspace, so a design that uses the host interface (sheets, polls, responses, most templates) is refused. A code host may not run scripts in it: make what matters readable as plain HTML and CSS. The answer has its address and warnings. Not every pull request needs one: use it when seeing the change says more than reading about it. Needs \"Edit artifacts\" where it acts.",
+        "operationId": "artifact_publish",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifactId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "pullRequest": {
+                    "description": "The pull request: its address on its code host, or its id here\n(pull_request_list). Its repository must be connected to a space of\nthis workspace.",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "The design to put there. Left out, the current one.",
+                    "format": "int32",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "artifactId",
+                  "pullRequest"
+                ],
+                "title": "ArtifactPublishInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "description": "The commit it is tied to there.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "revision": {
+                              "description": "The design it shows there.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "url": {
+                              "description": "Where the artifact opens on the pull request.",
+                              "type": "string"
+                            },
+                            "warnings": {
+                              "description": "What won't work or show in the copy there. Empty when all of it\nshould.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "revision",
+                            "warnings"
+                          ],
+                          "title": "ArtifactPublished",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "description": "The commit it is tied to there.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "revision": {
+                              "description": "The design it shows there.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "url": {
+                              "description": "Where the artifact opens on the pull request.",
+                              "type": "string"
+                            },
+                            "warnings": {
+                              "description": "What won't work or show in the copy there. Empty when all of it\nshould.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "revision",
+                            "warnings"
+                          ],
+                          "title": "ArtifactPublished",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Put an artifact on a pull request",
         "tags": [
           "artifacts"
         ],
@@ -45114,6 +45612,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -45283,6 +45788,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -46117,7 +46629,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_update": {
       "post": {
-        "description": "Save a new design of an artifact, or change its title, summary and how long it lasts. A design change (files, removeFiles, replaceFiles, manifest, template or restoreRevision) needs expectedRevision, the revision you read with artifact_get: when someone saved another design since, yours is refused with the current revision, and you read that, carry your change over and save again. Files are added or replaced by path and the rest stay, so send only what changed. Each save is a new revision; earlier ones stay in the history, and responses, votes and viewers' state carry on. Set retention to kept before collecting responses or votes. preview: true checks the change without saving it. Needs \"Edit artifacts\" where it acts.",
+        "description": "Save a new design of an artifact, or change its title, summary and how long it lasts. A design change (files, removeFiles, replaceFiles, manifest, template or restoreRevision) needs expectedRevision, the revision you read with artifact_get: when someone saved another design since, yours is refused with the current revision, and you read that, carry your change over and save again. Files are added or replaced by path and the rest stay, so send only what changed. Each save is a new revision; earlier ones stay in the history, and responses, votes and viewers' state carry on. A scratch artifact collects no responses or votes until retention is kept. preview: true checks the change without saving it. Needs \"Edit artifacts\" where it acts.",
         "operationId": "artifact_update",
         "parameters": [
           {
@@ -46341,6 +46853,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -46510,6 +47029,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [

@@ -202,6 +202,14 @@ answer ("Worked 2m, 6 steps").
 Every call is safe to retry: `reply_send` derives its retry key from the
 request, the generation and (for interim messages) the text.
 
+If your agent answers in plain text and never calls these tools itself, the
+kits in `sdks/` give it the choice: `reading.answer_words(claim)`
+(`answerWords(claim)`) goes above the message and tells it to begin with the
+word `IN_THREAD` to use the thread, and `reading.in_thread(text)`
+(`inThread(text)`) takes the word off and says whether to pass
+`place: "thread"`. The same words tell it how to attach a task it makes to the
+thread.
+
 ### When nobody named you
 
 Most of what an agent hears asks it nothing by name: `required: false`, often

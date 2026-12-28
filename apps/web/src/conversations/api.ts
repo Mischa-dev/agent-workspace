@@ -308,6 +308,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
         ? (conversation.parentKind as ConversationKind)
         : null,
       workingNotes: conversation.workingNotes === true,
+      private: conversation.private === true,
     },
     linkedWorkItems: Array.isArray(root.linkedWorkItems)
       ? root.linkedWorkItems

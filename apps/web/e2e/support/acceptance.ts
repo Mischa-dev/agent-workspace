@@ -21,6 +21,16 @@ export function sql(statement: string, variables: Record<string, string> = {}) {
   return result.stdout.trim()
 }
 
+/**
+ * An answer without its ids and times, for checking that it doesn't give a
+ * number away: any four digits turn up in a random id now and then.
+ */
+export function withoutIds(answer: string) {
+  return answer
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, 'ID')
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?/g, 'TIME')
+}
+
 /** A connected repository with an open and a merged pull request, as a sync would have stored them: no code host is called. */
 export function connectCode(space: string, name: string) {
   const host = String(1_000_000 + Math.floor(Math.random() * 800_000_000))
