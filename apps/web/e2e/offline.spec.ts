@@ -42,12 +42,6 @@ test.beforeEach(async ({ page }) => {
     }
     say(`controlled=${Boolean(navigator.serviceWorker?.controller)}`)
     navigator.serviceWorker?.addEventListener('controllerchange', () => say('controllerchange'))
-    // The worker takes over somewhere around the moment the connection goes.
-    if (navigator.serviceWorker) {
-      const register = navigator.serviceWorker.register.bind(navigator.serviceWorker)
-      const late = 0
-      navigator.serviceWorker.register = (...rest) => new Promise((resolve) => setTimeout(resolve, late)).then(() => register(...rest))
-    }
     let title: Element | null = null
     new MutationObserver(() => {
       const now = document.querySelector('.aw-task__title')
