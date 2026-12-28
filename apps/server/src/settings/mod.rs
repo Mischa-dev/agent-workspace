@@ -480,8 +480,8 @@ pub const REGISTRY: &[SettingDef] = &[
     },
     SettingDef {
         key: "artifacts.scratch_days",
-        label: "Scratch artifacts last (days)",
-        description: "How many days a scratch artifact lasts before it is archived, unless someone keeps it.",
+        label: "Temporary artifacts last (days)",
+        description: "How many days a temporary artifact lasts before it is archived, unless someone keeps it.",
         kind: SettingType::Integer { min: 1, max: 365 },
         scopes: TEAM_SCOPES,
         launch_override: false,

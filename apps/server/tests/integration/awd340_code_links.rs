@@ -442,3 +442,122 @@ async fn code_is_linked_and_shown_only_to_those_who_may_see_it() {
     );
     world.finish().await;
 }
+
+/// AWD-371: an artifact goes to a pull request only for someone who may
+/// send code there, only when it can stand on its own, and where it went is
+/// shown only to readers who see that code.
+#[tokio::test]
+async fn an_artifact_goes_to_a_pull_request_only_from_someone_who_may_send_code() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("APART")
+        .person("lena", "member")
+        .person("pat", "member")
+        .agent("rook", "member")
+        .custom_role(
+            "Makers",
+            &["projects.view", "artifacts.use", "artifacts.edit"],
+        )
+        .build("awd371_publish")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let makers: Uuid = world.roles["Makers"].parse().expect("role");
+    sqlx::query(
+        "UPDATE project_memberships SET role_id = $1 WHERE project_id = $2::uuid AND actor_id = $3",
+    )
+    .bind(makers)
+    .bind(&work)
+    .bind(world.people["pat"].actor)
+    .execute(world.pool())
+    .await
+    .expect("pat makes artifacts and sees no code");
+    let app = repository(&world, "WORK", "octo-org/app").await;
+    let open = pull_request(&world, "WORK", &app, 7, "Offline mode").await;
+
+    let mut made = Vec::new();
+    for page in [
+        "<!doctype html><h1>Before and after</h1>",
+        "<!doctype html><main></main><script src=\"_aw/host.js\"></script>",
+    ] {
+        let answer = op(
+            &world,
+            "rook",
+            "artifact_create",
+            json!({"spaceId": work, "title": "Offline notice",
+                   "files": [{"path": "index.html", "text": page}]}),
+        )
+        .await;
+        made.push(
+            ok(&answer)["artifact"]["id"]
+                .as_str()
+                .expect("id")
+                .to_owned(),
+        );
+    }
+    let put = |artifact: &str, to: &str| json!({"artifactId": artifact, "pullRequest": to});
+    let address = "https://github.com/octo-org/app/pull/7";
+
+    // Someone who can't see the code hears of no such pull request.
+    for to in [address, &open.to_string()] {
+        let refused = op(&world, "pat", "artifact_publish", put(&made[0], to)).await;
+        assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+        assert!(refused.to_string().contains("you can see"), "{refused}");
+    }
+    // A repository nobody connected, and something that is no pull request.
+    let other = "https://github.com/octo-org/other/pull/7";
+    let refused = op(&world, "rook", "artifact_publish", put(&made[0], other)).await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    assert!(refused.to_string().contains("you can see"), "{refused}");
+    let refused = op(&world, "rook", "artifact_publish", put(&made[0], "#7")).await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    // A design only the workspace can run stays here, and says what to do.
+    let refused = op(&world, "rook", "artifact_publish", put(&made[1], address)).await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    assert!(refused.to_string().contains("host interface"), "{refused}");
+    // One that can goes as far as the code host, which this server has none
+    // of; a pull request the space hasn't read is found by its address too.
+    for to in [address, "https://github.com/octo-org/app/pull/8"] {
+        let answer = op(&world, "rook", "artifact_publish", put(&made[0], to)).await;
+        assert_eq!(answer["outcome"], "conflict", "{answer}");
+        assert!(answer.to_string().contains("set up"), "{answer}");
+    }
+
+    // Where it is on the code host is for those who see the code.
+    sqlx::query(
+        "INSERT INTO artifact_pull_requests (artifact_id, workspace_id, space_id, repository_id, \
+             pull_request_number, name, revision, commit_sha, external_number, url, \
+             published_by_actor_id) \
+         SELECT id, workspace_id, space_id, $2, 7, 'Offline notice', 1, repeat('a', 40), 3, $3, $4 \
+         FROM artifacts WHERE id = $1::uuid",
+    )
+    .bind(&made[0])
+    .bind(app.id)
+    .bind(format!("{address}/artifacts/3"))
+    .bind(world.agents["rook"].actor)
+    .execute(world.pool())
+    .await
+    .expect("on the pull request");
+    let read = json!({"artifactId": made[0]});
+    let seen = op(&world, "lena", "artifact_get", read.clone()).await;
+    let on = &ok(&seen)["pullRequests"][0];
+    assert_eq!(on["repository"], "octo-org/app", "{seen}");
+    assert_eq!(on["number"], 7, "{seen}");
+    assert_eq!(on["url"], format!("{address}/artifacts/3"), "{seen}");
+    let seen = op(&world, "pat", "artifact_get", read.clone()).await;
+    assert!(ok(&seen).get("pullRequests").is_none(), "{seen}");
+    // It moves with the artifact, and still only those readers see it.
+    let apart = world.project("APART").to_owned();
+    ok(&op(
+        &world,
+        "owner",
+        "artifact_move",
+        json!({"artifactId": made[0], "toSpaceId": apart}),
+    )
+    .await);
+    let seen = op(&world, "owner", "artifact_get", read).await;
+    assert_eq!(ok(&seen)["pullRequests"][0]["number"], 7, "{seen}");
+    world.finish().await;
+}

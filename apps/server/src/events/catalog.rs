@@ -528,7 +528,7 @@ pub static ARTIFACT_UPDATED: EventType = fact(
     "artifact.updated",
     "artifacts",
     Some("artifact"),
-    "An artifact's title, how long it lasts or where it lives changed, or it was archived or restored",
+    "An artifact's title, how long it lasts or where it lives changed, it was put on a pull request, or it was archived or restored",
 );
 pub static ARTIFACT_RESPONSE_RECEIVED: EventType = fact(
     "artifact.response_received",

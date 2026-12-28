@@ -312,6 +312,23 @@ class ClaudeCodeTest(CodingCase):
         self.assertFalse(work.is_alive())
         self.assertEqual(self.answers(), [("Blue it is.", ["r2"])])
 
+    def test_it_opens_the_thread_for_work_and_stays_there(self):
+        play = [
+            *STARTED, START_BLOCK, wrote("IN_THREAD"), wrote(" I'll fix it."), assistant(words("IN_THREAD I'll fix it.")),
+            assistant(uses("t1", "Bash", command="make")), used("t1"), result("Fixed."),
+        ]
+        self.plays(play, [*STARTED, result("IN_THREAD The long version.")], [*STARTED, result("Two.")])
+        in_channel = {"answerGoesIn": "channel", "request": {"conversationKind": "channel"}}
+        for ref in ("r1", "r2", "r3"):
+            self.ask(ref, "Fix it", **in_channel)
+        self.assertEqual(
+            [(sent["text"], sent.get("final", True), sent.get("place")) for sent in self.workspace.named("reply_send")],
+            [("I'll fix it.", False, None), ("Fixed.", True, "thread"), ("The long version.", True, "thread"), ("Two.", True, None)],
+        )
+        self.assertFalse(any("IN_THREAD" in sent["text"] for sent in self.workspace.named("reply_stream")))
+        prompt = next(told for told in self.told() if told["type"] == "user")["message"]["content"]
+        self.assertIn('context: {"replyRequestId": "r1"}', prompt)
+
 
 def says(ref, text):
     return {"method": "item/completed", "params": {"threadId": "th1", "item": {"type": "agentMessage", "id": ref, "text": text}}}

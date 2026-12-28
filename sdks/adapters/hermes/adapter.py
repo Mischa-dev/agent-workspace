@@ -303,6 +303,10 @@ class Held:
     last_said: str = ""
     # Text from before the draft now being written: it was said mid-turn.
     pending_is_past: bool = False
+    # It chose the thread under what was said in a channel, and the buffered
+    # text is what opens it.
+    in_thread: bool = False
+    opens: bool = False
     # The ids of the cards waiting for an answer.
     cards: set = field(default_factory=set)
     # A command waiting for its confirmation: its answer comes with it.
@@ -807,8 +811,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         # once the background is made.
         self._known.saw(session_key, asked_id, caught_up=caught_up)
         # What asks nobody by name comes with how to judge whether to speak.
-        judge = None if held.command else _reading().team_words(held.claim)
-        return "\n\n".join(part for part in (judge, missed) if part) or None
+        words = [] if held.command else [_reading().team_words(held.claim), _reading().answer_words(held.claim)]
+        return "\n\n".join(part for part in (*words, missed) if part) or None
 
     async def _fetch_files(self, attachments: list) -> list:
         """The files a person sent, saved where Hermes keeps media: (path,
@@ -908,6 +912,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         file sent alone."""
         held = self._answering_for(chat_id)
         session_key = held.session_key if held is not None else None
+        opens, content = _reading().in_thread(content)
+        if opens and not (content or files):
+            if held is not None:
+                held.in_thread = True  # the word alone: what follows goes there
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         if held is not None and held.finished and not held.stopped:
             # Its request is answered already (a queued follow-up that Hermes
             # answers on its own after all): say it in the conversation.
@@ -942,6 +951,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 held.pending = content
                 held.pending_id = _client_id()
                 held.pending_files = list(files)
+                held.in_thread, held.opens = held.in_thread or opens, opens
                 # Said while a tool runs, it was said on the way to it.
                 held.pending_is_past = bool(held.running_steps)
                 if held.pending_is_past:
@@ -958,15 +968,26 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     async def _let_go(self, held: Held) -> None:
         """More was said after the buffered text, so it isn't the answer. Said
         before a tool or another part of the answer, it's a step of the work;
-        otherwise (or long, or with files) a message of its own."""
-        if held.pending is not None and not self._into_step(held):
+        otherwise (or long, or with files, or what opens the thread) a message
+        of its own."""
+        if held.pending is None or self._into_step(held):
+            return
+        try:
             await self._flush(held, final=False)
+        except OthersWroteFirst:
+            # Hermes is told once it has its answer. Until then this is a step.
+            held.opens, held.pending_is_past = False, True
+            if not self._into_step(held):
+                held.looks = _reading().LOOKS
+                await self._flush(held, final=False)
 
     def _into_step(self, held: Held) -> bool:
         """Makes the buffered text a step when it was said mid-turn; whether
         it did."""
         text = held.pending
         if not (text and held.pending_is_past and self._steps) or held.pending_files or len(text) > MAX_STEP_TEXT:
+            return False
+        if held.opens and self._place(held):
             return False
         held.sent_ids[held.pending_id or ""] = STEP
         held.pending = held.pending_id = None
@@ -1011,7 +1032,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def _draft(self, held: Held, text: str) -> None:
         # Hermes ends a draft with its cursor.
-        text = text.rstrip().rstrip("▉▌█").rstrip()[:MAX_MESSAGE_LENGTH]
+        written = text.rstrip().rstrip("▉▌█").rstrip()
+        text = _reading().being_written(written)[1][:MAX_MESSAGE_LENGTH]
+        if written and not text:
+            return  # so far only the word that chooses the thread
         held.drafted, held.undraft = text, False
         await asyncio.to_thread(
             self._call,
@@ -1488,7 +1512,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 async with held.lock:
                     buffered = held.pending is not None and held.pending_id == message_id
                     if buffered:
-                        held.pending = content
+                        opens, held.pending = _reading().in_thread(content)
+                        held.in_thread, held.opens = held.in_thread or opens, held.opens or opens
                         writing = not (finalize or held.pending_is_past or held.stopped or held.finished)
                     else:
                         message_id = held.sent_ids.get(message_id, message_id)
@@ -1778,8 +1803,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             "final": final,
             "clientRequestId": held.pending_id,
         }
-        if final and self._gives_way(held) and not also_answers:
+        if (final or held.opens) and self._gives_way(held) and not also_answers:
             arguments["checkFirst"] = True
+        if self._place(held):
+            arguments["place"] = self._place(held)
         if held.pending_files:
             arguments["attachmentIds"] = list(held.pending_files)
         if final and also_answers and self._also_answers:
@@ -1832,6 +1859,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.5 * (attempt + 1))
         return False
+
+    @staticmethod
+    def _place(held: Held) -> Optional[str]:
+        """Where it chose to have what it says, when it did."""
+        return _reading().place(held.claim, held.in_thread)
 
     def _gives_way(self, held: Held) -> bool:
         """Whether its answer gives way to somebody who wrote first: nobody
