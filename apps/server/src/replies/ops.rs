@@ -111,18 +111,76 @@ macro_rules! reply_op {
     };
 }
 
-reply_op!(ReplyClaim {
-    name: "reply_claim",
-    kind: Change,
-    found: request,
-    title: "Claim reply request",
-    description: "Claim a reply request before answering it. Returns the conversation and \
-        recent messages. Claiming again renews the 15-minute lease.",
-    emits: "reply.claimed",
-    input: ReplyClaimArguments,
-    output: ClaimProjection,
-    run: replies::reply_claim
-});
+// reply_claim shows the pictures of the message it is about (AWD-369), so an
+// agent asked about a screenshot sees it without fetching it.
+
+pub(crate) struct ReplyClaim;
+
+/// The most pictures a claim shows, and their size together: what a model
+/// looks at in one go. The rest are listed, for file_get.
+const PICTURES: usize = 4;
+const PICTURE_BYTES: i64 = 3 * 1024 * 1024;
+
+impl Targeted for ReplyClaimArguments {
+    fn target(&self) -> Target {
+        request(&self.request_id)
+    }
+}
+
+impl Operation for ReplyClaim {
+    const NAME: &'static str = "reply_claim";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "messages";
+    const PERMISSION: Option<Perm> = Some(Perm::ChannelsPost);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const TITLE: &'static str = "Claim reply request";
+    const DESCRIPTION: &'static str = "Claim a reply request before answering it. Returns the \
+        conversation, recent messages and the pictures sent with the message you were asked \
+        about. Claiming again renews the 15-minute lease.";
+    const EMITS: &'static [&'static str] = &["reply.claimed"];
+
+    type Input = ReplyClaimArguments;
+    type Output = ClaimProjection;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: ReplyClaimArguments,
+    ) -> Result<ClaimProjection, OpError> {
+        let principal = principal_for(call.ctx, None);
+        let acting = crate::replies::asker::acting_for_request(
+            call.state,
+            call.ctx.caller.account_id,
+            &input.request_id,
+        )
+        .await;
+        let shows =
+            input.pictures.unwrap_or(true) && matches!(call.ctx.edge, crate::ops::Edge::Mcp { .. });
+        let claimed = tool_answer(
+            crate::access::acting::within(
+                acting,
+                replies::reply_claim(call.state, &principal, input),
+            )
+            .await
+            .into_tool(),
+        )?;
+        call.audited_by_command();
+        if shows {
+            for file_id in claimed.pictures(PICTURES, PICTURE_BYTES) {
+                let read = crate::mcp::file_tools::FileReadArguments {
+                    file_id,
+                    link: None,
+                };
+                // One that can't be read is still listed with its message.
+                if let (_, Some((bytes, content_type))) =
+                    crate::mcp::file_tools::file_get(call.state, &principal, read).await
+                {
+                    call.show(bytes, content_type);
+                }
+            }
+        }
+        Ok(claimed)
+    }
+}
 
 reply_op!(ReplyProgressReport {
     name: "reply_progress_report",
@@ -352,6 +410,12 @@ pub(crate) struct ReplySendInput {
     /// something shorter, or call reply_pass.
     #[serde(default)]
     pub check_first: bool,
+    /// For something asked in a channel: "channel" posts it there, quoting
+    /// the message; "thread" in the thread under it. Left out, a final
+    /// answer goes in the channel and anything with final: false in the
+    /// thread, and once the thread is in use everything goes there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::replies::place::AnswerPlace>,
 }
 
 impl Targeted for ReplySendInput {
@@ -404,6 +468,7 @@ impl Operation for ReplySend {
                         also_answers: input.also_answers,
                         review: input.review,
                         check_first: input.check_first,
+                        place: input.place,
                         client_request_id: call.ctx.request_id.clone(),
                     },
                 ),

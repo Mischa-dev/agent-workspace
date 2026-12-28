@@ -34,13 +34,6 @@ const TEAMMATES: i64 = 30;
 /// How close together someone's lines are to be read as one.
 const BURST_SECONDS: f64 = 120.0;
 
-/// SQL, for a list of threads (`thread`): leaves out one that was opened so
-/// an agent could answer something that names nobody, while nothing has been
-/// said in it. Nobody spoke, so there is nothing to open.
-pub(crate) const SOMETHING_SAID: &str = "NOT (thread.next_entry_sequence = 1 \
-    AND EXISTS (SELECT 1 FROM reply_requests heard \
-                WHERE heard.thread_id = thread.id AND heard.asked_because = 'joins_in'))";
-
 /// Another agent on the team, as one that read a message sees it.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -99,7 +92,9 @@ pub(crate) async fn teammates(
                -- It said something here already and is still at it.
                -- visibility: about a message the caller was just given
                EXISTS (SELECT 1 FROM messages said
-                       WHERE said.conversation_id = asked.thread_id
+                       WHERE (said.conversation_id = asked.thread_id
+                              OR (said.conversation_id = asked.conversation_id
+                                  AND said.reply_to_message_id = asked.message_id))
                          AND said.author_actor_id = actor.id
                          AND said.removed_at IS NULL) AS spoke
         FROM project_memberships member
@@ -149,19 +144,6 @@ fn doing(status: Option<&str>, progress: Option<&str>, spoke: bool) -> Option<St
         ("passed", _) => "stayed quiet".to_owned(),
         _ => return None,
     })
-}
-
-/// An agent starts reading what it was asked about: whatever is written from
-/// here on, it may not have seen.
-pub(crate) async fn reads_from_now(
-    transaction: &mut Transaction<'_, Postgres>,
-    request_id: Uuid,
-) -> Result<(), AppError> {
-    sqlx::query("UPDATE reply_requests SET seen_at = clock_timestamp() WHERE id = $1")
-        .bind(request_id)
-        .execute(&mut **transaction)
-        .await?;
-    Ok(())
 }
 
 /// An agent read something that names nobody: the lines its author wrote
@@ -215,6 +197,9 @@ pub(crate) async fn said_since(
          AND said.removed_at IS NULL AND said.author_actor_id <> request.agent_actor_id
          AND said.register = 'message'
          AND (said.conversation_id = COALESCE(request.thread_id, request.conversation_id)
+              -- A short answer stands in the channel, quoting the message.
+              OR (said.conversation_id = request.conversation_id
+                  AND said.reply_to_message_id = asked.id)
               OR (said.conversation_id = request.conversation_id
                   AND said.author_actor_id = asked.author_actor_id
                   AND said.created_at < asked.created_at + make_interval(secs => $3)))
@@ -254,7 +239,9 @@ pub(crate) async fn said_their_piece(
             FROM reply_requests held
             -- visibility: what the agent itself said where its answer goes, for the sweep
             JOIN messages message
-              ON message.conversation_id = COALESCE(held.thread_id, held.conversation_id)
+              ON (message.conversation_id = COALESCE(held.thread_id, held.conversation_id)
+                  OR (message.conversation_id = held.conversation_id
+                      AND message.reply_to_message_id = held.message_id))
              AND message.author_actor_id = held.agent_actor_id
              AND message.created_at > held.created_at AND message.removed_at IS NULL
             WHERE held.status = 'claimed' AND held.lease_expires_at < now()
@@ -270,36 +257,57 @@ pub(crate) async fn said_their_piece(
     .await?)
 }
 
-/// An agent that read a message and stayed quiet.
+/// An agent that heard a message which names nobody, and where it is with it.
 #[derive(Clone, Debug, FromRow, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuietView {
+pub struct HeardView {
     pub message_id: Uuid,
     pub agent_id: Uuid,
     pub name: String,
-    /// Why, in its own words.
+    /// `reading`: it hasn't decided. `quiet`: it had nothing to add.
+    pub state: String,
+    /// Why it stayed quiet, in its own words.
     pub reason: Option<String>,
 }
 
-/// Who read the latest messages of a conversation that name nobody and had
-/// nothing to add, for "Seen by" under one that nobody answered. The
-/// viewer's access is checked in the same query.
-pub(crate) async fn stayed_quiet(
+/// Who heard the latest messages of a conversation that name nobody and has
+/// said nothing about them: those still reading, and those with nothing to
+/// add. In the order of their names, so nobody's place in the line changes
+/// while the others make up their minds. One that works on it is among the
+/// conversation's reply requests. The viewer's access is checked in the
+/// same query.
+pub(crate) async fn heard(
     pool: &PgPool,
     conversation_id: Uuid,
     viewer: Uuid,
-) -> Result<Vec<QuietView>, AppError> {
-    Ok(sqlx::query_as::<_, QuietView>(
+) -> Result<Vec<HeardView>, AppError> {
+    Ok(sqlx::query_as::<_, HeardView>(
         r#"
-        SELECT request.message_id, request.agent_actor_id AS agent_id,
-               named.display_name AS name, request.reason
-        FROM reply_requests request
-        CROSS JOIN LATERAL place_profile(request.project_id, request.agent_actor_id) named
-        WHERE request.conversation_id = $1 AND request.asked_because = 'joins_in'
-          AND request.status = 'passed'
-          AND conversation_visible_to($1, $2)
-        ORDER BY request.created_at DESC, request.id
-        LIMIT 100
+        SELECT latest.message_id, latest.agent_id, named.display_name AS name,
+               latest.state, latest.reason
+        FROM (
+            SELECT request.message_id, request.agent_actor_id AS agent_id, request.project_id,
+                   CASE WHEN request.status = 'passed' THEN 'quiet' ELSE 'reading' END AS state,
+                   CASE WHEN request.status = 'passed' THEN request.reason END AS reason
+            FROM reply_requests request
+            WHERE request.conversation_id = $1 AND request.asked_because = 'joins_in'
+              AND (request.status = 'passed'
+                   OR (request.status = 'claimed' AND request.progress_text IS NULL
+                       AND request.lease_expires_at > now()
+                       AND NOT EXISTS (SELECT 1 FROM reply_drafts draft
+                                       WHERE draft.request_id = request.id
+                                         AND draft.generation = request.generation
+                                         AND draft.body <> '')
+                       AND NOT EXISTS (SELECT 1 FROM reply_work work
+                                       WHERE work.request_id = request.id
+                                         AND work.generation = request.generation
+                                         AND work.step_count > 0)))
+              AND conversation_visible_to($1, $2)
+            ORDER BY request.created_at DESC, request.id
+            LIMIT 100
+        ) latest
+        CROSS JOIN LATERAL place_profile(latest.project_id, latest.agent_id) named
+        ORDER BY lower(named.display_name), latest.agent_id
         "#,
     )
     .bind(conversation_id)

@@ -267,7 +267,8 @@ tool_op!(SkillGet {
     permission: None,
     idempotency: None,
     title: "Load skill",
-    description: "Load a skill by name (with projectId) or pageId, and follow it. Also \
+    description: "Load a skill by name (with projectId for a space's own) or pageId, and \
+        follow it. skill_list has them: a space's own, and those that come with the app. Also \
         returns it as a SKILL.md file, for harnesses that keep skills on disk.",
     emits: [],
     input: memory_tools::SkillGetArguments,
@@ -275,6 +276,13 @@ tool_op!(SkillGet {
     run: |call, input| {
         if input.page_id.is_some() {
             run_tool!(call, memory_tools::skill_get, input)
+        } else if input.project_id.is_none()
+            && let Some(skill) = input
+                .name
+                .as_deref()
+                .and_then(memory_tools::skill_of_the_app)
+        {
+            Ok(skill)
         } else {
             run_tool!(call, anchored, memory_tools::skill_get, input)
         }

@@ -654,7 +654,7 @@ struct TimelineResponse {
     capabilities: ConversationCapabilities,
     reply_requests: Vec<ReplyRequestView>,
     /// Who read the latest messages that name nobody and had nothing to add.
-    stayed_quiet: Vec<crate::team::QuietView>,
+    heard: Vec<crate::team::HeardView>,
     agent_turns_remaining: Option<i32>,
 }
 
@@ -1279,7 +1279,7 @@ pub(crate) async fn thread_summaries(
         ORDER BY COALESCE(last_entry.created_at, thread.created_at) DESC, thread.id
         LIMIT $5
         "#,
-        something_said = crate::team::SOMETHING_SAID,
+        something_said = crate::replies::place::SOMETHING_SAID,
     ))
     .bind(parent_id)
     .bind(viewer_actor_id)
@@ -2059,7 +2059,10 @@ pub(crate) async fn append_message_command_with(
     // claim ends: that is when what was sent to be answered next has its
     // turn, and this message is no answer to it.
     let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
-    if !note && !interim {
+    // An answer in a channel is to the one message it quotes: what else was
+    // asked there still waits.
+    let to_one = reply.is_some() && conversation.kind == "channel";
+    if !note && !interim && !to_one {
         replies::close_answered(
             &mut transaction,
             actor.actor_id,
@@ -2833,8 +2836,7 @@ async fn conversation_timeline(
     let capabilities = conversation_capabilities(&principal, &conversation)?;
     let (reply_requests, remaining) =
         replies::timeline_requests(&state.pool, conversation.id, principal.actor_id).await?;
-    let stayed_quiet =
-        crate::team::stayed_quiet(&state.pool, conversation.id, principal.actor_id).await?;
+    let heard = crate::team::heard(&state.pool, conversation.id, principal.actor_id).await?;
     // Only groups (and threads under them) have turns.
     let agent_turns_remaining =
         matches!(conversation.effective_kind(), "dm" | "group").then_some(remaining);
@@ -2850,7 +2852,7 @@ async fn conversation_timeline(
         requests,
         capabilities,
         reply_requests,
-        stayed_quiet,
+        heard,
         agent_turns_remaining,
     }))
 }
@@ -3371,7 +3373,7 @@ async fn project_conversation_sidebar(
         "#,
         last_entry = crate::runs::sql::last_entry_sequence("run.id"),
         newest_run = crate::runs::sql::newest_in("thread.id"),
-        something_said = crate::team::SOMETHING_SAID,
+        something_said = crate::replies::place::SOMETHING_SAID,
     ))
     .bind(project_id)
     .bind(principal.actor_id)

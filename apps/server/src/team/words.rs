@@ -49,8 +49,9 @@ posted and you get what they said. Take it in as if it had been there all along:
 move is now to stay quiet, or to say only what they left out.\n\
 - To take work, say so first in one sentence that says which part is yours (reply_send with \
 final: false and checkFirst: true), so nobody does it twice; then do it and come back with the \
-result. If others took parts, take one that is left. For more than a quick job make a task \
-(task_create) and hold it with task_claim: a task has one owner.\n\
+result. If others took parts, take one that is left. For more than a quick job find its task or \
+make one (task_create with context) and hold it with task_claim: a task has one owner, and the \
+thread is attached to it.\n\
 - Being quick to help is not permission. Before anything that can't be undone or that people \
 outside the team would see (deleting, sending, paying, going live), say what you would do and \
 wait for a person's yes, unless you were told already that you may.\n\

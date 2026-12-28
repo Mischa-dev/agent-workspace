@@ -37,7 +37,7 @@ import { OriginMessage } from '../conversations/OriginMessage'
 import { useConversationTools } from '../later/useConversationTools'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { LazyMakePageDialog } from '../memory/LazyMakePageDialog'
-import { ReplyStatusList, SeenBy } from '../conversations/ReplyStatus'
+import { HeardBy, ReplyStatusList } from '../conversations/ReplyStatus'
 import { answeringHere, currentReplyRequests } from '../conversations/replyStatusModel'
 import {
   ConversationTimeline,
@@ -63,6 +63,7 @@ import { searchWorkItemReferences } from '../work-items/api'
 import { uploadFile } from '../files/api'
 import { Banner, Button, ConversationIntro, ErrorState, IconButton, MessageSkeleton, SegmentedControl } from '../ui'
 import { ApprovalCard, RunBadge, RunCard, ThreadDetails } from './ThreadPresentation'
+import { ThreadTasks } from './ThreadTasks'
 import { RunCardActions, RunCardNotes, RunComposer } from './ThreadRunControls'
 import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
@@ -437,6 +438,15 @@ export function ThreadPage() {
         title={threadName}
       />
       {verifiedTimeline ? <PinnedBar canEdit={canMessage} conversationId={threadId} projectId={projectId} /> : null}
+      {verifiedTimeline?.conversation.parentKind === 'channel' && tools.experience.shows('talk.thread_tasks') ? (
+        <ThreadTasks
+          canAttach={canMessage && !archived}
+          onChanged={() => void thread.timeline.refetch()}
+          projectId={projectId}
+          tasks={verifiedTimeline.linkedWorkItems}
+          threadId={threadId}
+        />
+      ) : null}
 
       <ConversationTimeline
         busy={thread.timeline.isPending || older.loading}
@@ -493,10 +503,7 @@ export function ThreadPage() {
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
             entry.message && !entry.message.removed ? (
-              <>
-                {agents.seen?.messageId === entry.message.id ? <SeenBy agents={agents.seen.agents} /> : null}
-                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
-              </>
+              <HeardBy conversationId={threadId} heard={agents.seen?.messageId === entry.message.id ? agents.seen.agents : []} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
             ) : null
           }
           renderReactions={messageActions.reactionsFor}

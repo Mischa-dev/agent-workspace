@@ -954,6 +954,104 @@ async fn only_hosts(
         .filter(|_| started.len() == accounts.len()))
 }
 
+/// A task a conversation is about, as an agent asked there is told of it.
+#[derive(Clone, Debug, serde::Serialize, rmcp::schemars::JsonSchema, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[schemars(crate = "rmcp::schemars")]
+pub(crate) struct AboutTask {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    /// Such as AW-12.
+    pub key: String,
+    pub title: String,
+    pub status: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct InSpace {
+    project_id: Uuid,
+    #[sqlx(flatten)]
+    task: AboutTask,
+}
+
+/// The tasks `conversation_id` is about: those a thread is attached to, and
+/// for the discussion of a task, or a thread in it, that task. Only for
+/// someone who sees the conversation and the tasks of its space.
+pub(crate) async fn about(
+    connection: &mut PgConnection,
+    conversation_id: Uuid,
+    account: Uuid,
+) -> Result<Vec<AboutTask>, AppError> {
+    let tasks = sqlx::query_as::<_, InSpace>(
+        r#"
+        SELECT task.project_id, task.id, space.project_key || '-' || task.number::text AS key,
+               task.title, status.name AS status
+        FROM conversations place
+        LEFT JOIN conversations parent
+          ON parent.id = place.parent_channel_id AND parent.kind = 'comments'
+        JOIN task_rows task
+          ON task.id IN (SELECT link.work_item_id FROM task_threads link
+                         WHERE link.conversation_id = place.id)
+          OR (COALESCE(parent.subject_kind, place.subject_kind) = 'task'
+              AND task.id = COALESCE(parent.subject_id, place.subject_id))
+        JOIN projects space ON space.id = task.project_id
+        JOIN work_item_statuses status
+          ON status.project_id = task.project_id AND status.id = task.status_id
+        WHERE place.id = $1 AND task.archived_at IS NULL
+          AND conversation_visible_to(place.id, $2)
+        ORDER BY task.number, task.id
+        LIMIT 20
+        "#,
+    )
+    .bind(conversation_id)
+    .bind(account)
+    .fetch_all(&mut *connection)
+    .await?;
+    let Some(space) = tasks.first().map(|task| task.project_id) else {
+        return Ok(Vec::new());
+    };
+    if !crate::conversations::sees_tasks_in(&mut *connection, account, space).await? {
+        return Ok(Vec::new());
+    }
+    Ok(tasks.into_iter().map(|row| row.task).collect())
+}
+
+/// An agent made or took a task for something it was asked (the call's
+/// `context`): the thread of that ask is attached to the task, so whoever
+/// opens either finds the other. A thread nobody has used yet shows on the
+/// task once something is said in it.
+pub(crate) async fn attach_where_asked(
+    connection: &mut PgConnection,
+    task_id: Uuid,
+    account: Uuid,
+) -> Result<(), AppError> {
+    let Some(request_id) = crate::access::acting::current().answering else {
+        return Ok(());
+    };
+    let thread = sqlx::query_scalar::<_, Uuid>(
+        r#"
+        SELECT thread.id FROM reply_requests request
+        JOIN conversations thread
+          ON thread.id = COALESCE(request.thread_id, request.conversation_id)
+         AND thread.kind = 'thread'
+        JOIN task_rows task ON task.id = $2 AND task.project_id = thread.project_id
+        WHERE request.id = $1 AND request.agent_actor_id = $3
+          AND conversation_visible_to(thread.id, $3)
+        "#,
+    )
+    .bind(request_id)
+    .bind(task_id)
+    .bind(account)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(thread) = thread
+        && !crate::links::has_explicit(&mut *connection, task_id, thread, "about").await?
+    {
+        crate::links::put_checked(connection, task_id, thread, "about", Some(account)).await?;
+    }
+    Ok(())
+}
+
 /// What a run started for a task's note is to do, and which task. None for
 /// any other message: that is asked in its own words.
 pub(crate) async fn for_a_run(
