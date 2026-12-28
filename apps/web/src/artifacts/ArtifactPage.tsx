@@ -82,7 +82,7 @@ export function ArtifactPage() {
   if (detail.isError) return <ProjectPageError error={detail.error} onRetry={() => void detail.refetch()} />
 
   const { artifact, audience, can, dependencies } = detail.data
-  const placed = detail.data.pullRequests ?? []
+  const placed = experience.shows('area.code') ? (detail.data.pullRequests ?? []) : []
   const current = history.data?.revisions.find((revision) => revision.current)?.revision ?? artifact.revision
   const shownRevision = chosen ?? artifact.revision
   const older = shownRevision !== current
