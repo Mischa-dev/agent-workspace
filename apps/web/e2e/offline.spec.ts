@@ -37,6 +37,8 @@ test.beforeEach(async ({ page }) => {
         throw error
       }
     }
+    say(`controlled=${Boolean(navigator.serviceWorker?.controller)}`)
+    navigator.serviceWorker?.addEventListener('controllerchange', () => say('controllerchange'))
     let title: Element | null = null
     new MutationObserver(() => {
       const now = document.querySelector('.aw-task__title')
@@ -49,6 +51,8 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.afterEach(async ({ page }, info) => {
+  const when = await page.evaluate(() => (window as unknown as { __log?: string[] }).__log?.filter((line) => /control|connection|ops.task_update/.test(line)).join(' | ')).catch(() => '')
+  console.log(`LOOK ${info.status} #${info.repeatEachIndex} ${when}`)
   if (info.status === info.expectedStatus) return
   const seen = await page.evaluate(() => ({
     url: location.pathname,
@@ -211,6 +215,7 @@ test('a task edit made with no connection goes through when it comes back', asyn
   // The connection goes.
   const refuse = (url: URL) => url.pathname.startsWith('/api/')
   await page.route(refuse, (route) => route.abort('internetdisconnected'))
+  await page.evaluate(() => (window as unknown as { __log: string[] }).__log.push(`${Math.round(performance.now())} -- connection goes, controlled=${Boolean(navigator.serviceWorker?.controller)}`))
   await title.fill(`Kept on the device ${stamp}`)
   await title.blur()
   await expect(page.getByText('Saved offline, sends when you’re back')).toBeVisible()

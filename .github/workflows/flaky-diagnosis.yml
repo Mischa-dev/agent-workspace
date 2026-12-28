@@ -19,12 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { slow: 1, pick: 'zz-diagnose-editor.spec.ts' }
-          - { slow: 4, pick: 'zz-diagnose-editor.spec.ts' }
-          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=30 -g "slash menu.*1440"', n: a }
-          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=30 -g "slash menu.*1440"', n: b }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=90 -g "a task edit"', n: a }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=90 -g "a task edit"', n: b }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: a }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: b }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: c }
+          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=20 -g "slash menu.*1440"', n: a }
     services:
       postgres:
         image: docker.io/library/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
@@ -58,6 +56,8 @@ jobs:
           corepack enable --install-directory "$HOME/.local/bin" pnpm
           export PATH="$HOME/.local/bin:$PATH"
           pnpm install --frozen-lockfile --reporter=silent
+          pnpm --filter @agent-workspace/web exec vite build > /dev/null 2>&1
+          export E2E_STATIC_DIST=dist
           # Two lanes side by side, as CI runs them.
           lane() {
             E2E_SERVER_BINARY="$PWD/target/debug/agent-workspace-server" E2E_DATABASE_BASE="$CI_DATABASE_BASE" CI=1 \
