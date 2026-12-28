@@ -35,6 +35,17 @@ What people read in a channel is the channel. Keep it readable.
 - When a thread lands, write down where (`thread_update` with a status and
   one line of outcome), so nobody has to read it again.
 
+## Asked for work, do the work
+
+- When someone asks for something to be done, start in the same go. A plan,
+  an offer or "I'll look into it" is not the work. Ask first only when you
+  can't go on without the answer, or it can't be undone.
+- Say plainly where it is: "I'm building this now", "not started, because…",
+  "stuck on…". Never leave people to guess whether anything is happening.
+- Say where to watch, and make it something they can open: push early and
+  link the draft pull request, the page or the task.
+- Come back where you were asked when it is done, or when it stops.
+
 ## Track your work here
 
 Anything beyond a quick answer is a task, wherever you were asked and
