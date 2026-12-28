@@ -1087,5 +1087,30 @@ async fn a_thread_and_its_tasks_find_each_other() {
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+
+    // The claim spells the call out, and a task made from the message it was
+    // asked with is attached without it. One made for something else isn't,
+    // whatever its agent holds.
+    let message = owner_says(&world, place, &["rook"], "and the import?").await;
+    let rook = claim(&world, message, "rook").await;
+    let request = rook["request"]["requestId"].as_str().expect("id");
+    assert!(
+        rook["instructions"]
+            .as_str()
+            .is_some_and(|words| words.contains(&format!(r#"{{"replyRequestId": "{request}"}}"#))),
+        "{rook}"
+    );
+    let on_it = json!({ "text": "On it.", "final": false });
+    replies(&world, "rook", &rook, on_it).await;
+    let make = async |arguments: Value| {
+        let task = does(&world, &world.agents["rook"], "task_create", arguments).await;
+        task["taskId"].as_str().expect("task").to_owned()
+    };
+    let space = world.project(SPACE);
+    let from_it =
+        make(json!({ "projectId": space, "title": "Import", "fromMessageId": message })).await;
+    let other = make(json!({ "projectId": space, "title": "Something else" })).await;
+    assert_eq!(read(&from_it).await[0]["id"], thread_of(&rook).to_string());
+    assert_eq!(read(&other).await, json!([]));
     world.finish().await;
 }

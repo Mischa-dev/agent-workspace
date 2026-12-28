@@ -6,11 +6,15 @@ import {
   Known,
   LOOKS,
   LiveAnswer,
+  answerWords,
   asked,
   askedMessage,
   background,
+  beingWritten,
+  inThread,
   isOptional,
   permissionPlace,
+  placeFor,
   said,
   saidMeanwhile,
   saysNothing,
@@ -103,6 +107,8 @@ type Held = {
   optional: boolean
   /** Said something here already. */
   spoke: boolean
+  /** It chose the thread under what was said in a channel. */
+  inThread: boolean
   /** How often its answer gave way, and the words of the last time, for the next turn. */
   looks: number
   meanwhile: string | null
@@ -250,6 +256,7 @@ export class WorkspaceBridge {
       later: false,
       optional: isOptional(claim),
       spoke: false,
+      inThread: false,
       looks: 0,
       meanwhile: null,
       over,
@@ -297,9 +304,11 @@ export class WorkspaceBridge {
         held.sessionKey = sessionKey
         const missed = background(claim, this.known.of(sessionKey), me)
         this.known.saw(sessionKey, claim.request.messageId, true)
-        return [teamWords(claim), missed].filter(Boolean).join('\n\n') || null
+        return [teamWords(claim), answerWords(claim), missed].filter(Boolean).join('\n\n') || null
       },
-      deliver: async (text, kind) => {
+      deliver: async (said, kind) => {
+        const { chosen, text } = inThread(said)
+        held.inThread ||= chosen
         // The rest of a turn whose answer gave way isn't wanted: another follows.
         if (held.stop.signal.aborted || !text.trim() || held.meanwhile) return
         if (held.closed) {
@@ -315,12 +324,14 @@ export class WorkspaceBridge {
         // The last steps and words go before the message they fold into.
         await Promise.all([held.steps, held.live.settle()])
         const joined = final ? [...this.held.values()].filter((other) => other.joined === held.requestId && !other.closed) : []
+        const place = placeFor(claim, held.inThread)
         const answer = await this.call<Partial<ReplyOutcome> & { alsoAnswered?: string[] }>('reply_send', {
           requestId: held.requestId,
           generation: held.generation,
           text,
           final,
           clientRequestId: clientId(),
+          ...(place && { place }),
           ...(joined.length && { alsoAnswers: joined.map((other) => other.requestId) }),
           ...(held.optional && !held.spoke && !joined.length && held.looks < LOOKS && { checkFirst: true }),
         })
@@ -340,7 +351,7 @@ export class WorkspaceBridge {
         }
       },
       stream: (text) => {
-        if (!held.closed) held.live.stream(text)
+        if (!held.closed) held.live.stream(beingWritten(text).text)
       },
       step: (title, stepId, options) => this.report(held, () => held.live.step(title, stepId, options)),
       progress: (status) => this.report(held, () => held.live.progress(status)),

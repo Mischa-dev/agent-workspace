@@ -278,7 +278,7 @@ impl Operation for TaskClaim {
             .into_iter()
             .next()
             .map(HandoffNote::from);
-        crate::team::tasks::attach_where_asked(tx, task_id, actor)
+        crate::team::tasks::attach_where_asked(tx, task_id, actor, None)
             .await
             .map_err(|error| OpError::logged("task_claim", &error))?;
         call.audit_target("task", task_id, serde_json::json!({ "claim": true }));

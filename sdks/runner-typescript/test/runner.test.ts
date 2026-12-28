@@ -9,8 +9,11 @@ import {
   Runner,
   ToolError,
   WorkspaceChannel,
+  answerWords,
   askedMessage,
   background,
+  beingWritten,
+  inThread,
   saidMeanwhile,
   teamWords,
   type ReplyOutcome,
@@ -720,12 +723,18 @@ test('a question nobody answers, or stopped, is null', async () => {
 })
 
 test('every agent reads the same, whatever runs it', () => {
-  type Case = { name: string; me: string; mark: string | null; seen: string[]; claim: Claim; background: string | null; asked: string; team?: string; unsent?: ReplyOutcome; meanwhile?: string }
-  const { cases } = JSON.parse(readFileSync(new URL('../../fixtures/reading/cases.json', import.meta.url), 'utf8')) as { cases: Case[] }
-  for (const { name, me, mark, seen, claim, background: expected, asked, team, unsent, meanwhile } of cases) {
+  type Case = { name: string; me: string; mark: string | null; seen: string[]; claim: Claim; background: string | null; asked: string; team?: string; answer?: string; unsent?: ReplyOutcome; meanwhile?: string }
+  type Says = { said: string; inThread: boolean; text: string; showing: string }
+  const { cases, says } = JSON.parse(readFileSync(new URL('../../fixtures/reading/cases.json', import.meta.url), 'utf8')) as { cases: Case[]; says: Says[] }
+  for (const { name, me, mark, seen, claim, background: expected, asked, team, answer, unsent, meanwhile } of cases) {
     assert.equal(background(claim, { mark, seen: new Set(seen) }, me), expected, name)
     assert.equal(said(askedMessage(claim)!), asked, name)
     assert.equal(teamWords(claim), team ?? null, name)
+    assert.equal(answerWords(claim), answer ?? null, name)
     if (unsent) assert.equal(saidMeanwhile(unsent), meanwhile, name)
+  }
+  for (const { said: words, inThread: chosen, text, showing } of says) {
+    assert.deepEqual(inThread(words), { chosen, text }, words)
+    assert.equal(beingWritten(words).text, showing, words)
   }
 })

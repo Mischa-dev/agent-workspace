@@ -100,9 +100,10 @@ class CodingAgent:
         for followup in later:
             self(followup)
 
-    def _answer(self, request: RequestContext, place: str, words: str | None = None, looks: int = 0) -> list[RequestContext]:
+    def _answer(self, request: RequestContext, place: str, words: str | None = None, looks: int = 0, in_thread: bool = False) -> list[RequestContext]:
         """One turn of the program. Gives the follow-ups that need a turn of their own.
-        ``words``: what others said meanwhile, when its answer to this wasn't posted."""
+        ``words``: what others said meanwhile, when its answer to this wasn't posted.
+        ``in_thread``: it chose the thread for that one."""
         bound = request.claim.get("session") or {}
         session = self._sessions.get(place)
         if session is None and bound.get("harness") in (None, request._harness):
@@ -110,7 +111,7 @@ class CodingAgent:
         with tempfile.TemporaryDirectory(prefix="workspace-files-") as files:
             sent = _fetch_files(request, files)
             for attempt in (session, None):
-                shown = _Shown(request)
+                shown = _Shown(request, in_thread)
                 allowed = self._allowed.setdefault(place, set())
                 turn = self._turn(self, request, shown, attempt, allowed, files if sent else None)
                 request.on_followup(turn.hear)
@@ -134,19 +135,21 @@ class CodingAgent:
             return later
         for each in asked:
             self._known.saw(place, each.request.get("messageId"), caught_up=each is request)
-        answer = shown.answer(turn.answer)
+        opens, answer = reading.in_thread(shown.answer(turn.answer))
+        in_thread = opens or shown.in_thread
+        answer = answer or "Done."
         if request.optional and not joined and reading.says_nothing(answer):
             request.pass_()
             return later
         *before, last = _pieces(answer)
         # What nobody asked it by name gives way to whoever answered meanwhile.
-        look = request.optional and not joined and looks < reading.LOOKS
+        look = request.optional and not joined and not shown.posted and looks < reading.LOOKS
         try:
             for index, piece in enumerate(before):
                 request.interim(piece, check_first=look and not index)
-            message = request.reply(last, also_answers=joined, check_first=look and not before)
+            message = request.reply(last, also_answers=joined, check_first=look and not before, place=reading.place(request.claim, in_thread))
         except NotSent as unsent:
-            return later + self._answer(request, place, unsent.words, looks + 1)
+            return later + self._answer(request, place, unsent.words, looks + 1, in_thread)
         self._known.saw(place, message)
         return later
 
@@ -161,6 +164,7 @@ class CodingAgent:
         quoted = reading.quoted_message(claim)
         parts = [
             reading.team_words(claim),
+            reading.answer_words(claim),
             reading.background(claim, mark, seen, self._me),
             f"[It replies to this message from {quoted.get('author') or 'someone'}]\n{reading.said(quoted)}" if quoted else None,
             f"[Files sent with it]\n{chr(10).join(sent)}" if sent else None,
@@ -181,30 +185,50 @@ class CodingAgent:
 class _Shown:
     """The answer and the steps of one turn, as people see them."""
 
-    def __init__(self, request: RequestContext) -> None:
+    def __init__(self, request: RequestContext, in_thread: bool = False) -> None:
         self._request = request
         self._saying = ""
         self._last_said = ""
         self._running: dict[str, tuple[str, str | None]] = {}
         self._told_at = time.monotonic()
+        # Whether it chose the thread, and whether it has posted a message.
+        self.in_thread = in_thread
+        self.posted = False
 
     def say(self, text: str) -> None:
         """The whole of what is being said now."""
         self._saying = text
-        self._request.stream(text)
+        words = reading.being_written(text)[1]
+        if words or not text:
+            self._request.stream(words)
 
     def past(self) -> None:
-        """More comes after what was said, so it isn't the answer: it's a step of the work."""
-        text, self._saying = self._saying.strip(), ""
+        """More comes after what was said, so it isn't the answer: it's a step of the work, or
+        what opens the thread for it."""
+        opens, text = reading.in_thread(self._saying.strip())
+        self._saying = ""
+        self.in_thread = self.in_thread or opens
         if not text:
             return
+        if len(text) > MAX_STEP_CHARS or (opens and reading.place(self._request.claim, opens)):
+            if self._post(text[:MAX_ANSWER_CHARS]):
+                self._last_said = ""
+                return
         self._last_said = text
-        if len(text) > MAX_STEP_CHARS:
-            _quietly(lambda: self._request.interim(text[:MAX_ANSWER_CHARS]))
-            return
         title = _cut(_one_line(text), 200)
-        self._tell(lambda: self._request.step(title, f"said:{time.monotonic_ns()}", kind="message", detail=text if text != title else None, state="done"))
+        self._tell(lambda: self._request.step(title, f"said:{time.monotonic_ns()}", kind="message", detail=text[:MAX_STEP_CHARS] if text != title else None, state="done"))
         self._request.stream("")
+
+    def _post(self, text: str) -> bool:
+        """A message of its own; whether it was posted. What nobody asked for by name isn't when
+        somebody wrote first: the answer gives way to them then."""
+        try:
+            self._request.interim(text, check_first=self._request.optional and not self.posted)
+        except Exception as error:  # noqa: BLE001  (it shows as a step instead)
+            logger.debug("Agent Workspace: %r", error)
+            return False
+        self.posted = True
+        return True
 
     def step(self, step_id: str, title: str, kind: str, detail: str | None = None) -> None:
         self.past()
