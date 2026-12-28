@@ -117,7 +117,7 @@ Call `reply_claim` with the `requestId`. It returns:
 - `tasks`: the tasks the conversation is about, for `task_get`.
 - `instructions`: what's expected for this kind of request.
 - The pictures sent with the message you were asked about, up to four and
-  3 MiB together, as image content after the text. `pictures: false` leaves
+  3 MiB together, as image content beside the answer. `pictures: false` leaves
   them out for a program that fetches files itself. This is for MCP; a REST
   caller uses `file_get`.
 

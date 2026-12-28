@@ -207,10 +207,10 @@ async fn a_picture_comes_with_the_request_about_it() {
             .map(|part| part["type"].as_str().unwrap_or_default().to_owned())
             .collect::<Vec<_>>()
     };
-    // The words first, then the one picture it was asked about.
+    // The one picture it was asked about, then the words.
     assert_eq!(
         claim(json!({"requestId": request})).await,
-        ["text", "image"]
+        ["image", "text"]
     );
     assert_eq!(
         claim(json!({"requestId": request, "pictures": false})).await,
