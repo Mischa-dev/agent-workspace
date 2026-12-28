@@ -46,6 +46,7 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("ai_suggestions", ORGANIZATION_ID),
     ("ai_usage", ORGANIZATION_ID),
     ("artifact_blobs", WORKSPACE_ID),
+    ("artifact_pull_requests", WORKSPACE_ID),
     ("artifact_responses", WORKSPACE_ID),
     ("artifact_revision_files", WORKSPACE_ID),
     ("artifact_revisions", WORKSPACE_ID),

@@ -15,9 +15,26 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Artifacts are kept.** A new artifact stays until someone archives it.
+  Before, it was archived after a week and deleted a month later unless
+  someone pressed Keep. Making a temporary one is now a choice. Artifacts made
+  before are kept too, and ones that had expired come back. That includes any
+  made temporary on purpose, which can't be told apart: archive those again if
+  you don't want them. Ones somebody archived stay archived. Agents see that
+  they can make artifacts without looking for the tool, and searching for a
+  tool finds the closest ones even when no tool fits every word.
+- **An artifact can go on a pull request.** Someone who may edit
+  artifacts and open pull requests can put one on a GitHub pull request, in
+  its Artifacts tab, where reviewers see it without an account here. It is a
+  copy of one design, tied to a commit; the artifact shows where it is.
+  GitHub has this as a preview: each person turns it on for themselves under
+  Feature preview to see the tab, and it doesn't run scripts there yet. It
+  uses the GitHub App's Pull requests permission, which it already has.
 - **Quick answers stay in the channel.** An agent asked something in a channel
   answers there, quoting the message. It opens the thread under the message
-  when it starts on real work, and everything about it stays there. What you
+  when it starts on real work, and everything about it stays there. Agents
+  that run on Hermes, OpenClaw or a linked computer need the plugin or runner
+  of this version to open a thread. What you
   write right after its answer, or in a quote of it, reaches it without a tag.
 - **One line says who heard a message.** Under one that names nobody: who is
   reading it, who is working and who had nothing to add, until someone

@@ -675,6 +675,174 @@ pub(crate) async fn repository_issues(
     Ok(Ok(issues))
 }
 
+/// A page put on a pull request.
+pub(crate) struct PutArtifact {
+    /// Where it opens.
+    pub(crate) url: String,
+    /// Its number on the pull request.
+    pub(crate) number: i64,
+    /// The pull request's head as it was put there.
+    pub(crate) head_sha: String,
+    /// The whole commit it is tied to.
+    pub(crate) commit: String,
+}
+
+/// Puts a page (one HTML file) on a pull request of a repository connected
+/// to `project_id`, as an artifact beside its conversation. Under the same
+/// `name` again it is a new version of the same one. `source` is the commit
+/// the page was made from, whole or its start; without one it is tied to
+/// the pull request's head. It is never put there untied: the code host
+/// would show an untied page for every later commit too. Holds no
+/// transaction; the caller has checked the person may send code from this
+/// space.
+pub(crate) async fn put_artifact(
+    state: &AppState,
+    project_id: Uuid,
+    repository_id: Uuid,
+    number: i64,
+    name: &str,
+    html: &str,
+    source: Option<&str>,
+) -> Result<PutArtifact, AppError> {
+    let Some(config) = state.config.github.as_ref() else {
+        return Err(AppError::Conflict(
+            "github_not_configured",
+            "GitHub isn't set up on this server yet.",
+        ));
+    };
+    let scope = sqlx::query_as::<_, (i64, i64, String, String)>(
+        r#"
+        SELECT installation.installation_id, repository.github_repository_id,
+               repository.owner, repository.name
+        FROM github_installations installation
+        JOIN github_installation_repositories access
+          ON access.project_id = installation.project_id
+         AND access.github_installation_id = installation.id
+         AND access.access_state = 'selected'
+        JOIN repositories repository
+          ON repository.project_id = access.project_id
+         AND repository.id = access.repository_id
+         AND repository.github_repository_id = access.github_repository_id
+        WHERE installation.project_id = $1
+          AND installation.enabled
+          AND installation.state = 'available'
+          AND repository.id = $2
+          AND repository.enabled
+          AND repository.archived_at IS NULL
+        "#,
+    )
+    .bind(project_id)
+    .bind(repository_id)
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await?;
+    let Some((installation_id, github_repository_id, owner, repository)) = scope else {
+        return Err(AppError::Conflict(
+            "repository_unavailable",
+            "The space's GitHub App doesn't reach that repository. Check the space's GitHub \
+             settings.",
+        ));
+    };
+    let (Ok(installation_id), Ok(github_repository_id), Ok(number)) = (
+        u64::try_from(installation_id),
+        u64::try_from(github_repository_id),
+        u64::try_from(number),
+    ) else {
+        return Err(AppError::Internal("GitHub identity invalid"));
+    };
+    let client = GitHubClient::new(config).map_err(map_github_error)?;
+    let token = client
+        .installation_token(
+            installation_id,
+            &[github_repository_id],
+            InstallationTokenScope::PullRequestsWrite,
+        )
+        .await
+        .map_err(map_github_error)?;
+    let Ok(pull_request) = client
+        .pull_request(&token, &owner, &repository, number)
+        .await
+    else {
+        return Err(AppError::Conflict(
+            "pull_request_unavailable",
+            "GitHub didn't answer with that pull request. Check its number, then try again.",
+        ));
+    };
+    let head_sha = pull_request.head.sha;
+    let commit = match artifact_commit(source, &head_sha) {
+        ArtifactCommit::Whole(commit) => commit,
+        ArtifactCommit::StartsWith(start) => client
+            .whole_commit(&token, &owner, &repository, start)
+            .await
+            .ok()
+            .flatten()
+            .ok_or(AppError::Conflict(
+                "artifact_commit_unknown",
+                "GitHub didn't find the one commit this design was made from, so the artifact \
+                 wasn't put there. Save the design again with the whole commit in source, or \
+                 without one to tie it to the pull request's head.",
+            ))?,
+    };
+    match client
+        .put_pull_request_artifact(&token, (&owner, &repository, number), name, html, &commit)
+        .await
+        .map_err(map_github_error)?
+    {
+        Ok(put) => Ok(PutArtifact {
+            url: format!("{}/artifacts/{put}", pull_request.html_url),
+            number: i64::try_from(put).map_err(|_| AppError::Internal("GitHub artifact number"))?,
+            head_sha,
+            commit,
+        }),
+        Err(status) => {
+            tracing::warn!(%status, "GitHub refused a pull request artifact");
+            Err(match status {
+                StatusCode::TOO_MANY_REQUESTS => AppError::Conflict(
+                    "code_host_busy",
+                    "GitHub takes no more artifacts right now. Try again in a minute.",
+                ),
+                StatusCode::PAYLOAD_TOO_LARGE => AppError::Conflict(
+                    "artifact_too_large",
+                    "GitHub says the page is too large. Make its pictures smaller, then try again.",
+                ),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => AppError::Conflict(
+                    "artifact_not_allowed",
+                    "GitHub doesn't let the space's GitHub App put an artifact on that pull \
+                     request. The app needs Pull requests: write there.",
+                ),
+                _ => AppError::Conflict(
+                    "artifact_refused",
+                    "GitHub refused the artifact. Pull request artifacts are a preview there, \
+                     so what it takes can change.",
+                ),
+            })
+        }
+    }
+}
+
+/// The commit a page is tied to on a pull request.
+#[derive(Debug, PartialEq, Eq)]
+enum ArtifactCommit<'a> {
+    Whole(String),
+    /// Only its start is known: the code host has to say which it is.
+    StartsWith(&'a str),
+}
+
+/// What a page made from `source` is tied to, given the pull request's head.
+fn artifact_commit<'a>(source: Option<&'a str>, head_sha: &str) -> ArtifactCommit<'a> {
+    match source {
+        None => ArtifactCommit::Whole(head_sha.to_owned()),
+        Some(source) if head_sha.starts_with(source) => ArtifactCommit::Whole(head_sha.to_owned()),
+        Some(source) if is_commit_sha(source) => ArtifactCommit::Whole(source.to_owned()),
+        Some(source) => ArtifactCommit::StartsWith(source),
+    }
+}
+
+/// `sha` if it is a whole commit that begins with `start`. The code host
+/// also answers for a branch or tag that is named like one.
+fn whole_commit_from(start: &str, sha: String) -> Option<String> {
+    (is_commit_sha(&sha) && sha.starts_with(start)).then_some(sha)
+}
+
 #[derive(Debug, Deserialize)]
 struct InstallationRepositories {
     repositories: Vec<GitHubRepository>,
@@ -717,6 +885,11 @@ struct GitHubPullRequest {
     mergeable: Option<bool>,
     #[serde(default)]
     requested_reviewers: Vec<GitHubPullRequestUser>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubPullRequestArtifact {
+    number: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1053,6 +1226,49 @@ impl GitHubClient {
             }
             _ => Err(GitHubError::Response),
         }
+    }
+
+    /// Puts an HTML artifact on a pull request under `name`, or a new
+    /// version of the one this app put there under that name. Answers its
+    /// number on the pull request, or the status it was refused with.
+    async fn put_pull_request_artifact(
+        &self,
+        token: &InstallationToken,
+        (owner, repository, number): (&str, &str, u64),
+        name: &str,
+        html: &str,
+        commit: &str,
+    ) -> Result<Result<u64, StatusCode>, GitHubError> {
+        let mut url =
+            reqwest::Url::parse(&self.config.api_base_url).map_err(|_| GitHubError::Response)?;
+        url.path_segments_mut()
+            .map_err(|_| GitHubError::Response)?
+            .extend([
+                "repos",
+                owner,
+                repository,
+                "pulls",
+                &number.to_string(),
+                "artifacts",
+                name,
+            ]);
+        let body = json!({ "type": "embedded_html", "body": html, "commit_oid": commit });
+        let response = self
+            .http
+            .put(url)
+            .headers(github_headers(token.expose())?)
+            .timeout(Duration::from_secs(60))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| GitHubError::Http)?;
+        if response.status().is_client_error() {
+            return Ok(Err(response.status()));
+        }
+        // The answer repeats the whole page.
+        let put: GitHubPullRequestArtifact =
+            decode_response_within(response, 64 * 1024 * 1024).await?;
+        Ok(Ok(put.number))
     }
 
     async fn check_runs(
@@ -6078,6 +6294,36 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" ");
         assert_eq!(task_keys_in(&many).len(), MAX_TASK_KEYS);
+    }
+
+    // A page put there with no commit is shown for later commits as well,
+    // so the start of an older commit is looked up, never dropped.
+    #[test]
+    fn an_artifact_is_always_tied_to_a_whole_commit() {
+        let head = "a1b2c3d".to_owned() + &"0".repeat(33);
+        let older = "b1b2c3d".to_owned() + &"0".repeat(33);
+        for source in [None, Some(&head[..7]), Some(head.as_str())] {
+            assert_eq!(
+                artifact_commit(source, &head),
+                ArtifactCommit::Whole(head.clone())
+            );
+        }
+        assert_eq!(
+            artifact_commit(Some(&older), &head),
+            ArtifactCommit::Whole(older.clone())
+        );
+        assert_eq!(
+            artifact_commit(Some(&older[..7]), &head),
+            ArtifactCommit::StartsWith(&older[..7])
+        );
+
+        assert_eq!(
+            whole_commit_from(&older[..7], older.clone()),
+            Some(older.clone())
+        );
+        // A branch named like the start of a commit, and half an answer.
+        assert_eq!(whole_commit_from(&older[..7], head), None);
+        assert_eq!(whole_commit_from(&older[..7], older[..12].to_owned()), None);
     }
 
     #[test]

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any, Mapping
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,10 @@ KNOWN_MESSAGES = 100
 #: Answered alone to something that asks nobody by name, it says: I read it,
 #: and I have nothing to add. Nothing is posted.
 NOTHING_TO_ADD = "NOTHING_TO_ADD"
+#: What an agent begins with to answer something said in a channel in the
+#: thread under it. It is never shown.
+IN_THREAD = "IN_THREAD"
+_OPENS_THREAD = re.compile(rf"\s*[`\"*\[]*{IN_THREAD}[`\"*\].:]*(?:\s+|$)")
 #: How often an answer nobody asked for by name gives way to what others wrote
 #: meanwhile; after that it is posted as it is.
 LOOKS = 2
@@ -234,6 +239,28 @@ def says_nothing(text: str | None) -> bool:
     return (text or "").strip().strip("`\"*.[]") == NOTHING_TO_ADD
 
 
+def in_thread(text: str | None) -> tuple[bool, str]:
+    """(whether what an agent says begins with the word that puts it in the
+    thread, what it says without that word)."""
+    text = text or ""
+    found = _OPENS_THREAD.match(text)
+    return (True, text[found.end() :]) if found else (False, text)
+
+
+def being_written(text: str) -> tuple[bool, str]:
+    """``in_thread`` for words still being written: while they may yet become
+    that word, there is nothing to show."""
+    start = text.strip().lstrip("`\"*[")
+    return (False, "") if start and IN_THREAD.startswith(start) else in_thread(text)
+
+
+def place(claim: Mapping[str, Any], chose_thread: bool) -> str | None:
+    """``reply_send``'s ``place`` for an agent that chose the thread, or
+    ``None`` to leave it out: only what was said in a channel has a choice,
+    and a server from before it doesn't take the argument."""
+    return "thread" if chose_thread and claim.get("answerGoesIn") else None
+
+
 def optional(claim: Mapping[str, Any]) -> bool:
     """Whether nobody waits for this agent in particular: it may stay quiet."""
     return (claim.get("request") or {}).get("required") is False
@@ -256,6 +283,30 @@ def team_words(claim: Mapping[str, Any]) -> str | None:
         _block("Said there since the new message", list(claim.get("laterMessages") or []), False, None),
     ]
     return "\n\n".join(part for part in words if part)
+
+
+def answer_words(claim: Mapping[str, Any]) -> str | None:
+    """For something said in a channel or a thread, what goes above it: where
+    the answer goes and how to choose the thread, and how a task made for it
+    is attached there. ``None`` anywhere else."""
+    request = claim.get("request") or {}
+    if request.get("conversationKind") not in ("channel", "thread") or not request.get("requestId"):
+        return None
+    words = ["[From Agent Workspace, about answering the new message below]"]
+    if claim.get("answerGoesIn") == "channel":
+        words.append(
+            "Your answer is posted in the channel itself: right for a question, a fact or a quick result, which "
+            "is most of them. When it is real work, will take some back and forth, or they ask for a thread, use "
+            f"the thread under the message: begin with the word {IN_THREAD}. Do it in the first thing you say, "
+            f'before you start, such as "{IN_THREAD} I\'ll rework the export and test it.": that is posted right '
+            "away and opens the thread, and your steps and your answer follow there. Nobody sees the word."
+        )
+    words.append(
+        "When you make or take a task for this, pass "
+        f'context: {{"replyRequestId": "{request["requestId"]}"}} to task_create or task_claim: '
+        "it attaches the task and the thread to each other."
+    )
+    return "\n".join(words)
 
 
 def said_meanwhile(outcome: Mapping[str, Any]) -> str:

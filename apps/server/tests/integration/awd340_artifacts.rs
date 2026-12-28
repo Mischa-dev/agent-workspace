@@ -178,7 +178,7 @@ async fn an_artifact_is_made_once_and_read_only_where_its_space_is() {
     let work = world.project("WORK").to_owned();
 
     // One operation gives an agent a working private-to-the-space preview:
-    // an id, a revision, an address, who can open it and when it expires.
+    // an id, a revision, an address and who can open it. It is kept.
     let input = json!({
         "spaceId": work, "title": "Layout options", "files": page("wombatword-layout"),
     });
@@ -186,8 +186,8 @@ async fn an_artifact_is_made_once_and_read_only_where_its_space_is() {
     let id = artifact_id(&made);
     let value = ok(&made);
     assert_eq!(value["artifact"]["revision"], 1, "{made}");
-    assert_eq!(value["artifact"]["retention"], "scratch", "{made}");
-    assert!(value["artifact"]["expiresAt"].is_string(), "{made}");
+    assert_eq!(value["artifact"]["retention"], "kept", "{made}");
+    assert!(value["artifact"]["expiresAt"].is_null(), "{made}");
     assert!(
         value["artifact"]["url"]
             .as_str()
@@ -660,7 +660,7 @@ async fn votes_are_one_per_account_and_only_a_kept_artifact_collects() {
         "rook",
         "artifact_create",
         json!({
-            "spaceId": work, "title": "Which mix",
+            "spaceId": work, "title": "Which mix", "retention": "scratch",
             "template": {"key": "compare", "inputs": {
                 "heading": "Which mix?",
                 "options": [{"id": "a", "title": "Mix A"}, {"id": "b", "title": "Mix B"}],
@@ -1135,6 +1135,27 @@ async fn cleanup_archives_expired_scratch_and_removes_only_what_nothing_needs() 
         let read = op(&world, "lena", "artifact_get", json!({"artifactId": id})).await;
         assert!(ok(&read)["artifact"]["archivedAt"].is_null(), "{read}");
     }
+
+    // Days to last and nothing else said is a temporary one, and a kept one
+    // can't be given any.
+    let short = op(
+        &world,
+        "lena",
+        "artifact_create",
+        json!({"spaceId": work, "title": "Short", "expiresInDays": 2, "files": page("short")}),
+    )
+    .await;
+    assert_eq!(ok(&short)["artifact"]["retention"], "scratch", "{short}");
+    assert!(ok(&short)["artifact"]["expiresAt"].is_string(), "{short}");
+    let both = op(
+        &world,
+        "lena",
+        "artifact_create",
+        json!({"spaceId": work, "title": "Both", "retention": "kept", "expiresInDays": 2,
+               "files": page("both")}),
+    )
+    .await;
+    assert_eq!(both["outcome"], "invalid_request", "{both}");
 
     // It can be brought back, and kept this time.
     let restored = op(

@@ -1804,7 +1804,64 @@ class LiveTest(PluginCase):
         await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
         # Once: its session has it now.
         await self.hear(reply_event("reply.requested", "r2", "e2"))
-        self.assertIsNone(self.adapter.handled[-1].channel_context)
+        self.assertNotIn("Said in the channel", self.adapter.handled[-1].channel_context)
+
+    async def in_a_channel(self, request_id="r1", **asked):
+        """Asked in a channel, whose answer can go in the thread: its event."""
+        self.workspace.requests[request_id] = {"threadId": "t1", **asked}
+        self.workspace.claims[request_id] = {"answerGoesIn": "channel"}
+        await self.hear(reply_event("reply.requested", request_id, f"e-{request_id}"))
+        return self.adapter.handled[-1]
+
+    def said(self):
+        return [(s["text"], s["final"], s.get("place")) for s in self.workspace.named("reply_send")]
+
+    async def test_it_opens_the_thread_for_work_and_stays_there(self):
+        event = await self.in_a_channel()
+        self.assertIn("IN_THREAD", event.channel_context)
+        self.assertIn('context: {"replyRequestId": "r1"}', event.channel_context)
+        for written in ("IN_THR ▉", "IN_THREAD ▉", "IN_THREAD I'll rework ▉"):
+            await self.adapter.send_draft(CONVERSATION, 1, written)
+        self.assertEqual([s["text"] for s in self.workspace.named("reply_stream")], ["I'll rework"])
+        await self.adapter.send(CONVERSATION, "IN_THREAD I'll rework the export.")
+        await self.tool_says("is running make…")
+        await self.settle_down(lambda: self.said())
+        # Before the work, not with the answer.
+        self.assertEqual(self.said(), [("I'll rework the export.", False, "thread")])
+        await self.tool_says(None)
+        await self.adapter.send(CONVERSATION, "The export is reworked.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual(self.said()[1:], [("The export is reworked.", True, "thread")])
+        self.assertEqual([step["title"] for step in self.told_steps()], ["Running make"])
+
+    async def test_an_answer_goes_where_it_says(self):
+        for number, (said, expected) in enumerate([
+            ("Two are left.", ("Two are left.", True, None)),
+            ("IN_THREAD\nHere is the long version.", ("Here is the long version.", True, "thread")),
+        ]):
+            event = await self.in_a_channel(f"r{number}")
+            await self.adapter.send(CONVERSATION, said)
+            await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+            self.assertEqual(self.said()[number], expected)
+        # With nothing to choose (a thread, a DM, a server from before it) the word is only taken off.
+        await self.hear(reply_event("reply.requested", "r9", "e9"))
+        await self.adapter.send(CONVERSATION, "IN_THREAD Done.")
+        await self.adapter.on_processing_complete(self.adapter.handled[-1], Outcome.SUCCESS)
+        self.assertEqual(self.said()[-1], ("Done.", True, None))
+
+    async def test_what_it_takes_on_unasked_gives_way_to_whoever_wrote_first(self):
+        self.workspace.wrote_first = ["I have this one.", "Fixed."]
+        event = await self.in_a_channel(required=False)
+        await self.adapter.send(CONVERSATION, "IN_THREAD I'll fix the export.")
+        await self.tool_says("is running make…")
+        await self.settle_down(lambda: len(self.told_steps()) == 2)
+        self.assertEqual([step["title"] for step in self.told_steps()], ["Running make", "I'll fix the export."])
+        await self.adapter.send(CONVERSATION, "Fixed it.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        await self.adapter._again
+        self.assertEqual([s["checkFirst"] for s in self.workspace.named("reply_send")], [True, True])
+        self.assertEqual(self.workspace.sent, [])
+        self.assertIn("Fixed.", self.adapter.handled[-1].text)
 
     async def test_a_picture_alone_is_one_and_a_file_not_fetched_is_named(self):
         self.workspace.texts["r1"] = ""
