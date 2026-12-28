@@ -1572,6 +1572,51 @@
         },
         "type": "object"
       },
+      "ArtifactOnPullRequest": {
+        "description": "A pull request an artifact is on.",
+        "properties": {
+          "commit": {
+            "description": "The commit it is tied to there.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "The pull request's number.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "publishedByName": {
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository, as owner/name.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The design it shows there.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the artifact opens there.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "number",
+          "url",
+          "revision",
+          "publishedByName",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
       "ArtifactPoll": {
         "additionalProperties": false,
         "description": "A poll: one vote per account.",
@@ -40705,6 +40750,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -40874,6 +40926,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -41188,6 +41247,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -41357,6 +41423,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42050,6 +42123,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42219,6 +42299,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42452,6 +42539,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -42621,6 +42715,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -43863,6 +43964,403 @@
           }
         },
         "summary": "Move an artifact",
+        "tags": [
+          "artifacts"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/artifact_publish": {
+      "post": {
+        "description": "Put an artifact on a pull request, where reviewers open it without an account here: a before and after of a visible change, a demo, a diagram, a report of measurements. Everyone who can read the repository can read it. It is a copy of one design, tied to the commit the design was made from (source) or else the pull request's head; publish again after a change and it becomes a new version of the same one. The copy can't reach the workspace, so a design that uses the host interface (sheets, polls, responses, most templates) is refused. A code host may not run scripts in it: make what matters readable as plain HTML and CSS. The answer has its address and warnings. Not every pull request needs one: use it when seeing the change says more than reading about it. Needs \"Edit artifacts\" where it acts.",
+        "operationId": "artifact_publish",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifactId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "pullRequest": {
+                    "description": "The pull request: its address on its code host, or its id here\n(pull_request_list). Its repository must be connected to a space of\nthis workspace.",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "description": "The design to put there. Left out, the current one.",
+                    "format": "int32",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "artifactId",
+                  "pullRequest"
+                ],
+                "title": "ArtifactPublishInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "description": "The commit it is tied to there.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "revision": {
+                              "description": "The design it shows there.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "url": {
+                              "description": "Where the artifact opens on the pull request.",
+                              "type": "string"
+                            },
+                            "warnings": {
+                              "description": "What won't work or show in the copy there. Empty when all of it\nshould.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "revision",
+                            "warnings"
+                          ],
+                          "title": "ArtifactPublished",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "description": "The commit it is tied to there.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "revision": {
+                              "description": "The design it shows there.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "url": {
+                              "description": "Where the artifact opens on the pull request.",
+                              "type": "string"
+                            },
+                            "warnings": {
+                              "description": "What won't work or show in the copy there. Empty when all of it\nshould.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "url",
+                            "revision",
+                            "warnings"
+                          ],
+                          "title": "ArtifactPublished",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Put an artifact on a pull request",
         "tags": [
           "artifacts"
         ],
@@ -45114,6 +45612,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -45283,6 +45788,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -46341,6 +46853,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -46510,6 +47029,13 @@
                                 "array",
                                 "null"
                               ]
+                            },
+                            "pullRequests": {
+                              "description": "The pull requests it is on (artifact_publish), last put there first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactOnPullRequest"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [

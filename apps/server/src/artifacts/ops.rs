@@ -22,6 +22,8 @@ use super::{
     Retention, RevisionView, SourceRevision, WriteError,
     host::{self, BindingState, BindingValue, PollView, ResponseView},
     manifest::{Manifest, Problem},
+    pull_requests::{self, OnPullRequest, Placed},
+    single_file,
     templates::{self, TemplateInfo},
 };
 use crate::{
@@ -45,6 +47,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ArtifactRestore>()
         .add::<ArtifactDuplicate>()
         .add::<ArtifactMove>()
+        .add::<ArtifactPublish>()
         .add::<ArtifactViewStart>()
         .add::<ArtifactDataGet>()
         .add::<ArtifactStateSet>()
@@ -105,6 +108,9 @@ pub struct ArtifactDetail {
     /// What the current design reads, each as it stands for you.
     pub dependencies: Vec<Dependency>,
     pub can: Can,
+    /// The pull requests it is on (artifact_publish), last put there first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<OnPullRequest>,
     /// The design's files, when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<FileView>>,
@@ -173,8 +179,11 @@ async fn detail(
         }
         None => None,
     };
+    let viewer = call.account_id();
+    let pull_requests = pull_requests::of(call.tx().await?, artifact_id, viewer).await?;
     Ok(ArtifactDetail {
         can: can(call).await?,
+        pull_requests,
         artifact,
         audience,
         dependencies,
@@ -1274,7 +1283,206 @@ impl Operation for ArtifactDuplicate {
                 responses: false,
                 publish: false,
             },
+            pull_requests: Vec::new(),
             files: None,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// artifact_publish
+
+pub struct ArtifactPublish;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactPublishInput {
+    pub artifact_id: IdRef,
+    /// The pull request: its address on its code host, or its id here
+    /// (pull_request_list). Its repository must be connected to a space of
+    /// this workspace.
+    pub pull_request: String,
+    /// The design to put there. Left out, the current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i32>,
+}
+
+impl Targeted for ArtifactPublishInput {
+    fn target(&self) -> Target {
+        Target::thing("artifact", self.artifact_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactPublished {
+    /// Where the artifact opens on the pull request.
+    pub url: String,
+    /// The design it shows there.
+    pub revision: i32,
+    /// The commit it is tied to there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// What won't work or show in the copy there. Empty when all of it
+    /// should.
+    pub warnings: Vec<String>,
+}
+
+impl Operation for ArtifactPublish {
+    const NAME: &'static str = "artifact_publish";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "artifacts";
+    // Not what a public link takes: only the repository's readers see it,
+    // and whoever may send code there (checked in `run`) can put anything
+    // they read on a pull request already.
+    const PERMISSION: Option<Perm> = Some(Perm::ArtifactsEdit);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    // It asks the code host, with no transaction open. Made again after a
+    // lost answer, it puts the same design under the same name.
+    const OWN_TRANSACTION: bool = true;
+    const TITLE: &'static str = "Put an artifact on a pull request";
+    const DESCRIPTION: &'static str = "Put an artifact on a pull request, where reviewers open \
+        it without an account here: a before and after of a visible change, a demo, a diagram, \
+        a report of measurements. Everyone who can read the repository can read it. It is a \
+        copy of one design, tied to the commit the design was made from (source) or else the \
+        pull request's head; publish again after a change and it becomes a new version of the \
+        same one. The copy can't reach the workspace, so a design that uses the host \
+        interface (sheets, polls, responses, most templates) is refused. A code host may not \
+        run scripts in it: make what matters readable as plain HTML and CSS. The answer has \
+        its address and warnings. Not every pull request needs one: use it when seeing the \
+        change says more than reading about it.";
+    const EMITS: &'static [&'static str] = &["artifact.updated"];
+
+    type Input = ArtifactPublishInput;
+    type Output = ArtifactPublished;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: ArtifactPublishInput,
+    ) -> Result<ArtifactPublished, OpError> {
+        let id = input.artifact_id.id();
+        let actor = call.account_id();
+        let workspace_id = call.ctx.workspace_id;
+        // Read in a transaction of its own: none is held while the code
+        // host is asked.
+        let mut tx = crate::db::scoped_tx(&call.state.pool)
+            .await
+            .map_err(AppError::from)?;
+        let (space_id, title, current, archived) = sqlx::query_as::<_, (Uuid, String, i32, bool)>(
+            "SELECT space_id, title, revision, archived_at IS NOT NULL \
+                 FROM artifacts WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::from)?
+        .ok_or(OpError::not_found("That artifact"))?;
+        if archived {
+            return Err(AppError::Conflict(
+                "artifact_archived",
+                "This artifact is archived. Restore it first.",
+            )
+            .into());
+        }
+        let revision = input.revision.unwrap_or(current);
+        let design = super::design_of(&mut tx, id, revision)
+            .await?
+            .ok_or(OpError::invalid(
+                "revision",
+                "This artifact has no such revision. artifact_history lists them.",
+            ))?;
+        let at = pull_requests::find(&mut tx, workspace_id, space_id, actor, &input.pull_request)
+            .await?;
+        // Sending it out of the workspace through the repository's space
+        // takes what sending code from there takes.
+        crate::ops::also_needs(
+            &mut tx,
+            &call.ctx.caller,
+            crate::access::Target::Space(at.space_id),
+            Perm::CodePublish,
+            Self::NAME,
+        )
+        .await?;
+        let name = pull_requests::name_on(&mut tx, id, &title, &at).await?;
+        tx.commit().await.map_err(AppError::from)?;
+
+        let page = single_file::write(&design.manifest.entry, &design.files).map_err(|why| {
+            OpError::invalid(
+                "artifactId",
+                match why {
+                    single_file::Refused::NeedsWorkspace => {
+                        "This design uses the host interface (_aw/host.js), which only answers \
+                         inside the workspace. Make one for the pull request that shows what \
+                         matters as plain HTML and CSS, with the values written in."
+                    }
+                    single_file::Refused::NoPage => {
+                        "This design doesn't open with an HTML page, so it can't be shown there."
+                    }
+                },
+            )
+        })?;
+        let source = design.source.commit.as_deref();
+        let put = crate::github::put_artifact(
+            call.state,
+            at.space_id,
+            at.repository_id,
+            at.number,
+            &name,
+            &page.html,
+            source,
+        )
+        .await?;
+
+        let mut warnings = page.left_out;
+        if page.scripts {
+            warnings.insert(
+                0,
+                "It has scripts, and the code host may not run them: what only a script draws \
+                 or does won't show there. Open it and look."
+                    .to_owned(),
+            );
+        }
+        if put.commit.as_deref() != Some(put.head_sha.as_str()) {
+            warnings.push(format!(
+                "It was made from {}, and the pull request is at {} now.",
+                source.unwrap_or("another commit"),
+                put.head_sha
+            ));
+        }
+        let tx = call.tx().await?;
+        pull_requests::keep(
+            tx,
+            Placed {
+                workspace_id,
+                artifact_id: id,
+                at: &at,
+                name: &name,
+                revision,
+                commit: put.commit.as_deref(),
+                external_number: put.number,
+                url: &put.url,
+                actor,
+            },
+        )
+        .await?;
+        emit(
+            call,
+            &catalog::ARTIFACT_UPDATED,
+            space_id,
+            id,
+            json!({ "artifactId": id, "change": "published" }),
+        )
+        .await?;
+        call.audit_target(
+            "artifact",
+            id,
+            json!({ "revision": revision, "repositoryId": at.repository_id, "pullRequest": at.number }),
+        );
+        Ok(ArtifactPublished {
+            url: put.url,
+            revision,
+            commit: put.commit,
+            warnings,
         })
     }
 }

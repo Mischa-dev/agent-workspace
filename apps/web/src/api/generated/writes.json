@@ -146,6 +146,11 @@
   },
   {
     "kind": "change",
+    "name": "artifact_publish",
+    "title": "Put an artifact on a pull request"
+  },
+  {
+    "kind": "change",
     "name": "artifact_response_review",
     "title": "Approve or decline a response to an artifact"
   },

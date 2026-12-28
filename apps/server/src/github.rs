@@ -675,6 +675,152 @@ pub(crate) async fn repository_issues(
     Ok(Ok(issues))
 }
 
+/// A page put on a pull request.
+pub(crate) struct PutArtifact {
+    /// Where it opens.
+    pub(crate) url: String,
+    /// Its number on the pull request.
+    pub(crate) number: i64,
+    /// The pull request's head as it was put there.
+    pub(crate) head_sha: String,
+    /// The commit it is tied to.
+    pub(crate) commit: Option<String>,
+}
+
+/// Puts a page (one HTML file) on a pull request of a repository connected
+/// to `project_id`, as an artifact beside its conversation. Under the same
+/// `name` again it is a new version of the same one. `source` is the commit
+/// the page was made from, whole or its start; without one it is tied to
+/// the pull request's head. Holds no transaction; the caller has checked
+/// the person may send code from this space.
+pub(crate) async fn put_artifact(
+    state: &AppState,
+    project_id: Uuid,
+    repository_id: Uuid,
+    number: i64,
+    name: &str,
+    html: &str,
+    source: Option<&str>,
+) -> Result<PutArtifact, AppError> {
+    let Some(config) = state.config.github.as_ref() else {
+        return Err(AppError::Conflict(
+            "github_not_configured",
+            "GitHub isn't set up on this server yet.",
+        ));
+    };
+    let scope = sqlx::query_as::<_, (i64, i64, String, String)>(
+        r#"
+        SELECT installation.installation_id, repository.github_repository_id,
+               repository.owner, repository.name
+        FROM github_installations installation
+        JOIN github_installation_repositories access
+          ON access.project_id = installation.project_id
+         AND access.github_installation_id = installation.id
+         AND access.access_state = 'selected'
+        JOIN repositories repository
+          ON repository.project_id = access.project_id
+         AND repository.id = access.repository_id
+         AND repository.github_repository_id = access.github_repository_id
+        WHERE installation.project_id = $1
+          AND installation.enabled
+          AND installation.state = 'available'
+          AND repository.id = $2
+          AND repository.enabled
+          AND repository.archived_at IS NULL
+        "#,
+    )
+    .bind(project_id)
+    .bind(repository_id)
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await?;
+    let Some((installation_id, github_repository_id, owner, repository)) = scope else {
+        return Err(AppError::Conflict(
+            "repository_unavailable",
+            "The space's GitHub App doesn't reach that repository. Check the space's GitHub \
+             settings.",
+        ));
+    };
+    let (Ok(installation_id), Ok(github_repository_id), Ok(number)) = (
+        u64::try_from(installation_id),
+        u64::try_from(github_repository_id),
+        u64::try_from(number),
+    ) else {
+        return Err(AppError::Internal("GitHub identity invalid"));
+    };
+    let client = GitHubClient::new(config).map_err(map_github_error)?;
+    let token = client
+        .installation_token(
+            installation_id,
+            &[github_repository_id],
+            InstallationTokenScope::PullRequestsWrite,
+        )
+        .await
+        .map_err(map_github_error)?;
+    let Ok(pull_request) = client
+        .pull_request(&token, &owner, &repository, number)
+        .await
+    else {
+        return Err(AppError::Conflict(
+            "pull_request_unavailable",
+            "GitHub didn't answer with that pull request. Check its number, then try again.",
+        ));
+    };
+    let head_sha = pull_request.head.sha;
+    let commit = artifact_commit(source, &head_sha);
+    match client
+        .put_pull_request_artifact(
+            &token,
+            (&owner, &repository, number),
+            name,
+            html,
+            commit.as_deref(),
+        )
+        .await
+        .map_err(map_github_error)?
+    {
+        Ok(put) => Ok(PutArtifact {
+            url: format!("{}/artifacts/{put}", pull_request.html_url),
+            number: i64::try_from(put).map_err(|_| AppError::Internal("GitHub artifact number"))?,
+            head_sha,
+            commit,
+        }),
+        Err(status) => {
+            tracing::warn!(%status, "GitHub refused a pull request artifact");
+            Err(match status {
+                StatusCode::TOO_MANY_REQUESTS => AppError::Conflict(
+                    "code_host_busy",
+                    "GitHub takes no more artifacts right now. Try again in a minute.",
+                ),
+                StatusCode::PAYLOAD_TOO_LARGE => AppError::Conflict(
+                    "artifact_too_large",
+                    "GitHub says the page is too large. Make its pictures smaller, then try again.",
+                ),
+                StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => AppError::Conflict(
+                    "artifact_not_allowed",
+                    "GitHub doesn't let the space's GitHub App put an artifact on that pull \
+                     request. The app needs Pull requests: write there.",
+                ),
+                _ => AppError::Conflict(
+                    "artifact_refused",
+                    "GitHub refused the artifact. Pull request artifacts are a preview there, \
+                     so what it takes can change.",
+                ),
+            })
+        }
+    }
+}
+
+/// The whole commit a page made from `source` is tied to, given the pull
+/// request's head: `None` when only the start of another commit is known.
+fn artifact_commit(source: Option<&str>, head_sha: &str) -> Option<String> {
+    match source {
+        None => Some(head_sha.to_owned()),
+        Some(source) if head_sha.starts_with(source) => Some(head_sha.to_owned()),
+        Some(source) if is_commit_sha(source) => Some(source.to_owned()),
+        Some(_) => None,
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct InstallationRepositories {
     repositories: Vec<GitHubRepository>,
@@ -717,6 +863,11 @@ struct GitHubPullRequest {
     mergeable: Option<bool>,
     #[serde(default)]
     requested_reviewers: Vec<GitHubPullRequestUser>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubPullRequestArtifact {
+    number: u64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1053,6 +1204,52 @@ impl GitHubClient {
             }
             _ => Err(GitHubError::Response),
         }
+    }
+
+    /// Puts an HTML artifact on a pull request under `name`, or a new
+    /// version of the one this app put there under that name. Answers its
+    /// number on the pull request, or the status it was refused with.
+    async fn put_pull_request_artifact(
+        &self,
+        token: &InstallationToken,
+        (owner, repository, number): (&str, &str, u64),
+        name: &str,
+        html: &str,
+        commit: Option<&str>,
+    ) -> Result<Result<u64, StatusCode>, GitHubError> {
+        let mut url =
+            reqwest::Url::parse(&self.config.api_base_url).map_err(|_| GitHubError::Response)?;
+        url.path_segments_mut()
+            .map_err(|_| GitHubError::Response)?
+            .extend([
+                "repos",
+                owner,
+                repository,
+                "pulls",
+                &number.to_string(),
+                "artifacts",
+                name,
+            ]);
+        let mut body = json!({ "type": "embedded_html", "body": html });
+        if let Some(commit) = commit {
+            body["commit_oid"] = commit.into();
+        }
+        let response = self
+            .http
+            .put(url)
+            .headers(github_headers(token.expose())?)
+            .timeout(Duration::from_secs(60))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| GitHubError::Http)?;
+        if response.status().is_client_error() {
+            return Ok(Err(response.status()));
+        }
+        // The answer repeats the whole page.
+        let put: GitHubPullRequestArtifact =
+            decode_response_within(response, 64 * 1024 * 1024).await?;
+        Ok(Ok(put.number))
     }
 
     async fn check_runs(

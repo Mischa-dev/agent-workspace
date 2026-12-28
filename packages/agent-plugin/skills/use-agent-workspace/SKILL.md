@@ -81,6 +81,11 @@ merged, live, and checked live are different things.
   after, a chart, a calculator, a poll) is an artifact: `artifact_create`
   takes HTML and it opens as an interactive page here. Link it where you were
   asked. It is kept unless you ask for a temporary one.
+- A pull request that changes something people see, or that numbers or a
+  diagram explain better than words, is worth an artifact: one page with the
+  before and after. `artifact_publish` puts it on the pull request for
+  reviewers. Write what matters as plain HTML and CSS, since scripts may not
+  run there. Most pull requests don't need one.
 - Point with links instead of pasting.
 
 ## Care

@@ -4,6 +4,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-
 
 import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/operations'
 import { callOp, invalidateOps, opQuery } from '../api/ops'
+import { can as projectCan } from '../auth/can'
 import { spaceHref } from '../app/href'
 import { toastError } from '../app/toastError'
 import { useProjectExperience } from '../experience/layout'
@@ -23,10 +24,11 @@ import { SourceMoved } from './SourceMoved'
 
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
+const PublishArtifactDialog = lazy(() => import('./PublishArtifactDialog').then((module) => ({ default: module.PublishArtifactDialog })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Tab = 'view' | 'source' | 'responses'
-type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | null
+type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | 'publish' | null
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -80,6 +82,7 @@ export function ArtifactPage() {
   if (detail.isError) return <ProjectPageError error={detail.error} onRetry={() => void detail.refetch()} />
 
   const { artifact, audience, can, dependencies } = detail.data
+  const placed = detail.data.pullRequests ?? []
   const current = history.data?.revisions.find((revision) => revision.current)?.revision ?? artifact.revision
   const shownRevision = chosen ?? artifact.revision
   const older = shownRevision !== current
@@ -140,6 +143,11 @@ export function ArtifactPage() {
     place: [
       // A temporary artifact expires, so it is kept before it is shared.
       can.publish && !archived && !isTemplate && artifact.retention !== 'scratch' && resourceItem.share(() => setAsking('share')),
+      can.edit &&
+        !archived &&
+        !isTemplate &&
+        projectCan(project.data, 'code.publish') &&
+        experience.shows('area.code') && { label: 'Put on a pull request', icon: 'pull-request' as const, onSelect: () => setAsking('publish') },
       can.edit && resourceItem.copy(() => setAsking('copy')),
       !archived && !isTemplate && experience.shows('workspace.templates') && resourceItem.template(() => setAsking('template')),
       can.edit && !archived && resourceItem.moveSpace(() => setAsking('move')),
@@ -189,6 +197,20 @@ export function ArtifactPage() {
           {facts.join(' · ')}
         </PageHeader>
         {artifact.summary ? <p className="aw-artifact__summary">{artifact.summary}</p> : null}
+        {placed.length ? (
+          <p className="aw-artifact__note">
+            On{' '}
+            {placed.map((pull, index) => (
+              <span key={pull.url}>
+                {index ? ', ' : ''}
+                <a href={pull.url} rel="noreferrer" target="_blank">
+                  {pull.repository}#{pull.number}
+                </a>
+                {pull.revision === current ? '' : ` (design ${pull.revision})`}
+              </span>
+            ))}
+          </p>
+        ) : null}
         {isTemplate && !archived ? <TemplateBanner noun="artifact" spaceId={projectId} /> : null}
         {!archived && artifact.retention === 'scratch' && collects ? (
           <Banner tone="info">A temporary artifact doesn’t take votes or responses, because it expires. Keep it to start collecting.</Banner>
@@ -288,6 +310,16 @@ export function ArtifactPage() {
       {asking === 'template' ? (
         <Suspense fallback={null}>
           <SaveAsTemplateDialog onClose={() => setAsking(null)} spaceId={projectId} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
+        </Suspense>
+      ) : null}
+      {asking === 'publish' ? (
+        <Suspense fallback={null}>
+          <PublishArtifactDialog
+            address={placed[0] ? placed[0].url.replace(/\/artifacts\/\d+$/, '') : undefined}
+            artifact={artifact}
+            onClose={() => setAsking(null)}
+            revision={shownRevision}
+          />
         </Suspense>
       ) : null}
       {asking === 'share' ? (
