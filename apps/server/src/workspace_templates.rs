@@ -1117,6 +1117,14 @@ async fn starter_project(
     if !caller.may(Permission::ProjectsCreate) {
         return Err(AppError::Forbidden.into());
     }
+    // Another use by the same caller may have made the project while this
+    // one waited for the lock above, so look again before making one: two
+    // uses at once still end with one starter project.
+    if let Some(id) =
+        reusable_starter(transaction, organization_id, caller.actor_id, &name, &key).await?
+    {
+        return Ok((id, false));
+    }
     let taken = sqlx::query_scalar::<_, String>(
         "SELECT project_key FROM projects WHERE organization_id = $1 AND project_key = ANY($2)",
     )
@@ -1297,6 +1305,15 @@ pub(crate) async fn starter_contents(
                 )));
             }
         };
+        // A project made by this use has none of the source project's
+        // tasks, pages, records or other members yet, so a filter naming
+        // one would be refused and roll the whole template back. Those
+        // filters stay only where the project is reused.
+        let views = if starter.new {
+            portable_views(&wanted.fields, &wanted.views)
+        } else {
+            wanted.views.clone()
+        };
         let applied = definition::apply(
             transaction,
             project_id,
@@ -1306,7 +1323,7 @@ pub(crate) async fn starter_contents(
                 project_key,
             },
             &wanted.fields,
-            &wanted.views,
+            &views,
         )
         .await?
         .map_err(|problem_found| {
@@ -1342,6 +1359,45 @@ pub(crate) async fn starter_contents(
         }
     }
     Ok(changes)
+}
+
+/// The views with every filter that names something in the source
+/// project left out: a link filter with values (tasks, pages or records)
+/// and a person filter naming anyone but "me". Filters with no values,
+/// like empty and notEmpty, read the same anywhere and stay.
+fn portable_views(
+    fields: &[definition::FieldWrite],
+    views: &[definition::ViewWrite],
+) -> Vec<definition::ViewWrite> {
+    let field_type = |reference: &str| {
+        fields
+            .iter()
+            .find(|field| {
+                field
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| name.trim().eq_ignore_ascii_case(reference.trim()))
+            })
+            .and_then(|field| field.field_type.as_deref())
+    };
+    let portable = |filter: &definition::FilterWrite| match field_type(&filter.field) {
+        Some("link") => filter.values.is_empty(),
+        Some("person") => filter
+            .values
+            .iter()
+            .all(|value| value.trim().eq_ignore_ascii_case(collections::views::ME)),
+        _ => true,
+    };
+    views
+        .iter()
+        .map(|view| {
+            let mut view = view.clone();
+            if let Some(filters) = &mut view.filters {
+                filters.retain(|filter| portable(filter));
+            }
+            view
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1627,6 +1683,34 @@ pub(crate) fn refused(problem: Problem) -> (StatusCode, Json<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_starter_projects_drop_project_bound_filters() {
+        let fields: Vec<definition::FieldWrite> = serde_json::from_value(json!([
+            { "name": "Owner", "type": "person" },
+            { "name": "Task", "type": "link", "target": "task" },
+            { "name": "Stage", "type": "single_choice", "options": [{ "name": "Doing" }] },
+        ]))
+        .expect("fields parse");
+        let views: Vec<definition::ViewWrite> = serde_json::from_value(json!([{
+            "name": "Mine",
+            "filters": [
+                { "field": "Owner", "op": "is", "values": ["me"] },
+                { "field": "Owner", "op": "is", "values": ["@sam"] },
+                { "field": "task", "op": "is", "values": ["ENG-4"] },
+                { "field": "Task", "op": "notEmpty" },
+                { "field": "Stage", "op": "is", "values": ["Doing"] },
+            ],
+        }]))
+        .expect("views parse");
+        let kept = portable_views(&fields, &views);
+        let kept = kept[0].filters.as_ref().expect("filters kept");
+        let described = kept
+            .iter()
+            .map(|filter| format!("{} {}", filter.field, filter.values.join(",")))
+            .collect::<Vec<_>>();
+        assert_eq!(described, ["Owner me", "Task ", "Stage Doing"]);
+    }
 
     #[test]
     fn numbered_keys_fit_the_key_limit() {
