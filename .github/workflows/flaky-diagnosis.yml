@@ -19,10 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: a }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: b }
-          - { slow: 1, pick: 'offline.spec.ts --repeat-each=60 -g "a task edit"', n: c }
-          - { slow: 1, pick: 'page-editor.spec.ts --repeat-each=20 -g "slash menu.*1440"', n: a }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: a }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: b }
+          - { slow: 1, pick: 'offline.spec.ts --repeat-each=80 -g "a task edit"', n: c }
     services:
       postgres:
         image: docker.io/library/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
