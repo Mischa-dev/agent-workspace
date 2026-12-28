@@ -70,7 +70,7 @@ function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ..
     canPost: true,
     conversationId: 'c-1',
     entries,
-    page: { replyRequests: replies, requests: questions, stayedQuiet: [] },
+    page: { replyRequests: replies, requests: questions, heard: [] },
     refetch: () => Promise.resolve(),
     send,
     showsAnswers: true,
@@ -113,6 +113,24 @@ describe('useAgentTalk', () => {
     expect(screen.getByText('Read the notes')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Stop Rook' }))
     expect(stopReplyRequest).toHaveBeenCalledWith('r-1')
+  })
+
+  it('writes an answer where it will be posted, and keeps one that names nobody to its line until there are words', () => {
+    // Asked in this channel: its thread isn't in use, so it shows here.
+    const { unmount } = show(<Chat replies={[answering({ threadId: 't-1', answersIn: 'c-1' })]} />)
+    expect(screen.getByRole('article', { name: 'Rook is answering' })).toBeVisible()
+    expect(screen.queryByText('Tell it now')).not.toBeInTheDocument()
+    unmount()
+    const { unmount: again } = show(<Chat replies={[answering({ threadId: 't-1', answersIn: 't-1' })]} />)
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByText('m-1')).toBeVisible()
+    again()
+    const heard = { threadId: 't-1', answersIn: 'c-1', because: 'joins_in', required: false } as const
+    const { unmount: last } = show(<Chat replies={[answering({ ...heard, draft: null })]} />)
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    last()
+    show(<Chat replies={[answering(heard)]} />)
+    expect(screen.getByRole('article', { name: 'Rook is answering' })).toBeVisible()
   })
 
   it('leaves the status line under the message where a layout hides live answers', () => {
