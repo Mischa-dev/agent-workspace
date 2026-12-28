@@ -1948,12 +1948,13 @@ pub(crate) async fn rehome_comment_uploads(
     Ok(())
 }
 
-/// Moves the author's unsent uploads in a thing's discussion to the thread
-/// under it that a comment is posted in.
-pub(crate) async fn rehome_thread_uploads(
+/// Moves the author's unsent uploads from one conversation to the one beside
+/// it that they are posted in: a thing's discussion and a thread under it, a
+/// channel and the thread an answer could go in.
+pub(crate) async fn rehome_uploads(
     transaction: &mut Transaction<'_, Postgres>,
-    comments_id: Uuid,
-    thread_id: Uuid,
+    from: Uuid,
+    to: Uuid,
     author: Uuid,
     file_ids: &[Uuid],
 ) -> Result<(), AppError> {
@@ -1967,8 +1968,8 @@ pub(crate) async fn rehome_thread_uploads(
           AND attached_at IS NULL AND removed_at IS NULL
         "#,
     )
-    .bind(comments_id)
-    .bind(thread_id)
+    .bind(from)
+    .bind(to)
     .bind(file_ids)
     .bind(author)
     .execute(&mut **transaction)

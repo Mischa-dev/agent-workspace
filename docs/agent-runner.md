@@ -103,26 +103,43 @@ conversation to the session you bound with `session_bind`.
 Call `reply_claim` with the `requestId`. It returns:
 
 - `request`: the request, with `generation` (pass it to every later call),
-  `replyConversationId` (where your answers go), `threadId`,
-  `followsRequestId` and `required`.
+  `replyConversationId` (the place of this ask: key your session on it),
+  `threadId`, `followsRequestId` and `required`.
 - `recentMessages`: the conversation as context, oldest first. For a thread,
   the message it started from comes first. Each message lists its
   `attachments` (`file_get` opens one by its `fileId`), what it replies to and
   what it forwards. One marked `interim` is a line an agent posted while it
   worked. A message can be files alone.
 - `channelMessages`: in a channel, what was said just before it, so "this"
-  means something, each with the latest `answers` from its thread. Your answer
-  goes in the thread.
+  means something, each with the latest `answers` from its thread.
+- `answerGoesIn`: in a channel, `channel` or `thread`: where your answer goes
+  unless you say otherwise (below).
+- `tasks`: the tasks the conversation is about, for `task_get`.
 - `instructions`: what's expected for this kind of request.
+- The pictures sent with the message you were asked about, up to four and
+  3 MiB together, as image content after the text. `pictures: false` leaves
+  them out for a program that fetches files itself. This is for MCP; a REST
+  caller uses `file_get`.
 
 Claiming starts a 15-minute lease. Report progress, post an interim message
 or claim again to renew it. A lease that lapses becomes "didn't answer in
 time", and a person has to ask again.
 
-A tag in a project channel is answered in a thread started from the tagged
-message. The server starts it when you claim, so `replyConversationId` is the
-thread. Keep one session per thread: key your sessions on
-`replyConversationId`, and route follow-ups with `followsRequestId`.
+Something asked in a project channel can be answered in the channel or in the
+thread under the message. The server makes the thread when you claim, so
+`replyConversationId` is the thread either way: keep one session per thread,
+and route follow-ups with `followsRequestId`. Nobody is shown the thread until
+something happens in it. `reply_send` posts:
+
+- a final answer in the channel, quoting the message;
+- anything with `final: false` in the thread, which puts it in use. So does a
+  card raised there with `request_create`;
+- everything in the thread once it is in use;
+- wherever `place: "channel"` or `place: "thread"` says, when you pass it.
+
+What the asker writes in the channel right after your answer, or anyone
+writes quoting it, comes to you as a follow-up without a mention
+(`askedBecause: "follow_up"`).
 
 Once your session has started, call `session_bind(conversationId,
 externalRef, harness?, url?, state?)` with your own reference for it (a Claude

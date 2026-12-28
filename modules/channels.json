@@ -69,7 +69,7 @@
       "/projects/:projectId/conversations/archived",
       "/projects/:projectId/threads/:threadId"
     ],
-    "parts": ["area.chat", "talk.threads", "channel.browse"],
+    "parts": ["area.chat", "talk.threads", "talk.thread_tasks", "channel.browse"],
     "sidebar": [],
     "home": [],
     "settings": [],

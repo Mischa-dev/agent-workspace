@@ -208,7 +208,7 @@ pub async fn call(
     shown(answer)
 }
 
-/// An answer as a tool result: the envelope, after any pictures it shows
+/// An answer as a tool result: the envelope, then any pictures it shows
 /// (`OpCall::show`), each as an image an agent can look at.
 fn shown(answer: super::dispatch::Answer) -> CallToolResult {
     use base64::Engine as _;
@@ -225,7 +225,8 @@ fn shown(answer: super::dispatch::Answer) -> CallToolResult {
             )
         })
         .collect::<Vec<_>>();
-    content.push(rmcp::model::ContentBlock::text(answer.body.to_string()));
+    // The words come first: they say what the pictures are.
+    content.insert(0, rmcp::model::ContentBlock::text(answer.body.to_string()));
     let mut result = CallToolResult::success(content);
     result.structured_content = Some(answer.body);
     result

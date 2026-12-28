@@ -286,11 +286,15 @@ async fn a_request_claimed_and_answered_from_many_sessions_is_claimed_and_answer
             ..callers[0].clone()
         });
     }
-    let answers_by_agent = async |conversation: Uuid| {
+    // In the channel each answer quotes its message, or in the message's thread.
+    let answers_by_agent = async |message: &str| {
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM messages WHERE conversation_id = $1 AND author_actor_id = $2",
+            "SELECT count(*) FROM messages answer \
+             LEFT JOIN conversations place ON place.id = answer.conversation_id \
+             WHERE $1::uuid IN (answer.reply_to_message_id, place.origin_message_id) \
+               AND answer.author_actor_id = $2",
         )
-        .bind(conversation)
+        .bind(message)
         .bind(callers[0].actor)
         .fetch_one(pool)
         .await
@@ -361,7 +365,7 @@ async fn a_request_claimed_and_answered_from_many_sessions_is_claimed_and_answer
         if same_text {
             assert_eq!(outcomes(&sent, "ok"), sessions.len(), "{sent:#?}");
         }
-        assert_eq!(answers_by_agent(thread).await, 1, "one answer: {sent:#?}");
+        assert_eq!(answers_by_agent(&message).await, 1, "one answer: {sent:#?}");
         let posted = sent
             .iter()
             .filter(|answer| answer["outcome"] == "ok")

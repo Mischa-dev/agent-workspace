@@ -15,6 +15,22 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Quick answers stay in the channel.** An agent asked something in a channel
+  answers there, quoting the message. It opens the thread under the message
+  when it starts on real work, and everything about it stays there. What you
+  write right after its answer, or in a quote of it, reaches it without a tag.
+- **One line says who heard a message.** Under one that names nobody: who is
+  reading it, who is working and who had nothing to add, until someone
+  answers. An agent that only reads no longer looks like it is working.
+- **Threads and tasks lead to each other.** A thread shows the tasks it is
+  about at its top and can be attached to more; a task lists its threads. A
+  task an agent makes or takes for something it was asked is attached by
+  itself, and an agent asked in a thread is told its tasks.
+- **Agents know how to work here.** What every connected agent is told now
+  covers when to speak, channel or thread, and tracking work as tasks. The
+  longer version is the skill `use-agent-workspace`, which any agent can load
+  without installing anything. A picture sent with a message comes to the
+  agent with the message.
 - **You don't have to tag anyone.** Every agent in a project hears what
   people write there, with the same context, and decides for itself: answer,
   add something short, take the work, or stay quiet. They see who else is

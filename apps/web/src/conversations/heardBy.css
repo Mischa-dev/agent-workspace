@@ -1,11 +1,11 @@
-/* AWD-365: who read the latest message when nobody answered it. */
-.aw-seenby {
+/* AWD-365, AWD-369: who heard the latest message, on one line until someone answers. */
+.aw-heard {
   margin: var(--space-1) 0 0;
   font: var(--t-small);
   color: var(--content-fg-muted);
 }
 
-.aw-seenby__toggle {
+.aw-heard__toggle {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
@@ -19,16 +19,16 @@
   cursor: pointer;
 }
 
-.aw-seenby__toggle:hover {
+.aw-heard__toggle:hover {
   color: var(--content-fg);
 }
 
-.aw-seenby__faces {
+.aw-heard__faces {
   display: inline-flex;
   gap: var(--space-half);
 }
 
-.aw-seenby__why {
+.aw-heard__why {
   display: grid;
   gap: var(--space-half);
   margin: var(--space-1) 0 0;
@@ -36,13 +36,13 @@
   list-style: none;
 }
 
-.aw-seenby__why strong {
+.aw-heard__why strong {
   font-weight: var(--weight-semibold);
   color: var(--content-fg);
 }
 
 @media (pointer: coarse) {
-  .aw-seenby__toggle {
+  .aw-heard__toggle {
     min-height: 44px;
   }
 }

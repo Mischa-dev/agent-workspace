@@ -18,6 +18,7 @@ pub mod agents;
 pub mod asker;
 pub(crate) mod live;
 pub mod ops;
+pub(crate) mod place;
 pub mod reach;
 pub mod ready;
 pub(crate) mod room;
@@ -510,13 +511,32 @@ pub(crate) async fn candidates(
                    SELECT 1 FROM messages answered
                    WHERE answered.id = $7 AND answered.conversation_id = $2
                      AND answered.author_actor_id = actor.id AND answered.removed_at IS NULL
-               ) OR EXISTS (
+               ) OR (NOT $11 AND EXISTS (
                    -- The answer to what it asked, here or from the channel.
+                   -- In a channel an answer quotes what it answers.
                    SELECT 1 FROM reply_requests request
                    JOIN messages asked ON asked.id = request.message_id
                    WHERE request.reply_message_id = $9
                      AND asked.author_actor_id = actor.id
-               ) AS answers_its_message,
+               )) OR ($11 AND $7 IS NULL AND EXISTS (
+                   -- In a channel, what someone writes right after it
+                   -- answered them there: it carries that on.
+                   SELECT 1 FROM messages said
+                   CROSS JOIN LATERAL (
+                       SELECT entry.message_id FROM conversation_entries entry
+                       WHERE entry.conversation_id = $2 AND entry.message_id <> $9
+                         AND entry.sequence < (SELECT this.sequence FROM conversation_entries this
+                                               WHERE this.message_id = $9)
+                       ORDER BY entry.sequence DESC LIMIT 1
+                   ) before
+                   JOIN reply_requests request ON request.reply_message_id = before.message_id
+                   JOIN messages answer ON answer.id = before.message_id
+                   JOIN messages asked ON asked.id = request.message_id
+                   WHERE said.id = $9 AND request.agent_actor_id = actor.id
+                     AND asked.author_actor_id = said.author_actor_id
+                     AND answer.removed_at IS NULL
+                     AND answer.created_at > said.created_at - make_interval(mins => $12)
+               )) AS answers_its_message,
                $8 AND (
                    EXISTS (
                        SELECT 1 FROM reply_requests request
@@ -595,10 +615,18 @@ pub(crate) async fn candidates(
     .bind(matches!(place, wakes::Place::Dm | wakes::Place::Group))
     .bind(message.project_id)
     .bind(message.asker.unwrap_or(message.author_actor_id))
-    .bind(message.reply_to_message_id.filter(|_| message.note))
+    // A quote says who it is for where nobody else would: in a note, and in
+    // a channel.
+    .bind(
+        message
+            .reply_to_message_id
+            .filter(|_| message.note || place == wakes::Place::Channel),
+    )
     .bind(place == wakes::Place::Thread)
     .bind(message.message_id)
     .bind(FOLLOW_UP_WINDOW)
+    .bind(place == wakes::Place::Channel)
+    .bind(CARRIES_ON_MINUTES)
     .fetch_all(connection)
     .await?;
     Ok(rows
@@ -792,6 +820,9 @@ pub(crate) async fn ask_after_edit(
 /// How many of a thread's latest messages count when deciding which agents are
 /// still part of it.
 const FOLLOW_UP_WINDOW: i64 = 20;
+/// How long after an agent answered in a channel the next thing its asker
+/// writes there is still about that.
+const CARRIES_ON_MINUTES: i32 = 30;
 
 /// Make a request for each account the decision asked, waking it, and give
 /// how many were made. An account already asked about this message keeps
@@ -1293,7 +1324,7 @@ pub(crate) async fn complete_with_reply(
         SET status = 'replied', reply_message_id = $5, lease_expires_at = NULL,
             updated_at = now()
         WHERE id = $1 AND generation = $2 AND agent_actor_id = $3
-          AND COALESCE(thread_id, conversation_id) = $4 AND status = 'claimed'
+          AND $4 IN (thread_id, conversation_id) AND status = 'claimed'
           AND lease_expires_at > clock_timestamp()
         RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, thread_id
         "#,
@@ -1341,7 +1372,7 @@ pub(crate) async fn complete_also_answered(
         SET status = 'replied', reply_message_id = $4, lease_expires_at = NULL,
             updated_at = now()
         WHERE id = ANY($1) AND agent_actor_id = $2
-          AND COALESCE(thread_id, conversation_id) = $3
+          AND $3 IN (thread_id, conversation_id)
           AND (status = 'pending'
                OR (status = 'claimed' AND lease_expires_at > clock_timestamp())
                -- Closed a moment ago by this same reply (`close_answered`).
@@ -1375,13 +1406,14 @@ pub(crate) async fn renew_claim(
     agent_actor_id: Uuid,
     conversation_id: Uuid,
 ) -> Result<(), AppError> {
-    let updated = sqlx::query(
+    let updated = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
         r#"
         UPDATE reply_requests
         SET lease_expires_at = now() + make_interval(mins => $5), updated_at = now()
         WHERE id = $1 AND generation = $2 AND agent_actor_id = $3
-          AND COALESCE(thread_id, conversation_id) = $4 AND status = 'claimed'
+          AND $4 IN (thread_id, conversation_id) AND status = 'claimed'
           AND lease_expires_at > clock_timestamp()
+        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, thread_id
         "#,
     )
     .bind(request_id)
@@ -1389,10 +1421,11 @@ pub(crate) async fn renew_claim(
     .bind(agent_actor_id)
     .bind(conversation_id)
     .bind(LEASE_MINUTES)
-    .execute(&mut **transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
-    if updated.rows_affected() == 1 {
-        Ok(())
+    if let Some((project_id, request_conversation_id, thread_id)) = updated {
+        // What puts a thread in use moves the work there from the channel.
+        notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
             "reply request",
@@ -1424,6 +1457,9 @@ pub struct ReplyRequestView {
     /// Where the agent answers a channel tag: the thread started from the
     /// message, once the agent picked it up.
     pub thread_id: Option<Uuid>,
+    /// Where its work shows and its answer goes, as things stand
+    /// (`replies::place`).
+    pub answers_in: Uuid,
     /// Set on a follow-up queued behind a request the agent is working on.
     pub follows_request_id: Option<Uuid>,
     /// When a required request still waiting to be picked up passed the
@@ -1466,6 +1502,7 @@ struct ReplyRequestRow {
     updated_at: String,
     agent_last_seen_at: Option<String>,
     thread_id: Option<Uuid>,
+    answers_in: Uuid,
     follows_request_id: Option<Uuid>,
     unresponsive_at: Option<String>,
     while_working: Option<String>,
@@ -1489,7 +1526,7 @@ pub(crate) async fn timeline_requests(
     conversation_id: Uuid,
     viewer_actor_id: Uuid,
 ) -> Result<(Vec<ReplyRequestView>, i32), AppError> {
-    let rows = sqlx::query_as::<_, ReplyRequestRow>(
+    let rows = sqlx::query_as::<_, ReplyRequestRow>(&format!(
         r#"
         SELECT request.id, request.message_id, request.agent_actor_id,
                agent_name.display_name AS agent_name,
@@ -1508,7 +1545,7 @@ pub(crate) async fn timeline_requests(
                    WHERE agent_connection_can_reach(connection.id, request.project_id)
                      AND connection.actor_id = request.agent_actor_id
                ) AS agent_last_seen_at,
-               request.thread_id,
+               request.thread_id, {answers_in} AS answers_in,
                -- Behind an ask that is still open; one that ended is past.
                (SELECT followed.id FROM reply_requests followed
                 WHERE followed.id = request.follows_request_id
@@ -1550,7 +1587,8 @@ pub(crate) async fn timeline_requests(
         ORDER BY request.created_at DESC, request.id
         LIMIT 60
         "#,
-    )
+        answers_in = place::ANSWERS_IN,
+    ))
     .bind(conversation_id)
     .bind(viewer_actor_id)
     .fetch_all(crate::db::scoped(pool))
@@ -1586,6 +1624,7 @@ pub(crate) async fn timeline_requests(
             agent_last_seen_at: row.agent_last_seen_at,
             agent_reach: None,
             thread_id: row.thread_id,
+            answers_in: row.answers_in,
             follows_request_id: row.follows_request_id,
             unresponsive_at: row.unresponsive_at,
             while_working: row.while_working,
@@ -1715,6 +1754,7 @@ async fn unstarted(
             updated_at: row.updated_at,
             agent_last_seen_at: None,
             agent_reach: None,
+            answers_in: row.thread_id.unwrap_or(conversation_id),
             thread_id: row.thread_id,
             follows_request_id: None,
             unresponsive_at: None,

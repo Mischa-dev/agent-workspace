@@ -171,7 +171,7 @@ pub(crate) async fn hold_in(
         SET message_id = $2, updated_at = now()
         FROM reply_requests answered
         WHERE answered.id = $1
-          AND result.conversation_id = COALESCE(answered.thread_id, answered.conversation_id)
+          AND result.conversation_id IN (answered.thread_id, answered.conversation_id)
           AND result.raised_by_account_id = answered.agent_actor_id
           AND result.kind = 'result' AND result.status = 'open'
           AND result.message_id IS NULL
