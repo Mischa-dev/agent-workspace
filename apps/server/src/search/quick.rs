@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    MAX_QUERY_CHARACTERS, SearchFilter, SearchHit, grammar,
+    MAX_QUERY_CHARACTERS, SearchFilter, SearchHit, changed_at, freshness, grammar,
     ops::{PlaceHit, Reach, bare, places},
+    task_title,
 };
 use crate::{
     addresses::Addresses,
@@ -319,28 +320,6 @@ fn named_score(name: &str, typed: &str) -> f32 {
     }
 }
 
-/// The same fall with age as [`super::FRESH_SQL`].
-fn freshness(at: DateTime<Utc>, now: DateTime<Utc>) -> f32 {
-    let days = (now - at).num_hours().max(0) as f32 / 24.0;
-    0.2 + 0.8 * (-days / 45.0).exp()
-}
-
-/// When a hit last changed, from the text PostgreSQL wrote it as.
-fn changed_at(hit: &SearchHit) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_str(&hit.at, "%Y-%m-%d %H:%M:%S%.f%#z")
-        .ok()
-        .map(|at| at.to_utc())
-}
-
-/// A task's key and its title, which search writes as one; any other thing's
-/// title alone.
-fn task_title(hit: &SearchHit) -> (Option<&str>, &str) {
-    match hit.title.split_once(' ') {
-        Some((key, title)) if hit.kind == "task" => (Some(key), title),
-        _ => (None, &hit.title),
-    }
-}
-
 fn quick_of(hit: SearchHit, here: Option<Uuid>) -> QuickHit {
     let at = changed_at(&hit);
     let (key, title) = task_title(&hit);
@@ -348,12 +327,7 @@ fn quick_of(hit: SearchHit, here: Option<Uuid>) -> QuickHit {
     let space = (hit.project_id != here && hit.project_id != Some(crate::spaces::DIRECT))
         .then_some(hit.project_name.as_str());
     let detail = [key, space].into_iter().flatten().collect::<Vec<_>>();
-    // A message opens at the message.
-    let path = if hit.kind == "message" {
-        format!("{}#message-{}", hit.path, hit.id)
-    } else {
-        hit.path.clone()
-    };
+    let path = hit.open_path();
     QuickHit {
         id: hit.id,
         title: title.to_owned(),

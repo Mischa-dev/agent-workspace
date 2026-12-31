@@ -366,6 +366,15 @@ pub struct SearchHit {
 }
 
 impl SearchHit {
+    /// Link to the evidence itself. For a message, `path` is its conversation.
+    pub(crate) fn open_path(&self) -> String {
+        if self.kind == "message" {
+            format!("{}#message-{}", self.path, self.id)
+        } else {
+            self.path.clone()
+        }
+    }
+
     /// Where the hit opens, and the anchor in it (`#message-<id>`).
     fn target(&self) -> (Target, Option<String>) {
         let message = self.link_child.map(|id| format!("#message-{id}"));
@@ -416,6 +425,28 @@ impl SearchHit {
             addresses.in_workspace(self.workspace_id, &target),
             anchor.unwrap_or_default()
         );
+    }
+}
+
+/// The same fall with age as [`FRESH_SQL`].
+pub(crate) fn freshness(at: DateTime<Utc>, now: DateTime<Utc>) -> f32 {
+    let days = (now - at).num_hours().max(0) as f32 / 24.0;
+    0.2 + 0.8 * (-days / 45.0).exp()
+}
+
+/// When a hit last changed, from the text PostgreSQL wrote it as.
+pub(crate) fn changed_at(hit: &SearchHit) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_str(&hit.at, "%Y-%m-%d %H:%M:%S%.f%#z")
+        .ok()
+        .map(|at| at.to_utc())
+}
+
+/// A task's key and its title, which search writes as one; any other thing's
+/// title alone.
+pub(crate) fn task_title(hit: &SearchHit) -> (Option<&str>, &str) {
+    match hit.title.split_once(' ') {
+        Some((key, title)) if hit.kind == "task" => (Some(key), title),
+        _ => (None, &hit.title),
     }
 }
 

@@ -298,8 +298,28 @@ async fn answer_evidence() {
             .iter()
             .position(|hit| hit["id"] == *expected)
             .map(|i| i + 1);
-        if matches!(group, "meaning" | "filtered") {
+        if group == "broad" {
+            assert!(
+                rank.is_some_and(|position| position <= 3),
+                "{question}: {answer}"
+            );
+        } else {
             assert_eq!(rank, Some(1), "{question}: {answer}");
+        }
+        if group == "current" {
+            let source = &answer["sources"][0];
+            assert_eq!(source["conversationId"], ops);
+            assert!(
+                source["snippet"]
+                    .as_str()
+                    .expect("quoted text")
+                    .contains("six hours")
+            );
+            let anchor = format!("#message-{}", current.as_str().expect("current message"));
+            assert!(
+                source["url"].as_str().expect("link").ends_with(&anchor),
+                "{source}"
+            );
         }
         if let Some(position) = rank {
             first += usize::from(position == 1);

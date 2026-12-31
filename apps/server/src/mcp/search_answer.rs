@@ -8,6 +8,9 @@
 //! model (and bill) answers. DMs and groups belong to no
 //! workspace, so they stay out. Nothing is stored.
 
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,8 +33,6 @@ use crate::{
 
 /// The most results an answer reads.
 const MAX_RESULTS: usize = 12;
-/// The most results each search adds to the ranking.
-const EACH_SEARCH: i64 = 20;
 /// The most characters of one result sent to the model.
 const RESULT_CHARS: usize = 600;
 
@@ -123,6 +124,9 @@ pub(crate) async fn answer_tool(
                 // A space picked by name keeps the workspace's own boards out too.
                 confined: principal.project_explicit || confined_project(principal).is_some(),
                 workspace: Some(workspace),
+                // Leave room for a task even when pages fill a whole
+                // search for each word in isolation.
+                limit_each_kind: true,
                 ..SearchFilter::default()
             },
         )
@@ -158,26 +162,23 @@ pub(crate) async fn answer_tool(
         };
         let mut found = Vec::new();
         for words in searches(&resolved.text, named) {
-            found.push(
-                search::search(
-                    &state.pool,
-                    crate::addresses::Addresses::of(state),
-                    principal.actor_id,
-                    &projects,
-                    &words,
-                    &resolved.kinds,
-                    &resolved.filter,
-                    EACH_SEARCH,
-                )
-                .await?,
-            );
+            let mut hits = search::search(
+                &state.pool,
+                crate::addresses::Addresses::of(state),
+                principal.actor_id,
+                &projects,
+                &words,
+                &resolved.kinds,
+                &resolved.filter,
+                MAX_RESULTS as i64,
+            )
+            .await?;
+            // Workspace boards live outside spaces. Keep the workspace
+            // check ahead of ranking as well as the model call.
+            hits.retain(|hit| hit.workspace_id == workspace);
+            found.push(hits);
         }
-        let hits = merged(found)
-            .into_iter()
-            // A workspace's own boards are in no space: kept to this workspace too.
-            .filter(|hit| hit.workspace_id == workspace)
-            .take(MAX_RESULTS)
-            .collect::<Vec<_>>();
+        let hits = merged(&resolved.text, found, Utc::now());
         if hits.is_empty() {
             return Ok(nothing());
         }
@@ -189,6 +190,7 @@ pub(crate) async fn answer_tool(
                     "n": index + 1,
                     "kind": hit.kind,
                     "title": hit.title,
+                    "status": hit.status,
                     "snippet": hit.snippet.chars().take(RESULT_CHARS).collect::<String>(),
                     "author": hit.author,
                     "at": hit.at,
@@ -252,26 +254,68 @@ fn searches(question: &str, named: Vec<String>) -> Vec<String> {
     all
 }
 
-/// The results of several searches as one list, each once. A result's place
-/// in each list counts, not its rank, which only compares within one search:
-/// found near the top of two searches, it comes before the first of one.
-fn merged(lists: Vec<Vec<SearchHit>>) -> Vec<SearchHit> {
-    let mut all: Vec<(f32, SearchHit)> = Vec::new();
+/// Reciprocal rank fusion. SQL ranks are comparable within one search
+/// only. Give each hit a vote for its place overall and one for its place
+/// within its own kind. A task behind a dozen pages can then contribute
+/// when the same task also turns up under another name.
+fn merged(question: &str, lists: Vec<Vec<SearchHit>>, now: DateTime<Utc>) -> Vec<SearchHit> {
+    #[allow(clippy::cast_precision_loss)]
+    fn vote(overall: usize, within_kind: usize) -> f32 {
+        // Both start at one. Keep the original gentle fall across all
+        // results, and halve the second vote for a second of the same kind.
+        10.0 / (10.0 + overall as f32) + 1.0 / (1.0 + within_kind as f32)
+    }
+
+    let mut all = HashMap::new();
     for list in lists {
+        let mut places = HashMap::<String, usize>::new();
         for (place, hit) in list.into_iter().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let share = 1.0 / (10.0 + place as f32);
-            match all.iter_mut().find(|(_, have)| have.id == hit.id) {
-                Some((score, _)) => *score += share,
-                None => all.push((share, hit)),
-            }
+            let within = places.entry(hit.kind.clone()).or_default();
+            let share = vote(place, *within);
+            *within += 1;
+            let (sum, best, _) = all.entry(hit.id).or_insert((0.0_f32, 0.0_f32, hit));
+            *sum += share;
+            *best = best.max(share);
         }
     }
-    all.sort_by(|(left, _), (right, _)| right.total_cmp(left));
-    all.into_iter().map(|(_, hit)| hit).collect()
+
+    let question = question.to_lowercase();
+    let mut ranked = Vec::with_capacity(all.len());
+    for (sum, best, hit) in all.into_values() {
+        // Count the strongest match twice. Several phrasings of the same
+        // thing aren't independent evidence. A place alone also loses how
+        // old a source is compared with hits from a different search.
+        let fresh = search::changed_at(&hit).map_or(1.0, |at| search::freshness(at, now));
+        let superseded = hit.kind == "decision" && hit.status.as_deref() == Some("superseded");
+        // The same relative weight as a replaced decision in DECISIONS_SQL.
+        let score = (best + sum) * fresh * if superseded { 0.4 } else { 1.0 };
+        // An explicit key or name wins regardless of age. A message's
+        // title describes its author and location, not the message.
+        let (key, title) = search::task_title(&hit);
+        let exact = (
+            key.is_some_and(|key| key.eq_ignore_ascii_case(&question)),
+            !superseded && hit.kind != "message" && title.to_lowercase() == question,
+        );
+        ranked.push((exact, score, hit));
+    }
+    ranked.sort_by(
+        |(left_match, left_score, left), (right_match, right_score, right)| {
+            right_match
+                .cmp(left_match)
+                .then_with(|| right_score.total_cmp(left_score))
+                .then_with(|| right.at.cmp(&left.at))
+                .then_with(|| left.id.cmp(&right.id))
+        },
+    );
+    ranked
+        .into_iter()
+        .take(MAX_RESULTS)
+        .map(|(_, _, hit)| hit)
+        .collect()
 }
 
 fn result_of(state: &AppState, hit: &SearchHit) -> SearchResult {
+    let url = public_url(state, &hit.open_path());
     let hit = hit.clone();
     SearchResult {
         kind: hit.kind,
@@ -284,7 +328,7 @@ fn result_of(state: &AppState, hit: &SearchHit) -> SearchResult {
         conversation: hit.conversation_name,
         author: hit.author,
         at: hit.at,
-        url: public_url(state, &hit.path),
+        url,
     }
 }
 
@@ -316,6 +360,14 @@ fn renumber(answer: &str, listed: &[i64], read: usize) -> (String, Vec<usize>) {
         {
             order.push(index);
         }
+    }
+    // A list of numbers alone doesn't ground a statement. Keep the hits
+    // available as related results without presenting an uncited claim.
+    if order.is_empty() {
+        return (
+            "I couldn't find a cited answer in these results.".to_owned(),
+            order,
+        );
     }
     for number in listed {
         if let Some(index) = valid(&number.to_string())
@@ -355,7 +407,66 @@ fn nothing() -> ToolResult<AnswerValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{renumber, searches};
+    use super::{SearchHit, Utc, Uuid, merged, renumber, searches};
+
+    fn hit(kind: &str, title: &str, days_old: i64) -> SearchHit {
+        SearchHit {
+            kind: kind.to_owned(),
+            id: Uuid::now_v7(),
+            title: title.to_owned(),
+            status: None,
+            snippet: String::new(),
+            project_id: None,
+            workspace_id: Uuid::nil(),
+            project_name: String::new(),
+            conversation_id: None,
+            conversation_name: None,
+            author: None,
+            at: (Utc::now() - chrono::Duration::days(days_old))
+                .format("%Y-%m-%d %H:%M:%S%.6f+00")
+                .to_string(),
+            path: String::new(),
+            rank: 0.0,
+            link_kind: String::new(),
+            link_id: Uuid::nil(),
+            link_child: None,
+        }
+    }
+
+    #[test]
+    fn an_older_task_matching_both_terms_still_reaches_the_answer() {
+        let task = hit("task", "DIST-17 Unload parcels at the harbor", 45);
+        let results = |word| {
+            let mut list = (0..12).map(|_| hit("page", word, 0)).collect::<Vec<_>>();
+            list.push(task.clone());
+            list.extend((0..12).map(|_| hit("message", "Dispatch", 0)));
+            list
+        };
+        let hits = merged(
+            "Where are harbor parcels left?",
+            vec![vec![], results("parcels"), results("harbor")],
+            Utc::now(),
+        );
+        assert_eq!(hits.len(), 12);
+        assert_eq!(hits.iter().filter(|hit| hit.id == task.id).count(), 1);
+    }
+
+    #[test]
+    fn a_replaced_decision_yields_to_a_current_one_but_remains_available() {
+        let mut previous = hit("decision", "Launch date", 2);
+        previous.status = Some("superseded".to_owned());
+        let current = hit("decision", "New launch date", 1);
+        let hits = merged(
+            "Launch date",
+            vec![
+                vec![previous.clone()],
+                vec![previous.clone(), current.clone()],
+            ],
+            Utc::now(),
+        );
+        assert_eq!(hits[0].id, current.id);
+        assert_eq!(hits[1].id, previous.id);
+    }
 
     #[test]
     fn the_models_words_are_only_words() {
@@ -371,6 +482,18 @@ mod tests {
             ),
             ["theme colours", "palette", "in secret beta dark mode"]
         );
+    }
+
+    #[test]
+    fn no_valid_inline_citation_means_no_claim() {
+        for response in [
+            "The ferry leaves at eight.",
+            "The ferry leaves at eight [9].",
+        ] {
+            let (text, sources) = renumber(response, &[1], 2);
+            assert!(!text.contains("eight"));
+            assert!(sources.is_empty());
+        }
     }
 
     #[test]
