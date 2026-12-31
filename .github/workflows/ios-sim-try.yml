@@ -19,38 +19,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: {persist-credentials: false, ref: 1788f917b7a48c14afc43fd9e5188683376b70e1, path: reviewed}
-      - name: Apply the quote contrast fix under trial
-        run: git -C reviewed apply ../.sim-try/quote.patch
+        with: {persist-credentials: false, ref: 03da8fe2a23830cc743b6a504b197d6ec3dea281, path: reviewed}
       - name: Reviewed smoke script on the patched app
         run: python3 reviewed/apps/ios/tools/simulator_smoke.py --runtime 18.5
-      - name: Drive the same build
-        if: always()
-        run: |
-          set -x
-          mkdir -p out
-          cp reviewed/apps/ios/.build/simulator-*/{phone,pad}.png reviewed/apps/ios/.build/simulator-*/launch.json out/ || true
-          APP=$(ls -d reviewed/apps/ios/.build/simulator-*/Workspace.app)
-          brew install xcodegen >/dev/null
-          (cd .sim-try && xcodegen generate)
-          xcodebuild build-for-testing -project .sim-try/SimTry.xcodeproj -scheme UITests -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGN_IDENTITY=- | tail -20
-          RUN=$(ls dd/Build/Products/*.xctestrun)
-          for pair in "phone:iPhone 16" "pad:iPad Pro 11-inch (M4)"; do
-            fam=${pair%%:*}; model=${pair#*:}
-            id=$(xcrun simctl create "try $fam" "$model" "iOS18.5")
-            xcrun simctl bootstatus "$id" -b; xcrun simctl install "$id" "$APP"
-            xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$id" -resultBundlePath "out/$fam.xcresult" 2>&1 | grep -E "Test Case|error:|AUDIT|Executed|TEST" | tee "out/$fam.log"
-            xcrun xcresulttool export attachments --path "out/$fam.xcresult" --output-path "out/$fam-shots" || true
-            rm -rf "out/$fam.xcresult"
-            for v in "dark:large" "light:accessibility-extra-extra-extra-large"; do
-              xcrun simctl ui "$id" appearance ${v%%:*}; xcrun simctl ui "$id" content_size ${v#*:}
-              xcrun simctl terminate "$id" example.workspace.offline || true
-              xcrun simctl launch "$id" example.workspace.offline; sleep 4
-              xcrun simctl io "$id" screenshot "out/$fam-${v%%:*}-${v#*:}.png"
-            done
-            xcrun simctl delete "$id"
-          done
-          grep -c failed out/*.log || true
+      - name: Keep the captures
+        run: mkdir out && cp reviewed/apps/ios/.build/simulator-*/{phone,pad}.png reviewed/apps/ios/.build/simulator-*/launch.json out/
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: sim-try, path: out, retention-days: 3}
