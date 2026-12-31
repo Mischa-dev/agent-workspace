@@ -11,7 +11,7 @@ struct TaskView: View {
     List {
       Section {
         VStack(alignment: .leading, spacing: 10) {
-          if typeSize.isAccessibilitySize {
+          if typeSize.wrapsDetailTitle {
             Text(task.key).font(.headline)
           }
           Text(task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
@@ -110,6 +110,7 @@ struct ConnectionBar: View {
           demo.reconnect(now: Date())
         } label: {
           Text("Reconnect").font(.subheadline.bold())
+            .fixedSize(horizontal: true, vertical: false)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

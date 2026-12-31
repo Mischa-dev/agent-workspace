@@ -7,11 +7,15 @@ struct WorkspaceApp: App {
   }
 }
 
-// An inline navigation bar is a single line. At accessibility sizes the
-// scrollable detail supplies a wrapping heading instead.
+// A single-line navigation bar can clip a thread name even before the
+// accessibility range. Give the full heading to the scrollable detail.
+extension DynamicTypeSize {
+  var wrapsDetailTitle: Bool { self >= .xxLarge }
+}
+
 extension View {
   @ViewBuilder func inlineTitle(_ title: String, at size: DynamicTypeSize) -> some View {
-    if size.isAccessibilitySize {
+    if size.wrapsDetailTitle {
       self
     } else {
       navigationTitle(title)
@@ -42,8 +46,10 @@ private struct WorkspaceShell: View {
   let switchAccount: () -> Void
 
   var body: some View {
-    Group {
-      if sizeClass == .regular {
+    GeometryReader { window in
+      // Some regular windows leave less than a phone's width for the chat.
+      // Allow the sidebar up to 390 points and keep a 320-point detail.
+      if sizeClass == .regular && window.size.width >= 720 {
         NavigationSplitView {
           List(selection: $navigation.selection) {
             ConversationRows(client: demo.client)

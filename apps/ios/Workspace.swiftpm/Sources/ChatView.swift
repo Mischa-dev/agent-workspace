@@ -20,7 +20,7 @@ struct ChatView: View {
       VStack(spacing: 0) {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 12) {
-            if typeSize.isAccessibilitySize {
+            if typeSize.wrapsDetailTitle {
               Text(room.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             }

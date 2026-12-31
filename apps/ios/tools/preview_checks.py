@@ -69,6 +69,17 @@ class Preview:
         self.screen.screenshot(path=self.output / f"{name}.png")
         print(f"Captured {name}", flush=True)
 
+    def check_heading(self, name):
+        title = self.role("heading", name)
+        expect(title).to_be_visible()
+        content, width, height, available = title.evaluate(
+            "e => [e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight]"
+        )
+        print(f"{name}: content {content} × {height}, available {width} × {available}", flush=True)
+        assert content <= width and height <= available
+        box = title.bounding_box()
+        assert 0 <= box["x"] and box["x"] + box["width"] <= self.page.viewport_size["width"]
+
     def finish(self):
         assert not self.errors, self.errors
         self.page.close()
@@ -193,6 +204,15 @@ def adaptive(browser, args):
     expect(p.button("Reply to your message, " + question)).to_have_count(1)
     p.button("Ridge map proof").click()
     p.type("Please check the north side.")
+    # A 600-wide regular window used to clip the thread name next to the sidebar.
+    for width in (600, 720, 507):
+        p.resize(width, 900)
+        p.check_heading("Ridge map proof")
+        expect(p.field).to_have_value("Please check the north side.")
+        if width < 720:
+            expect(p.role("tab", "Chats")).to_be_visible()
+        else:
+            expect(p.role("heading", "Workspace")).to_be_visible()
     p.button("Back").click()
     expect(p.role("heading", "Trail maps")).to_be_visible()
     p.button("Back").click()
@@ -236,47 +256,78 @@ def accessibility(browser, args):
     for name in ["Trail maps", "Ridge map proof"]:
         if name != "Trail maps":
             p.button(name).click()
-        title = p.role("heading", name)
-        expect(title).to_be_visible()
-        content, width, height, available = title.evaluate(
-            "e => [e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight]"
-        )
-        print(f"{name}: content {content} × {height}, available {width} × {available}", flush=True)
-        assert content <= width and height <= available
-        box = title.bounding_box()
-        assert 0 <= box["x"] and box["x"] + box["width"] <= 320
+        p.check_heading(name)
         p.capture("large-room" if name == "Trail maps" else "large-thread")
     p.menu("Pause updates")
     p.type("Ready.")
     for name in ["Queue message", "Reconnect"]:
         box = p.button(name).bounding_box()
         assert 0 <= box["x"] and box["x"] + box["width"] <= 320 and box["height"] >= 44
+    phone_height = p.button("Reconnect").bounding_box()["height"]
+    p.resize(600, 770)
+    expect(p.role("tab", "Chats")).to_be_visible()
+    expect(p.field).to_have_value("Ready.")
+    assert p.button("Reconnect").bounding_box()["height"] <= phone_height + 1
+    p.capture("large-split")
     p.button("Queue message").click()
     p.menu("Reconnect read-only")
+    p.resize(1024, 1024)
+    p.check_heading("Workspace")
+    expect(p.text("Pending")).to_be_visible()
+    expect(p.button("Send now")).to_have_count(0)
     p.menu("Restore posting")
+    p.button("Dismiss").scroll_into_view_if_needed()
+    p.capture("large-review")
     p.button("Edit").click()
     expect(p.field).to_have_value("Ready.")
+    p.resize(320, 754)
+    expect(p.field).to_have_value("Ready.")
+    p.finish()
+
+
+def large_text(browser, args):
+    # The largest non-accessibility setting uses an inline composer.
+    p = Preview(browser, args.text_port, args.output, 320, 754)
+    p.button("Ridge map proof").click()
+    p.type("Ready.")
+    p.menu("Pause updates")
+    for width, height in [(320, 754), (390, 844), (600, 770), (720, 900), (834, 1194), (1024, 768)]:
+        p.resize(width, height)
+        p.check_heading("Ridge map proof")
+        expect(p.field).to_have_value("Ready.")
+        reconnect = p.button("Reconnect").bounding_box()
+        queue = p.button("Queue message").bounding_box()
+        assert 0 <= reconnect["x"] and reconnect["x"] + reconnect["width"] <= width
+        assert reconnect["height"] <= queue["height"] + 1
+        if width == 320:
+            p.capture("thread-text")
     p.finish()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True, type=int)
-    parser.add_argument("--large-port", required=True, type=int)
+    parser.add_argument("--port", type=int, help="Unmodified app")
+    parser.add_argument("--large-port", type=int, help="App with accessibility5")
+    parser.add_argument("--text-port", type=int, help="App with xxxLarge")
     parser.add_argument("--output", type=Path, default=Path(".build/browser"))
-    parser.add_argument("--only", choices=["compact", "adaptive", "accessibility"])
+    checks = {compact: "port", adaptive: "port", accessibility: "large_port", large_text: "text_port"}
+    parser.add_argument("--only", choices=[check.__name__ for check in checks])
     args = parser.parse_args()
+    active = [check for check in checks if not args.only or check.__name__ == args.only]
+    for check in active:
+        if not getattr(args, checks[check]):
+            parser.error(f"{check.__name__} requires --{checks[check].replace('_', '-')}")
     args.output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
-        for check in (compact, adaptive, accessibility):
-            if not args.only or check.__name__ == args.only:
-                try:
-                    check(browser, args)
-                except Exception:
+        for check in active:
+            try:
+                check(browser, args)
+            except Exception:
+                if browser.contexts and browser.contexts[-1].pages:
                     page = browser.contexts[-1].pages[-1]
                     print(page.frames[-1].locator("body").aria_snapshot()[:2400], flush=True)
                     page.screenshot(path=args.output / f"{check.__name__}-failure.png")
-                    raise
-                print(f"Passed {check.__name__}", flush=True)
+                raise
+            print(f"Passed {check.__name__}", flush=True)
         browser.close()

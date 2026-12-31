@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ConversationRows: View {
   let client: Workspace
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var activeThreads: [Conversation] {
     client.cache.conversations.filter { room in
@@ -12,7 +13,7 @@ struct ConversationRows: View {
 
   var body: some View {
     if !activeThreads.isEmpty {
-      Section("Unfinished replies") {
+      Section(typeSize.isAccessibilitySize ? "Pending" : "Unfinished replies") {
         ForEach(activeThreads) { room in
           row(room, symbol: "bubble.left.and.bubble.right")
         }
@@ -27,7 +28,7 @@ struct ConversationRows: View {
         }
       }
     }
-    Section("Direct messages") {
+    Section(typeSize.isAccessibilitySize ? "DMs" : "Direct messages") {
       ForEach(client.cache.conversations) { room in
         if room.place == .direct { row(room, symbol: "person") }
       }
