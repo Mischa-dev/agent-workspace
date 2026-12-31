@@ -51,6 +51,7 @@ struct MessageView<Links: View>: View {
           } label: {
             Quote(message: quote)
           }
+          .buttonStyle(.plain)
           .accessibilityLabel("Quoted message from \(quote.author), \(quote.text)")
           .accessibilityHint("Jumps to the original message")
         }
