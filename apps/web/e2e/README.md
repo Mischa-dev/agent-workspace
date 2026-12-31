@@ -115,7 +115,8 @@ corepack pnpm build
 E2E_DATABASE_NAME="aw_e2e_replies_$$" E2E_RUN=replies E2E_LOOK=1 E2E_STATIC_DIST=dist \
   corepack pnpm --filter @agent-workspace/web exec playwright test \
   --project=chromium e2e/agent-work.spec.ts e2e/live-answers.spec.ts \
-  e2e/live-reply-delivery.spec.ts e2e/live-reply-routing.spec.ts
+  e2e/live-reply-delivery.spec.ts e2e/live-reply-routing.spec.ts \
+  e2e/workspaces.spec.ts
 ```
 
 The specs cover DMs, a phone group chat, a channel and a thread.
@@ -125,6 +126,8 @@ the replay to the stored event, repeat a send and check that a reload
 still shows one answer. The `reply-continuity` attachment records just the
 IDs and log positions. Progress, failure and a retried error notice create
 no new requests. A person sending the same words still gets an answer.
+The last check switches workspaces after the chat tests have created
+several projects in the shared test database.
 See `apps/web/e2e-output/replies/screenshots/` and its `review/` folder for
 the work steps, questions, approvals, results, queue and thread.
 

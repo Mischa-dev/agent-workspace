@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { expect, test } from '@playwright/test'
 
+import { workspaceHref } from '../src/app/href'
 import { seeded, seededValue, serverOrigin, webOrigin } from './environment'
 
 // W1.14a: the workspace is in the address. A person in two workspaces opens
@@ -27,6 +28,18 @@ test('opens a second workspace by its address, with its own modules', async ({ p
   await expect(page).toHaveURL(/\/w\/(?!-\/)[^/]+\/home$/)
   const first = new URL(page.url()).pathname.split('/')[2]
 
+  // The sidebar only lists recent projects. Earlier tests in the same
+  // database can have opened enough other projects to push this one out.
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' })
+  const project = sidebar.getByRole('link', { name: seeded.projectName })
+  await page.goto(workspaceHref(first, '/projects'))
+  const [opened] = await Promise.all([
+    page.waitForResponse(`**/api/v1/projects/${seededValue('E2E_PROJECT_ID')}/switch`),
+    page.getByRole('main').getByRole('link', { name: seeded.projectName, exact: true }).click(),
+  ])
+  expect(opened.ok()).toBe(true)
+  await expect(project).toBeVisible()
+
   const session = await (await page.request.get(`${serverOrigin}/api/v1/auth/session`)).json()
   const workspaceId = randomUUID()
   const slug = `zeta-${workspaceId.slice(0, 8)}`
@@ -44,7 +57,6 @@ test('opens a second workspace by its address, with its own modules', async ({ p
     })
     expect(switched.ok(), await switched.text()).toBe(true)
 
-    const sidebar = page.getByRole('navigation', { name: 'Sidebar' })
     const tabs = page.getByRole('navigation', { name: 'Docs' })
     await page.goto(`/w/${slug}/home`)
     await expect(page.getByRole('button', { name: /^Workspace: Zeta Workspace/ })).toBeVisible()
@@ -53,7 +65,7 @@ test('opens a second workspace by its address, with its own modules', async ({ p
     await expect(tabs.getByRole('link', { name: 'Pages' })).toBeVisible()
     await expect(tabs.getByRole('link', { name: 'Whiteboards' })).toHaveCount(0)
     // The first workspace's project isn't in this one's sidebar.
-    await expect(sidebar.getByRole('link', { name: seeded.projectName })).toHaveCount(0)
+    await expect(project).toHaveCount(0)
 
     // An address that names no workspace opens in the workspace used last.
     await page.goto('/w/-/inbox')
@@ -62,7 +74,7 @@ test('opens a second workspace by its address, with its own modules', async ({ p
     await page.getByRole('button', { name: /^Workspace: Zeta Workspace/ }).click()
     await page.getByRole('menuitemcheckbox', { name: /^Smoke Org/ }).click()
     await expect(page).toHaveURL(new RegExp(`/w/${first}/home$`))
-    await expect(sidebar.getByRole('link', { name: seeded.projectName })).toBeVisible()
+    await expect(project).toBeVisible()
     await sidebar.getByRole('link', { name: 'Docs', exact: true }).first().click()
     await expect(tabs.getByRole('link', { name: 'Whiteboards' })).toBeVisible()
 
