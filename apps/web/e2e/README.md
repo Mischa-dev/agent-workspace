@@ -100,6 +100,34 @@ Results, traces of failed tests, the HTML report and `server.log` go to
 `apps/web/e2e-output/` (gitignored). `npx playwright show-report e2e-output/report`
 from `apps/web` opens the report.
 
+### Check live replies (AWD-350)
+
+Use the local throwaway PostgreSQL instance and Chromium described above.
+The seeded person writes in the browser. Scripted accounts use the local
+operations API to claim requests, stream drafts and send answers. They
+have no runner, webhook or model provider. Each run drops and recreates
+its test database.
+
+```bash
+: "${E2E_DATABASE_BASE:?Set the disposable test database base URL}"
+cargo test --workspace --test integration --no-run --locked
+corepack pnpm build
+E2E_DATABASE_NAME="aw_e2e_replies_$$" E2E_RUN=replies E2E_LOOK=1 E2E_STATIC_DIST=dist \
+  corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --project=chromium e2e/agent-work.spec.ts e2e/live-answers.spec.ts \
+  e2e/live-reply-delivery.spec.ts e2e/live-reply-routing.spec.ts
+```
+
+The specs cover DMs, a phone group chat, a channel and a thread.
+The delivery tests duplicate frames and drop the socket while the agent
+edits a draft, updates an open step or sends the final answer. They match
+the replay to the stored event, repeat a send and check that a reload
+still shows one answer. The `reply-continuity` attachment records just the
+IDs and log positions. Progress, failure and a retried error notice create
+no new requests. A person sending the same words still gets an answer.
+See `apps/web/e2e-output/replies/screenshots/` and its `review/` folder for
+the work steps, questions, approvals, results, queue and thread.
+
 ### Review the conversation and the work it links to
 
 These commands are for an isolated test host with a disposable PostgreSQL
