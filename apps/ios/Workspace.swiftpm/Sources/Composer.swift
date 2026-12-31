@@ -31,7 +31,13 @@ struct Composer: View {
       } else {
         if let quote = demo.client.cache.message(draft.replyToMessageId, in: room.id) {
           HStack {
-            Quote(message: quote)
+            if typeSize.isAccessibilitySize {
+              Label(quote.author, systemImage: "arrowshape.turn.up.left")
+                .font(.subheadline)
+                .accessibilityLabel("Replying to \(quote.author), \(quote.text)")
+            } else {
+              Quote(message: quote)
+            }
             Spacer()
             Button {
               demo.client.edit(Draft(text: draft.text), in: room.id)
@@ -44,39 +50,53 @@ struct Composer: View {
           .padding(.horizontal)
           .padding(.top, 10)
         }
-        HStack(alignment: .bottom, spacing: 8) {
-          TextField("Message \(room.name)", text: text, axis: .vertical)
-            .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5))
-            .textFieldStyle(.plain)
-            .focused(focus)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .frame(minHeight: 44)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 20))
-            .accessibilityIdentifier("composer")
-          Button(action: send) {
-            Group {
-              if typeSize.isAccessibilitySize {
-                Image(
-                  systemName: demo.client.connection == .paused ? "clock" : "arrow.up.circle.fill")
-              } else {
-                Text(demo.client.connection == .paused ? "Queue" : "Send")
-              }
+        Group {
+          if typeSize.isAccessibilitySize {
+            VStack(alignment: .trailing, spacing: 2) {
+              field
+              sendButton
             }
-            .font(.headline)
-            .fixedSize(horizontal: true, vertical: false)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+          } else {
+            HStack(alignment: .bottom, spacing: 8) {
+              field
+              sendButton
+            }
           }
-          .disabled(draft.body.isEmpty)
-          .accessibilityLabel(demo.client.connection == .paused ? "Queue message" : "Send message")
-          .accessibilityIdentifier("send")
-          .keyboardShortcut(.return, modifiers: .command)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
       }
     }
+  }
+
+  private var field: some View {
+    TextField(
+      typeSize.isAccessibilitySize ? "Message" : "Message \(room.name)", text: text,
+      axis: .vertical
+    )
+    .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5))
+    .textFieldStyle(.plain)
+    .focused(focus)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 11)
+    .frame(minHeight: 44)
+    .background(.quaternary, in: RoundedRectangle(cornerRadius: 20))
+    .accessibilityLabel("Message \(room.name)")
+    .accessibilityIdentifier("composer")
+  }
+
+  private var sendButton: some View {
+    Button(action: send) {
+      Text(demo.client.connection == .paused ? "Queue" : "Send")
+        .font(typeSize.isAccessibilitySize ? .subheadline.bold() : .headline)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .disabled(draft.body.isEmpty)
+    .accessibilityLabel(demo.client.connection == .paused ? "Queue message" : "Send message")
+    .accessibilityIdentifier("send")
+    .keyboardShortcut(.return, modifiers: .command)
   }
 }
 

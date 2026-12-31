@@ -83,17 +83,22 @@ struct TaskView: View {
 
 struct ConnectionBar: View {
   @Binding var demo: OfflineDemo
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     if demo.client.connection == .paused {
       HStack {
-        Label("Updates paused", systemImage: "pause.circle")
-          .font(.subheadline.weight(.medium))
-        Spacer()
+        if !typeSize.isAccessibilitySize {
+          Label("Updates paused", systemImage: "pause.circle")
+            .font(.subheadline.weight(.medium))
+          Spacer()
+        }
         Button("Reconnect") { demo.reconnect(now: Date()) }
           .font(.subheadline.bold())
           .frame(minHeight: 44)
+          .accessibilityHint("Updates are paused. Check for new messages and send queued messages.")
       }
+      .frame(maxWidth: .infinity)
       .padding(.horizontal)
       .background(Color.orange.opacity(0.12))
     }

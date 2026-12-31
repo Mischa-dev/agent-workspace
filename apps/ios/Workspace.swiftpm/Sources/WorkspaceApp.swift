@@ -88,6 +88,7 @@ private struct DemoMenu: View {
   @Binding var demo: OfflineDemo
   @Binding var navigation: Navigation
   @State private var confirmingReset = false
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     Menu {
@@ -110,7 +111,11 @@ private struct DemoMenu: View {
         confirmingReset = true
       }
     } label: {
-      Text("Demo")
+      if typeSize.isAccessibilitySize {
+        Image(systemName: "ellipsis.circle")
+      } else {
+        Text("Demo")
+      }
     }
     .accessibilityLabel("Offline demo controls")
     .confirmationDialog(

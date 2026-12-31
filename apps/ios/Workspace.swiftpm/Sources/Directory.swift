@@ -23,8 +23,7 @@ struct ConversationRows: View {
   private func row(_ room: Conversation, symbol: String) -> some View {
     NavigationLink(value: Destination.room(room.id)) {
       HStack(alignment: .top, spacing: 10) {
-        Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20, height: 24)
-          .accessibilityHidden(true)
+        RowIcon(symbol: symbol)
         VStack(alignment: .leading, spacing: 3) {
           Text(room.name).font(.headline)
           if !client.draft(in: room.id).body.isEmpty {
@@ -43,6 +42,18 @@ struct ConversationRows: View {
   }
 }
 
+private struct RowIcon: View {
+  let symbol: String
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    if !typeSize.isAccessibilitySize {
+      Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 20, height: 24)
+        .accessibilityHidden(true)
+    }
+  }
+}
+
 struct TaskRows: View {
   let cache: Snapshot
 
@@ -51,9 +62,7 @@ struct TaskRows: View {
       ForEach(cache.tasks) { task in
         NavigationLink(value: Destination.task(task.id)) {
           HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "checkmark.circle").foregroundStyle(.secondary).frame(
-              width: 20, height: 24
-            ).accessibilityHidden(true)
+            RowIcon(symbol: "checkmark.circle")
             VStack(alignment: .leading, spacing: 3) {
               Text(task.title).font(.headline)
               Text("\(task.key) · \(task.status)")

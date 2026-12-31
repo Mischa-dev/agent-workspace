@@ -9,8 +9,10 @@ confirming **Demo → Reset sample** discards the changes.
 The app uses SwiftUI for navigation, reading, replying and task edits. A
 regular-width window has a project and DM sidebar with a detail stack. A
 compact window has separate Chats and Tasks histories. Resize the window
-mid-reply to try the same draft and route in both layouts. The playground
-and the simulator target use exactly the same [source files](Workspace.swiftpm/Sources).
+mid-reply to try the same draft and route in both layouts. At accessibility
+text sizes the Demo menu uses the ellipsis button, and Send or Queue moves
+below the field. The playground and the simulator target use exactly the
+same [source files](Workspace.swiftpm/Sources).
 
 ## Try it
 

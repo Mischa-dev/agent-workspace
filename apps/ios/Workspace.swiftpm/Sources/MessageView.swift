@@ -34,7 +34,7 @@ struct MessageView<Links: View>: View {
                 .padding(.vertical, -6)
             }
             .foregroundStyle(.secondary)
-            .accessibilityLabel("Reply to \(message.author) at \(message.time)")
+            .accessibilityLabel(replyLabel)
             .accessibilityHint("Quotes this message in the composer")
           }
         }
@@ -58,6 +58,12 @@ struct MessageView<Links: View>: View {
         links()
       }
     }
+  }
+
+  private var replyLabel: String {
+    let author = message.authorId == Sample.viewer.account ? "your message" : message.author
+    if message.time == "Now" { return "Reply to \(author), \(message.text.prefix(60))" }
+    return "Reply to \(author) at \(message.time)"
   }
 
   private var mark: Color {
