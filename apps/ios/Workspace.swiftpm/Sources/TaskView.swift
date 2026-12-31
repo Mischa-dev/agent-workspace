@@ -5,11 +5,15 @@ struct TaskView: View {
   @Binding var demo: OfflineDemo
   @Binding var navigation: Navigation
   @State private var error: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     List {
       Section {
         VStack(alignment: .leading, spacing: 10) {
+          if typeSize.isAccessibilitySize {
+            Text(task.key).font(.headline)
+          }
           Text(task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
           Text(task.detail)
           if let space = demo.client.cache.spaces.first(where: { $0.id == task.spaceId }) {
@@ -24,13 +28,22 @@ struct TaskView: View {
       Section {
         ForEach(task.canUpdate ? task.choices : [task.status], id: \.self) { status in
           if status == task.status {
-            HStack {
-              Text(status).fontWeight(.semibold)
-              Spacer()
-              Image(systemName: "checkmark").fontWeight(.semibold)
-                .foregroundStyle(.indigo).accessibilityHidden(true)
+            Group {
+              if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(status).fontWeight(.semibold)
+                  Text("Current").font(.caption).foregroundStyle(.secondary)
+                }
+              } else {
+                HStack {
+                  Text(status).fontWeight(.semibold)
+                  Spacer()
+                  Image(systemName: "checkmark").fontWeight(.semibold)
+                    .foregroundStyle(.indigo).accessibilityHidden(true)
+                }
+              }
             }
-            .frame(minHeight: 36)
+            .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Current status, \(status)")
             .accessibilityAddTraits(.isSelected)
@@ -39,7 +52,7 @@ struct TaskView: View {
               move(to: status)
             } label: {
               Text(status)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .disabled(demo.client.connection != .current)
@@ -62,12 +75,12 @@ struct TaskView: View {
             navigation.open(.room(id))
           } label: {
             Label(thread.name, systemImage: "bubble.left.and.bubble.right")
-              .frame(minHeight: 36)
+              .frame(minHeight: 44)
           }
         }
       }
     }
-    .navigationTitle(task.key)
+    .inlineTitle(task.key, at: typeSize)
     .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar(demo: $demo) }
   }
 
@@ -96,6 +109,7 @@ struct ConnectionBar: View {
         Button("Reconnect") { demo.reconnect(now: Date()) }
           .font(.subheadline.bold())
           .frame(minHeight: 44)
+          .keyboardShortcut("r", modifiers: [.command, .shift])
           .accessibilityHint("Updates are paused. Check for new messages and send queued messages.")
       }
       .frame(maxWidth: .infinity)

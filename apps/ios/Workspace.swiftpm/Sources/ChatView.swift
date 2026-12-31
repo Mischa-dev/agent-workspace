@@ -6,6 +6,7 @@ struct ChatView: View {
   @Binding var navigation: Navigation
   @FocusState private var composing: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   private var cache: Snapshot { demo.client.cache }
   private var pending: [PendingSend] {
@@ -17,6 +18,10 @@ struct ChatView: View {
       VStack(spacing: 0) {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 12) {
+            if typeSize.isAccessibilitySize {
+              Text(room.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             if case .thread(let root, let id) = room.place, let parent = cache.message(id, in: root)
             {
               Button {
@@ -32,7 +37,10 @@ struct ChatView: View {
               Divider()
             }
             ForEach(cache.timeline(room.id)) { message in
-              MessageView(message: message, cache: cache, canReply: room.canPost) {
+              MessageView(
+                message: message, cache: cache, canReply: room.canPost,
+                isMine: message.authorId == demo.client.viewer?.account
+              ) {
                 var draft = demo.client.draft(in: room.id)
                 draft.replyToMessageId = message.id
                 demo.client.edit(draft, in: room.id)
@@ -45,7 +53,18 @@ struct ChatView: View {
               .id(message.id)
             }
             ForEach(pending) { entry in
-              PendingRow(entry: entry)
+              PendingRow(entry: entry, room: room, demo: $demo) {
+                composing = true
+              }
+            }
+            if !room.canPost, !demo.client.draft(in: room.id).text.isEmpty {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("Saved draft").font(.subheadline.bold())
+                Text(demo.client.draft(in: room.id).text).textSelection(.enabled)
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding()
+              .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
             }
             Color.clear.frame(height: 1).id("latest")
           }
@@ -56,7 +75,9 @@ struct ChatView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
-          if cache.timeline(room.id).last?.authorId == Sample.viewer.account || !pending.isEmpty {
+          if cache.timeline(room.id).last?.authorId == demo.client.viewer?.account
+            || !pending.isEmpty
+          {
             reader.scrollTo("latest", anchor: .bottom)
           }
         }
@@ -66,13 +87,19 @@ struct ChatView: View {
         .onChange(of: pending.last?.id) { _, _ in
           scroll(to: "latest", with: reader)
         }
+        .onChange(of: room.canPost) { _, allowed in
+          if !allowed {
+            composing = false
+            scroll(to: "latest", with: reader)
+          }
+        }
         Composer(room: room, demo: $demo, focus: $composing) {
           demo.send(in: room.id, id: UUID().uuidString, now: Date())
         }
         .frame(maxWidth: 700)
       }
     }
-    .navigationTitle(room.name)
+    .inlineTitle(room.name, at: typeSize)
   }
 
   private func scroll(to id: String, with reader: ScrollViewProxy, anchor: UnitPoint = .bottom) {
@@ -105,28 +132,5 @@ struct ChatView: View {
         .font(.subheadline.weight(.medium)).frame(minHeight: 44)
     }
     .accessibilityHint("Opens \(task.title)")
-  }
-}
-
-private struct PendingRow: View {
-  let entry: PendingSend
-
-  private var status: String {
-    switch entry.state {
-    case .queued: return "Queued"
-    case .sending: return "Sending"
-    case .unconfirmed: return "Waiting for confirmation"
-    case .unsent: return "Not sent. Your message is saved here."
-    case .needsReview: return "Delivery unknown. Check the chat before sending again."
-    }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Label(status, systemImage: "clock").font(.subheadline.weight(.medium))
-      Text(entry.write.input.text).textSelection(.enabled)
-    }
-    .foregroundStyle(.secondary)
-    .padding(.vertical, 8)
   }
 }

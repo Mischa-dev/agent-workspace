@@ -7,10 +7,39 @@ struct WorkspaceApp: App {
   }
 }
 
+// An inline navigation bar is a single line. At accessibility sizes the
+// scrollable detail supplies a wrapping heading instead.
+extension View {
+  @ViewBuilder func inlineTitle(_ title: String, at size: DynamicTypeSize) -> some View {
+    if size.isAccessibilitySize {
+      self
+    } else {
+      navigationTitle(title)
+    }
+  }
+}
+
 struct WorkspaceView: View {
+  @State private var guide = SampleWindow(.guide)
+  @State private var press = SampleWindow(.press)
+  @State private var account = SampleAccount.guide
+
+  var body: some View {
+    // Bind each view tree to a specific session. A late field or navigation
+    // callback from the previous tree still belongs to that session.
+    let window = account == .guide ? $guide : $press
+    WorkspaceShell(demo: window.demo, navigation: window.navigation) {
+      account = account.other
+    }
+    .id(account)
+  }
+}
+
+private struct WorkspaceShell: View {
   @Environment(\.horizontalSizeClass) private var sizeClass
-  @State private var demo = OfflineDemo()
-  @State private var navigation = Navigation()
+  @Binding var demo: OfflineDemo
+  @Binding var navigation: Navigation
+  let switchAccount: () -> Void
 
   var body: some View {
     Group {
@@ -18,7 +47,7 @@ struct WorkspaceView: View {
         NavigationSplitView {
           List(selection: $navigation.selection) {
             ConversationRows(client: demo.client)
-            TaskRows(cache: demo.client.cache)
+            Section("Tasks") { TaskRows(cache: demo.client.cache) }
           }
           .listStyle(.sidebar)
           .navigationTitle("Workspace")
@@ -30,6 +59,7 @@ struct WorkspaceView: View {
                 destination(route)
               } else {
                 ContentUnavailableView("Choose a chat or task", systemImage: "sidebar.left")
+                  .toolbar { controls() }
               }
             }
             .navigationDestination(for: Destination.self, destination: destination)
@@ -41,8 +71,9 @@ struct WorkspaceView: View {
           NavigationStack(path: $navigation.chats) {
             List { ConversationRows(client: demo.client) }
               .navigationTitle("Chats")
+              .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar(demo: $demo) }
               .navigationDestination(for: Destination.self, destination: destination)
-              .toolbar { DemoMenu(demo: $demo, navigation: $navigation) }
+              .toolbar { controls() }
           }
           .tabItem { Label("Chats", systemImage: "bubble.left.and.bubble.right") }
           .tag(Navigation.Tab.chats)
@@ -50,8 +81,9 @@ struct WorkspaceView: View {
           NavigationStack(path: $navigation.tasks) {
             List { TaskRows(cache: demo.client.cache) }
               .navigationTitle("Tasks")
+              .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar(demo: $demo) }
               .navigationDestination(for: Destination.self, destination: destination)
-              .toolbar { DemoMenu(demo: $demo, navigation: $navigation) }
+              .toolbar { controls() }
           }
           .tabItem { Label("Tasks", systemImage: "checkmark.circle") }
           .tag(Navigation.Tab.tasks)
@@ -80,33 +112,64 @@ struct WorkspaceView: View {
     }
     .id(route)
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar { DemoMenu(demo: $demo, navigation: $navigation) }
+    .toolbar { controls(route) }
+  }
+
+  private func controls(_ route: Destination? = nil) -> some View {
+    DemoMenu(demo: $demo, navigation: $navigation, route: route, switchAccount: switchAccount)
   }
 }
 
 private struct DemoMenu: View {
   @Binding var demo: OfflineDemo
   @Binding var navigation: Navigation
+  var route: Destination?
+  let switchAccount: () -> Void
   @State private var confirmingReset = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     Menu {
-      Section("Offline sample") {
-        Button("Next agent update", systemImage: "forward.end") {
-          demo.advance(now: Date())
+      Section("Offline sample · \(demo.account.rawValue)") {
+        if demo.account == .guide {
+          Button("Next agent update", systemImage: "forward.end") {
+            demo.advance(now: Date())
+          }
+          .disabled(!demo.canAdvance)
         }
-        .disabled(!demo.canAdvance)
 
         if demo.client.connection == .paused {
           Button("Reconnect", systemImage: "arrow.triangle.2.circlepath") {
             demo.reconnect(now: Date())
           }
+          if demo.client.pending.contains(where: { $0.state == .unconfirmed }) {
+            Button("Reconnect after 24 hours", systemImage: "clock") {
+              demo.reconnectAfterExpiry()
+            }
+          }
         } else {
           Button("Pause updates", systemImage: "pause") { demo.client.pause() }
           Toggle("Lose next send confirmation", isOn: $demo.dropNextConfirmation)
         }
+        if case .room(let id) = route, demo.account.snapshot.room(id)?.canPost == true,
+          let room = demo.client.cache.room(id)
+        {
+          if room.canPost {
+            Button(
+              demo.client.connection == .paused ? "Reconnect read-only" : "Make read-only",
+              systemImage: "lock"
+            ) {
+              demo.changePosting(in: id, to: false, now: Date())
+            }
+          } else {
+            Button("Restore posting", systemImage: "lock.open") {
+              demo.changePosting(in: id, to: true, now: Date())
+            }
+          }
+        }
       }
+      Button(
+        "Switch to \(demo.account.other.rawValue)", systemImage: "person", action: switchAccount)
       Button("Reset sample", systemImage: "arrow.counterclockwise", role: .destructive) {
         confirmingReset = true
       }
@@ -119,13 +182,15 @@ private struct DemoMenu: View {
     }
     .accessibilityLabel("Offline demo controls")
     .confirmationDialog(
-      "Clear your drafts and restore the sample?", isPresented: $confirmingReset,
+      "Clear \(demo.account.rawValue)’s drafts and restore this sample?",
+      isPresented: $confirmingReset,
       titleVisibility: .visible
     ) {
       Button("Cancel", role: .cancel) {}
       Button("Reset sample", role: .destructive) {
-        demo = OfflineDemo()
-        navigation = Navigation()
+        let original = SampleWindow(demo.account)
+        demo = original.demo
+        navigation = original.navigation
       }
     }
   }

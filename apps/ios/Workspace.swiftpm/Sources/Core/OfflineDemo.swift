@@ -5,14 +5,20 @@ import Foundation
 struct OfflineDemo {
   enum TaskResult { case changed, conflict, unavailable }
 
-  var client = Workspace(
-    viewer: Sample.viewer, snapshot: Sample.snapshot, hears: Sample.hears, position: 40)
+  let account: SampleAccount
+  var client: Workspace
   var dropNextConfirmation = false
-  private var source = Sample.snapshot
+  private var source: Snapshot
   private var position: Int64 = 40
   private var receipts: [String: (Write<MessageSend>, Message)] = [:]
   private var appliedUpdates: [String: TaskUpdate] = [:]
   private var events: [LiveFrame] = []
+
+  init(account: SampleAccount = .guide) {
+    self.account = account
+    source = account.snapshot
+    client = Workspace(viewer: account.viewer, snapshot: source, hears: account.hears, position: 40)
+  }
 
   var canAdvance: Bool {
     source.replies.contains { $0.status == .claimed && $0.messageId == "ask" }
@@ -20,6 +26,32 @@ struct OfflineDemo {
 
   mutating func send(in room: String, id: String, now: Date) {
     if client.enqueue(in: room, id: id) { deliver(id, now: now) }
+  }
+
+  mutating func resolve(_ entry: PendingSend, action: Workspace.Recovery, now: Date) {
+    guard client.resolve(entry, for: account.viewer, action: action) else { return }
+    if case .sendAsNew(let id) = action { deliver(id, now: now) }
+  }
+
+  // The offline menu changes what the next authorized read returns. It cannot
+  // grant posting in a room that was read-only in the original fixture.
+  mutating func changePosting(in room: String, to enabled: Bool, now: Date) {
+    guard account.snapshot.room(room)?.canPost == true, client.cache.room(room) != nil,
+      let index = source.conversations.firstIndex(where: { $0.id == room })
+    else { return }
+    source.conversations[index].canPost = enabled
+    position += 1
+    reconnect(now: now)
+  }
+
+  // Simulate a long gap without changing the system clock. A full refetch sees
+  // the saved message but has no client key to prove which write it came from.
+  mutating func reconnectAfterExpiry() {
+    guard client.connection == .paused,
+      let last = client.pending.filter({ $0.state == .unconfirmed }).compactMap(\.firstAttempt)
+        .max()
+    else { return }
+    reconnect(now: last.addingTimeInterval(86_400), resync: true)
   }
 
   private mutating func deliver(_ id: String, now: Date) {
@@ -34,7 +66,7 @@ struct OfflineDemo {
       let sequence = (source.timeline(input.conversationId).last?.sequence ?? 0) + 1
       message = Message(
         id: "post-\(position)", conversationId: input.conversationId, sequence: sequence,
-        authorId: Sample.viewer.account, author: "You", time: "Now",
+        authorId: account.viewer.account, author: "You", time: "Now",
         text: input.text, replyToMessageId: input.replyToMessageId)
       source.messages.append(message)
       receipts[id] = (write, message)
@@ -49,15 +81,15 @@ struct OfflineDemo {
       dropNextConfirmation = false
       client.pause()
     } else {
-      client.confirm(write, message: message, for: Sample.viewer)
+      client.confirm(write, message: message, for: account.viewer)
     }
   }
 
   mutating func reconnect(now: Date, resync: Bool = false) {
     let page = ResumePage(
       position: String(position), more: false, resync: resync,
-      hears: Sample.hears, events: resync ? [] : events)
-    guard client.resume(page, after: client.position, for: Sample.viewer, refreshed: source) else {
+      hears: account.hears, events: resync ? [] : events)
+    guard client.resume(page, after: client.position, for: account.viewer, refreshed: source) else {
       return
     }
     events.removeAll()
@@ -77,14 +109,14 @@ struct OfflineDemo {
       return previous == update ? .changed : .conflict
     }
     guard source.tasks[index].version == update.expectedVersion else {
-      client.receive(source.tasks[index], for: Sample.viewer)
+      client.receive(source.tasks[index], for: account.viewer)
       return .conflict
     }
     source.tasks[index].status = update.status
     source.tasks[index].version += 1
     appliedUpdates[write.id] = update
     position += 1
-    client.receive(source.tasks[index], for: Sample.viewer)
+    client.receive(source.tasks[index], for: account.viewer)
     return .changed
   }
 
