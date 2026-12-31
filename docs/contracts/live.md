@@ -267,8 +267,11 @@ a `typing` frame that holds for six seconds. A conversation the caller
 can't see is `404 not_found`, as one that doesn't exist is, and tells nobody.
 
 **An answer as it is written.** While an agent works on a reply request,
-`reply.live` frames go to those who may see the conversation the answer goes
-in (the conversation itself for a DM, a group or a restricted channel):
+`reply.live` frames go to people who may see the conversation named by
+`conversationId`. For a DM, a group or a question in a thread, that's where
+the person asked. In a channel the work appears beside the question until
+its thread is in use. Once someone posts there, asks for a decision there
+or starts a run there, the work appears in that thread.
 
 ```json
 {"type": "ephemeral", "kind": "reply.live", "conversationId": "0193…", "requestId": "0193…", "agentId": "0192…", "generation": 1, "text": {"at": 12, "words": "next words"}}
@@ -279,6 +282,14 @@ in (the conversation itself for a DM, a group or a restricted channel):
 gone. `steps` are those that changed, and `stepCount` how many there are.
 `generation` is the claim: a higher one starts over. A client that has fewer
 than `at` units missed a frame, and reads the whole with `reply_work_get`.
+
+Even a successful resume only replays durable events. If a writer paused
+while the socket was down, there may be no next frame to reveal the gap.
+Read the timelines or work records for unfinished answers again after the
+socket is ready. Discard reads started on the old connection and keep any
+newer words that arrived during a read. The final message replaces the
+draft for that request. Neither draft words nor progress create messages
+or ask for another reply.
 
 ## Publishing
 
