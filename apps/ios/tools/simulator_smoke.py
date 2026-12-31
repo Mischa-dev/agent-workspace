@@ -17,7 +17,9 @@ APP_ID = "example.workspace.offline"
 MODELS = {"phone": "iPhone 16", "pad": "iPad Pro 11-inch (M4)"}
 
 
-def output(*command, timeout=60):
+# A fresh hosted runner has taken over a minute to answer the first simctl list
+# and to launch the app, so allow well past that before calling it stuck.
+def output(*command, timeout=240):
     return subprocess.run(
         command, cwd=ROOT, text=True, check=True, stdout=subprocess.PIPE, timeout=timeout
     ).stdout.strip()

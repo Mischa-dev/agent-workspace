@@ -9,8 +9,11 @@ resetting only the active sample.
 
 [Browse the phone and tablet previews](Preview/README.md) or
 [compare the native and hybrid options, feature gaps and install paths](PLAN.md).
-The previews run a SwiftUI subset in a browser. Apple SDK and device checks
-are still open.
+Those previews run a SwiftUI subset in a browser. The app has also been built
+with Xcode 16.4 and driven on iOS 18.5 simulators, an
+[iPhone 16](Preview/native-phone.png) and an
+[iPad Pro 11-inch](Preview/native-pad.png). VoiceOver, hardware keyboards and
+real devices are still open.
 
 ## Try the app
 

@@ -31,6 +31,7 @@ struct ChatView: View {
               } label: {
                 Quote(message: parent)
               }
+              .buttonStyle(.plain)
               .accessibilityLabel("Original message from \(parent.author), \(parent.text)")
               .accessibilityHint("Opens the original conversation")
               if let task = cache.tasks.first(where: { $0.threadId == room.id }) {
