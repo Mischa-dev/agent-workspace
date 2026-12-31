@@ -90,6 +90,9 @@ test('progress and a failed attempt stay on one ask, and the next owner message 
   await peer.done('reply_progress_report', report, key)
   expect(await wakes()).toEqual([])
   await expect(row).toHaveCount(1)
+  await checkLayout(page, 'reply-follow-up')
+  await expect(page.getByText(reason, { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ask again' })).toHaveCount(0)
   const final = { requestId: next.requestId, generation: next.generation, text: 'All 12 forms are accounted for.' }
   const receipt = randomUUID()
   const sent = await peer.done('reply_send', final, receipt)

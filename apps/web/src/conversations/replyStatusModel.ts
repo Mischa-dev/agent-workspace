@@ -101,10 +101,12 @@ export function interimWork(
   }
 }
 
-/** Current requests keyed by the message they're about. */
-export function groupReplyRequests(requests: ReplyRequest[]) {
+/** Settle old statuses before omitting answers with their own row.
+ * Otherwise claiming the next ask brings the last "Ask again" back. */
+export function groupReplyRequests(requests: ReplyRequest[], hasOwnRow: (request: ReplyRequest) => boolean) {
   const byMessage = new Map<string, ReplyRequest[]>()
   for (const request of currentReplyRequests(requests)) {
+    if (hasOwnRow(request)) continue
     byMessage.set(request.messageId, [...(byMessage.get(request.messageId) ?? []), request])
   }
   return byMessage

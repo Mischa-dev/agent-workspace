@@ -69,14 +69,14 @@ export function useAgentTalk({
   }, [entries, replyRequests, requests])
 
   const working = useMemo(() => replyRequests.filter((request) => answeringHere(request, conversationId)), [conversationId, replyRequests])
-  const requestsByMessage = useMemo(() => {
-    if (!showsAnswers) return groupReplyRequests(replyRequests)
-    // Keep the summary and Stop under the original message only while
-    // the live answer isn't already on screen here or in its open thread.
-    return groupReplyRequests(replyRequests.filter((request) =>
-      !answeringHere(request, conversationId) && !(openThreadId && answeringHere(request, openThreadId)),
-    ))
-  }, [conversationId, openThreadId, replyRequests, showsAnswers])
+  // Show the summary and Stop under the original message only while
+  // the live answer isn't already on screen here or in the open thread.
+  const requestsByMessage = useMemo(
+    () => groupReplyRequests(replyRequests, (request) =>
+      showsAnswers && (answeringHere(request, conversationId) || Boolean(openThreadId && answeringHere(request, openThreadId))),
+    ),
+    [conversationId, openThreadId, replyRequests, showsAnswers],
+  )
   const heard = page?.heard ?? NOBODY
   // Only the latest message says who heard it, and only while nobody answered.
   const seen = useMemo(() => {

@@ -128,6 +128,15 @@ describe('useAgentTalk', () => {
     expect(screen.getByText('m-1,m-2')).toBeVisible()
   })
 
+  it('keeps a handback out of the way when the same agent starts the next answer', () => {
+    const active = answering({ id: 'r-3', messageId: 'm-3' })
+    const other = answering({ id: 'r-2', messageId: 'm-2', status: 'released', agent: { ...rook, id: 'a-fin', displayName: 'Fin' } })
+    const first = answering({ status: 'released' })
+    show(<Chat replies={[active, other, first]} />)
+    expect(screen.getByRole('article', { name: 'Rook is answering' })).toBeVisible()
+    expect(screen.getByText('m-2')).toBeVisible()
+  })
+
   it('writes an answer where it will be posted, and keeps one that names nobody to its line until there are words', () => {
     // Asked in this channel: its thread isn't in use, so it shows here.
     const { unmount } = show(<Chat replies={[answering({ threadId: 't-1', answersIn: 'c-1' })]} />)
