@@ -22,3 +22,17 @@ index 3ac0e278..09c93a89 100644
            .accessibilityLabel("Quoted message from \(quote.author), \(quote.text)")
            .accessibilityHint("Jumps to the original message")
          }
+diff --git a/apps/ios/tools/simulator_smoke.py b/apps/ios/tools/simulator_smoke.py
+index fea5ba06..21136670 100644
+--- a/apps/ios/tools/simulator_smoke.py
++++ b/apps/ios/tools/simulator_smoke.py
+@@ -85,7 +85,8 @@ def main():
+     args = parser.parse_args()
+     if sys.platform != "darwin":
+         sys.exit("Apple Simulator requires macOS, Xcode and an installed iOS runtime.")
+-    runtime, pair = targets(json.loads(simctl("list", "--json")), args.runtime)
++    # The first simctl call on a fresh runner starts CoreSimulator, which can take minutes.
++    runtime, pair = targets(json.loads(simctl("list", "--json", timeout=300)), args.runtime)
+     metadata = {
+         "revision": output("git", "rev-parse", "HEAD"),
+         "modified": bool(output("git", "status", "--porcelain", "--", ".")),
