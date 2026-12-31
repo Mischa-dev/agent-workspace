@@ -82,9 +82,10 @@ final class ResumeTests: XCTestCase {
       position: "41", more: false, resync: true, hears: Sample.hears, events: [])
     XCTAssertTrue(client.resume(page, after: 40, for: viewer, refreshed: refreshed))
     XCTAssertEqual(client.cache.timeline(room), Sample.snapshot.timeline(room))
-    XCTAssertTrue(client.pending.isEmpty)
+    XCTAssertEqual(client.pending.map(\.state), [.unsent])
+    XCTAssertEqual(client.pending.first?.write.input.text, "To send")
     XCTAssertNil(client.begin("pending", now: now))
-    XCTAssertEqual(client.draft(in: room), Draft())
+    XCTAssertEqual(client.draft(in: room), Draft(text: "Unsent"))
     XCTAssertEqual(client.draft(in: "pico-dm"), Draft(text: "Keep this text"))
   }
 

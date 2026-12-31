@@ -8,11 +8,12 @@ struct Draft: Equatable {
 }
 
 struct PendingSend: Identifiable, Equatable {
-  enum State { case queued, sending, unconfirmed, needsReview }
+  enum State { case queued, sending, unconfirmed, unsent, needsReview }
   let write: Write<MessageSend>
   var state: State = .queued
   var firstAttempt: Date?
   var id: String { write.id }
+  var needsDecision: Bool { state == .unsent || state == .needsReview }
 }
 
 struct Workspace: Equatable {
@@ -67,7 +68,7 @@ struct Workspace: Equatable {
 
   mutating func begin(_ id: String, now: Date) -> Write<MessageSend>? {
     guard connection == .current, let index = pending.firstIndex(where: { $0.id == id }),
-      [.queued, .unconfirmed].contains(pending[index].state)
+      [.queued, .unconfirmed].contains(pending[index].state), canPost(pending[index].write.input)
     else { return nil }
     // A receipt is only kept for a day. A clock reversal is also ambiguous.
     if let start = pending[index].firstAttempt {
@@ -80,6 +81,13 @@ struct Workspace: Equatable {
     }
     pending[index].state = .sending
     return pending[index].write
+  }
+
+  // A queued quote is part of an immutable write. Never silently drop it to retry.
+  private func canPost(_ input: MessageSend) -> Bool {
+    guard cache.room(input.conversationId)?.canPost == true else { return false }
+    guard let quote = input.replyToMessageId else { return true }
+    return cache.message(quote, in: input.conversationId) != nil
   }
 
   mutating func pause() {
@@ -112,8 +120,13 @@ struct Workspace: Equatable {
       next >= after, !page.more || next > after
     else { return false }
     cache = (refreshed ?? cache).visible(to: page.hears)
-    drafts = drafts.filter { cache.room($0.key)?.canPost == true }
-    pending.removeAll { cache.room($0.write.input.conversationId)?.canPost != true }
+    // Losing visibility evicts everything. A readable room that becomes read-only
+    // keeps the composer and each send separately, even when posting later returns.
+    drafts = drafts.filter { cache.room($0.key) != nil }
+    pending.removeAll { cache.room($0.write.input.conversationId) == nil }
+    for index in pending.indices where !canPost(pending[index].write.input) {
+      pending[index].state = pending[index].firstAttempt == nil ? .unsent : .needsReview
+    }
     for (room, draft) in drafts where draft.replyToMessageId != nil {
       if cache.message(draft.replyToMessageId, in: room) == nil {
         drafts[room]?.replyToMessageId = nil

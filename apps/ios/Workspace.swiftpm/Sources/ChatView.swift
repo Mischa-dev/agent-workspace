@@ -116,14 +116,15 @@ private struct PendingRow: View {
     case .queued: return "Queued"
     case .sending: return "Sending"
     case .unconfirmed: return "Waiting for confirmation"
-    case .needsReview: return "Confirmation expired. Check the chat before sending again."
+    case .unsent: return "Not sent. Your message is saved here."
+    case .needsReview: return "Delivery unknown. Check the chat before sending again."
     }
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       Label(status, systemImage: "clock").font(.subheadline.weight(.medium))
-      Text(entry.write.input.text)
+      Text(entry.write.input.text).textSelection(.enabled)
     }
     .foregroundStyle(.secondary)
     .padding(.vertical, 8)
