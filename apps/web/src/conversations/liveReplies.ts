@@ -153,19 +153,24 @@ export function setRight(
   replies: LiveReplies,
   work: { requestId: string; generation: number; draft?: string | null; progress?: string | null; steps: LiveStep[]; stepCount: number },
   now: number,
+  whenAsked?: LiveReply,
 ): LiveReplies {
   const known = replies[work.requestId]
   if (known && known.generation > work.generation) return replies
+  // A draft read can take longer than a step. Only overlay changes heard
+  // during the read. withSteps keeps unchanged steps by reference.
+  const newer = whenAsked && known?.generation === work.generation && known !== whenAsked ? known : undefined
+  const changed = newer?.steps.filter((step) => !whenAsked?.steps.includes(step)) ?? []
   return keepRecent({
     ...replies,
     [work.requestId]: {
       requestId: work.requestId,
       generation: work.generation,
       text: work.draft ?? '',
-      progress: work.progress ?? null,
-      steps: work.steps,
-      stepCount: work.stepCount,
-      latest: known?.latest ?? 'work',
+      progress: newer && newer.progress !== whenAsked?.progress ? newer.progress : work.progress ?? null,
+      steps: withSteps(work.steps, changed),
+      stepCount: Math.max(work.stepCount, newer?.stepCount ?? 0),
+      latest: known?.generation === work.generation ? known.latest : 'work',
       heardAt: now,
     },
   })

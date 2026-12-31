@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react
 import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { opKey } from '../../api/ops'
+import { queryKeys } from '../../api/queryKeys'
 import { RealtimeProvider } from '../RealtimeProvider'
 import { useLiveControls, usePresence, useTyping, useWatchDocument, type DocumentFrame, type LiveControls } from '../realtimeContext'
 import { sockets, STUB_CONNECTION, STUB_CURSOR_NAME, StubSocket, stubLive, type LiveApiStub } from './liveStub'
@@ -146,6 +148,28 @@ describe('the live connection', () => {
     // The next drop resumes from where that answer ended.
     await reconnect('9')
     expect(asked('resume')[1].query.get('after')).toBe('9')
+  })
+
+  it('refreshes unfinished answers after an empty resume, leaving settled conversations alone', async () => {
+    const client = await start('7')
+    const active = queryKeys.timeline(SPACE, CONVERSATION)
+    const settled = queryKeys.timeline(SPACE, 'elsewhere')
+    const watching = opKey('reply_work_get', { requestId: 'writing' })
+    const expanded = queryKeys.replyWorkLive(SPACE, 'writing', 2, 1)
+    const finished = opKey('reply_work_get', { requestId: 'done' })
+    const working = opKey('working_list', {})
+    const idle = opKey('working_list', { spaceId: SPACE })
+    client.setQueryData(active, { replyRequests: [{ status: 'claimed' }] })
+    client.setQueryData(settled, { replyRequests: [{ status: 'replied' }] })
+    client.setQueryData(watching, { status: 'claimed' })
+    client.setQueryData(expanded, { status: 'claimed' })
+    client.setQueryData(finished, { status: 'replied' })
+    client.setQueryData(working, { answers: [{ requestId: 'writing' }] })
+    client.setQueryData(idle, { answers: [] })
+
+    await reconnect('7')
+    for (const key of [active, watching, expanded, working]) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    for (const key of [settled, finished, idle]) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
   })
 
   it('drops a resume’s answer once the page that asked is gone', async () => {

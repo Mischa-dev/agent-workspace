@@ -16,7 +16,7 @@ import {
   type MessageUpdates,
   type ReactionUpdates,
 } from '../conversations/liveMessages'
-import { cacheContext, RECONNECT, SELF_HANDLED, type Touch } from './handlers'
+import { cacheContext, RECONNECT, refreshUnfinishedAnswers, SELF_HANDLED, type Touch } from './handlers'
 import { loadTouchTable } from './handlers/load'
 import { accessBetween, accessChanged } from './live/access'
 import { askResume, askTicket, sayLeft, sayTyping, type LiveTicket } from './live/api'
@@ -606,8 +606,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
           reconnectAttempt.current = 0
           setConnection('live')
           // A fresh start: the broad refresh, read after the position the
-          // ticket starts from. A resume heard what it missed already.
+          // ticket starts from. Resumes still need the ephemeral answers.
           if (fresh) catchUp()
+          else refreshUnfinishedAnswers(queryClient)
           // A document opened while this was connecting isn't in the ticket.
           if (watched().join(',') !== ticketDocuments) renew()
           return
