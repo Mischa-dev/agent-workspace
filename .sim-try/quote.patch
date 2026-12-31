@@ -1,0 +1,24 @@
+diff --git a/apps/ios/Workspace.swiftpm/Sources/ChatView.swift b/apps/ios/Workspace.swiftpm/Sources/ChatView.swift
+index 76981037..5fa718ff 100644
+--- a/apps/ios/Workspace.swiftpm/Sources/ChatView.swift
++++ b/apps/ios/Workspace.swiftpm/Sources/ChatView.swift
+@@ -31,6 +31,7 @@ struct ChatView: View {
+               } label: {
+                 Quote(message: parent)
+               }
++              .buttonStyle(.plain)
+               .accessibilityLabel("Original message from \(parent.author), \(parent.text)")
+               .accessibilityHint("Opens the original conversation")
+               if let task = cache.tasks.first(where: { $0.threadId == room.id }) {
+diff --git a/apps/ios/Workspace.swiftpm/Sources/MessageView.swift b/apps/ios/Workspace.swiftpm/Sources/MessageView.swift
+index 3ac0e278..09c93a89 100644
+--- a/apps/ios/Workspace.swiftpm/Sources/MessageView.swift
++++ b/apps/ios/Workspace.swiftpm/Sources/MessageView.swift
+@@ -51,6 +51,7 @@ struct MessageView<Links: View>: View {
+           } label: {
+             Quote(message: quote)
+           }
++          .buttonStyle(.plain)
+           .accessibilityLabel("Quoted message from \(quote.author), \(quote.text)")
+           .accessibilityHint("Jumps to the original message")
+         }

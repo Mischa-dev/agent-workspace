@@ -20,7 +20,9 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false, ref: 1788f917b7a48c14afc43fd9e5188683376b70e1, path: reviewed}
-      - name: Reviewed smoke script, unchanged
+      - name: Apply the quote contrast fix under trial
+        run: git -C reviewed apply ../.sim-try/quote.patch
+      - name: Reviewed smoke script on the patched app
         run: python3 reviewed/apps/ios/tools/simulator_smoke.py --runtime 18.5
       - name: Drive the same build
         if: always()

@@ -9,7 +9,9 @@ final class Walk: XCTestCase {
     a.name = name; a.lifetime = .keepAlways; add(a)
   }
   func menu(_ item: String) {
-    app.buttons["Offline demo controls"].firstMatch.tap()
+    let m = app.buttons["Offline demo controls"].firstMatch
+    XCTAssert(m.waitForExistence(timeout: 5))
+    m.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     let b = app.buttons[item].firstMatch
     XCTAssert(b.waitForExistence(timeout: 5), "menu item \(item)")
     b.tap()
@@ -64,7 +66,10 @@ final class Walk: XCTestCase {
   }
   func testTaskStatus() {
     let tab = app.tabBars.buttons["Tasks"]
-    if tab.waitForExistence(timeout: 3) { tab.tap() }
+    if tab.waitForExistence(timeout: 3) { tab.tap() } else {
+      let side = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'sidebar'")).firstMatch
+      if side.waitForExistence(timeout: 3) { side.tap(); sleep(1); shot("sidebar") }
+    }
     let row = app.descendants(matching: .any)["task-print"].firstMatch
     XCTAssert(row.waitForExistence(timeout: 5)); row.tap()
     let review = app.buttons["Review"].firstMatch
