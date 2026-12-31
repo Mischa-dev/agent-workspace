@@ -300,6 +300,10 @@ impl Page {
                 op("doc_recent_list", json!({ "limit": 5, "spaceId": space })),
                 op("space_tree_get", json!({ "spaceId": space })),
                 op("space_status_get", json!({ "spaceId": space })),
+                get(format!("/api/v1/whiteboards?projectId={space}")),
+                get(format!(
+                    "/api/v1/whiteboard-links?targetKind=project&targetId={space}"
+                )),
             ]),
             _ => {}
         }

@@ -37,14 +37,16 @@ export function blockId(node: ProseMirrorNode): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
-/** A top-level block as it was when something was opened for it. */
-export type BlockMark = { id: string | null; node: ProseMirrorNode }
+/** A top-level block, and the page, as they were when something was opened for it. */
+export type BlockMark = { id: string | null; node: ProseMirrorNode; doc: ProseMirrorNode }
 
 /**
  * Where a marked top-level block is now. Other people change the page while a
  * menu is open, so a place in the list of blocks says nothing later: the
  * block is found by its lasting id, or, before it has one, by being the very
  * same node (an unchanged node stays itself through other people's edits).
+ * Saving gives a new block its id, which makes it another node: it is the one
+ * that has an id the page didn't have before, and is otherwise the same.
  * Null when it is gone, or changed with no id to know it by.
  */
 export function indexOfMarked(doc: ProseMirrorNode, mark: BlockMark): number | null {
@@ -52,7 +54,16 @@ export function indexOfMarked(doc: ProseMirrorNode, mark: BlockMark): number | n
     const node = doc.child(index)
     if (mark.id ? blockId(node) === mark.id : node === mark.node) return index
   }
-  return null
+  if (mark.id) return null
+  const known = new Set<string | null>()
+  mark.doc.forEach((node) => known.add(blockId(node)))
+  const saved: number[] = []
+  doc.forEach((node, _position, index) => {
+    if (known.has(blockId(node)) || !blockId(node)) return
+    if (node.hasMarkup(mark.node.type, { ...mark.node.attrs, id: node.attrs.id }) && node.content.eq(mark.node.content)) saved.push(index)
+  })
+  // Two new blocks that say the same can't be told apart.
+  return saved.length === 1 ? saved[0] : null
 }
 
 /** Where the block with this id starts, at any depth. */
