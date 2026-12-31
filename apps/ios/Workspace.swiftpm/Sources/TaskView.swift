@@ -1,99 +1,101 @@
 import SwiftUI
 
 struct TaskView: View {
-    let task: WorkItem
-    @Binding var demo: OfflineDemo
-    @Binding var navigation: Navigation
-    @State private var error: String?
+  let task: WorkItem
+  @Binding var demo: OfflineDemo
+  @Binding var navigation: Navigation
+  @State private var error: String?
 
-    var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    Text(task.detail)
-                    if let space = demo.client.cache.spaces.first(where: { $0.id == task.spaceId }) {
-                        Label(space.name, systemImage: "folder").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .listRowInsets(EdgeInsets())
-            }
-            Section {
-                ForEach(task.canUpdate ? task.choices : [task.status], id: \.self) { status in
-                    if status == task.status {
-                        HStack {
-                            Text(status).fontWeight(.semibold)
-                            Spacer()
-                            Image(systemName: "checkmark").fontWeight(.semibold)
-                                .foregroundStyle(.indigo).accessibilityHidden(true)
-                        }
-                        .frame(minHeight: 36)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Current status, \(status)")
-                        .accessibilityAddTraits(.isSelected)
-                    } else {
-                        Button {
-                            move(to: status)
-                        } label: {
-                            Text(status)
-                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(demo.client.connection != .current)
-                    }
-                }
-            } header: {
-                Text("Status")
-            } footer: {
-                if !task.canUpdate {
-                    Text("This task is read-only.")
-                } else if demo.client.connection == .paused {
-                    Text("Reconnect before changing the status.")
-                } else if let error {
-                    Text(error)
-                }
-            }
-            if let id = task.threadId, let thread = demo.client.cache.room(id) {
-                Section("Discussion") {
-                    Button { navigation.open(.room(id)) } label: {
-                        Label(thread.name, systemImage: "bubble.left.and.bubble.right")
-                            .frame(minHeight: 36)
-                    }
-                }
-            }
+  var body: some View {
+    List {
+      Section {
+        VStack(alignment: .leading, spacing: 10) {
+          Text(task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+          Text(task.detail)
+          if let space = demo.client.cache.spaces.first(where: { $0.id == task.spaceId }) {
+            Label(space.name, systemImage: "folder").font(.subheadline).foregroundStyle(.secondary)
+          }
         }
-        .navigationTitle(task.key)
-        .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar(demo: $demo) }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowInsets(EdgeInsets())
+      }
+      Section {
+        ForEach(task.canUpdate ? task.choices : [task.status], id: \.self) { status in
+          if status == task.status {
+            HStack {
+              Text(status).fontWeight(.semibold)
+              Spacer()
+              Image(systemName: "checkmark").fontWeight(.semibold)
+                .foregroundStyle(.indigo).accessibilityHidden(true)
+            }
+            .frame(minHeight: 36)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Current status, \(status)")
+            .accessibilityAddTraits(.isSelected)
+          } else {
+            Button {
+              move(to: status)
+            } label: {
+              Text(status)
+                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .disabled(demo.client.connection != .current)
+          }
+        }
+      } header: {
+        Text("Status")
+      } footer: {
+        if !task.canUpdate {
+          Text("This task is read-only.")
+        } else if demo.client.connection == .paused {
+          Text("Reconnect before changing the status.")
+        } else if let error {
+          Text(error)
+        }
+      }
+      if let id = task.threadId, let thread = demo.client.cache.room(id) {
+        Section("Discussion") {
+          Button {
+            navigation.open(.room(id))
+          } label: {
+            Label(thread.name, systemImage: "bubble.left.and.bubble.right")
+              .frame(minHeight: 36)
+          }
+        }
+      }
     }
+    .navigationTitle(task.key)
+    .safeAreaInset(edge: .bottom, spacing: 0) { ConnectionBar(demo: $demo) }
+  }
 
-    private func move(to status: String) {
-        let input = TaskUpdate(taskId: task.id, status: status, expectedVersion: task.version)
-        switch demo.move(Write(id: UUID().uuidString, input: input)) {
-        case .changed: error = nil
-        case .conflict: error = "The task changed. Check the new status and choose again."
-        case .unavailable: error = "This change isn’t available. Check your access and try again."
-        }
+  private func move(to status: String) {
+    let input = TaskUpdate(taskId: task.id, status: status, expectedVersion: task.version)
+    switch demo.move(Write(id: UUID().uuidString, input: input)) {
+    case .changed: error = nil
+    case .conflict: error = "The task changed. Check the new status and choose again."
+    case .unavailable: error = "This change isn’t available. Check your access and try again."
     }
+  }
 }
 
 struct ConnectionBar: View {
-    @Binding var demo: OfflineDemo
+  @Binding var demo: OfflineDemo
 
-    var body: some View {
-        if demo.client.connection == .paused {
-            HStack {
-                Label("Updates paused", systemImage: "pause.circle")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Button("Reconnect") { demo.reconnect(now: Date()) }
-                    .font(.subheadline.bold())
-                    .frame(minHeight: 44)
-            }
-            .padding(.horizontal)
-            .background(Color.orange.opacity(0.12))
-        }
+  var body: some View {
+    if demo.client.connection == .paused {
+      HStack {
+        Label("Updates paused", systemImage: "pause.circle")
+          .font(.subheadline.weight(.medium))
+        Spacer()
+        Button("Reconnect") { demo.reconnect(now: Date()) }
+          .font(.subheadline.bold())
+          .frame(minHeight: 44)
+      }
+      .padding(.horizontal)
+      .background(Color.orange.opacity(0.12))
     }
+  }
 }
