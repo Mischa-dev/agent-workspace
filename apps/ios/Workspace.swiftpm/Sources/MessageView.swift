@@ -4,6 +4,7 @@ struct MessageView<Links: View>: View {
   let message: Message
   let cache: Snapshot
   let canReply: Bool
+  let isMine: Bool
   let reply: () -> Void
   let jump: (String) -> Void
   @ViewBuilder let links: () -> Links
@@ -22,8 +23,15 @@ struct MessageView<Links: View>: View {
       }
       VStack(alignment: .leading, spacing: 5) {
         HStack(spacing: 8) {
-          Text(message.author).font(.headline)
-          Text(message.time).font(.caption).foregroundStyle(.secondary)
+          if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(message.author).font(.headline)
+              Text(message.time).font(.caption).foregroundStyle(.secondary)
+            }
+          } else {
+            Text(message.author).font(.headline)
+            Text(message.time).font(.caption).foregroundStyle(.secondary)
+          }
           Spacer(minLength: 0)
           if canReply {
             Button(action: reply) {
@@ -31,7 +39,6 @@ struct MessageView<Links: View>: View {
                 .font(.subheadline)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
-                .padding(.vertical, -6)
             }
             .foregroundStyle(.secondary)
             .accessibilityLabel(replyLabel)
@@ -53,7 +60,7 @@ struct MessageView<Links: View>: View {
           VStack(alignment: .leading, spacing: 12) {
             ForEach(replies) { reply in AgentLine(reply: reply) }
           }
-          .padding(.top, 8)
+          .padding(.vertical, 8)
         }
         links()
       }
@@ -61,13 +68,13 @@ struct MessageView<Links: View>: View {
   }
 
   private var replyLabel: String {
-    let author = message.authorId == Sample.viewer.account ? "your message" : message.author
+    let author = isMine ? "your message" : message.author
     if message.time == "Now" { return "Reply to \(author), \(message.text.prefix(60))" }
     return "Reply to \(author) at \(message.time)"
   }
 
   private var mark: Color {
-    if message.authorId == Sample.viewer.account { return .indigo }
+    if isMine { return .indigo }
     return message.authorId == "pico" ? .teal : .orange
   }
 }
@@ -100,6 +107,7 @@ private struct AgentLine: View {
       VStack(alignment: .leading, spacing: 2) {
         Text("\(reply.name) · \(reply.label)")
           .font(.subheadline.weight(.semibold))
+          .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("request-\(reply.id)")
         if let line = reply.progress {
           Text(line).font(.subheadline).foregroundStyle(.secondary)

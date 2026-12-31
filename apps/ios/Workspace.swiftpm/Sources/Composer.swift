@@ -26,8 +26,13 @@ struct Composer: View {
       ConnectionBar(demo: $demo)
       Divider()
       if !room.canPost {
-        Label("This chat is read-only.", systemImage: "lock")
-          .font(.subheadline).foregroundStyle(.secondary).padding()
+        if typeSize.isAccessibilitySize {
+          Text("Read-only").font(.subheadline.bold()).padding(.vertical, 8)
+            .accessibilityLabel("This chat is read-only.")
+        } else {
+          Label("This chat is read-only.", systemImage: "lock")
+            .font(.subheadline).foregroundStyle(.secondary).padding()
+        }
       } else {
         if let quote = demo.client.cache.message(draft.replyToMessageId, in: room.id) {
           HStack {
@@ -46,6 +51,7 @@ struct Composer: View {
             }
             .foregroundStyle(.secondary)
             .accessibilityLabel("Cancel reply")
+            .keyboardShortcut(".", modifiers: .command)
           }
           .padding(.horizontal)
           .padding(.top, 10)

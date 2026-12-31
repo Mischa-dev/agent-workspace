@@ -1,0 +1,53 @@
+name: Offline iOS sample
+
+on:
+  pull_request:
+    paths:
+      - 'apps/ios/**'
+      - 'docs/api/v2.openapi.json'
+      - 'apps/web/src/realtime/live/fixtures/chat-burst.jsonl'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full reviewed commit SHA at the selected ref for an unsigned simulator run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  portable:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify the selected revision before a manual run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: test "$GITHUB_SHA" = "$REVIEWED_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Swift core, fixture contracts and simulator script tests
+        run: apps/ios/tools/check-core.sh
+
+  simulator:
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.visibility == 'public'
+    needs: portable
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Launch an unsigned build on a temporary iPhone and iPad
+        run: python3 apps/ios/tools/simulator_smoke.py --runtime 18.5

@@ -17,6 +17,46 @@ final class ReconciliationTests: XCTestCase {
     return LiveFrame(type: "event", position: String(position), event: event)
   }
 
+  func testReconnectInterruptedDuringTheFirstQueuedSendKeepsOtherRoomsInOrder() {
+    let rooms = [room, Sample.thread, "pico-dm"]
+    for resync in [false, true] {
+      var demo = OfflineDemo()
+      demo.dropNextConfirmation = true
+      demo.client.pause()
+      for room in rooms {
+        demo.client.edit(Draft(text: "Same words"), in: room)
+        demo.send(in: room, id: room, now: now)
+        demo.client.edit(Draft(text: "Draft for \(room)"), in: room)
+      }
+      let waiting = demo.client
+      for _ in 0..<2 {
+        XCTAssertTrue(demo.canAdvance)
+        demo.advance(now: now)
+      }
+      XCTAssertFalse(demo.canAdvance)
+      demo.advance(now: now)
+      XCTAssertEqual(demo.client, waiting)
+      demo.reconnect(now: now)
+      XCTAssertEqual(demo.client.connection, .paused)
+      XCTAssertEqual(demo.client.pending.map(\.state), [.unconfirmed, .queued, .queued])
+      XCTAssertEqual(demo.client.pending.map(\.id), rooms)
+      XCTAssertEqual(
+        demo.client.cache.timeline(Sample.thread).suffix(2).map(\.authorId),
+        [
+          "pico", "lumen",
+        ])
+      demo.reconnect(now: now, resync: resync)
+      demo.reconnect(now: now, resync: !resync)
+      XCTAssertTrue(demo.client.pending.isEmpty)
+      for room in rooms {
+        let messages = demo.client.cache.timeline(room)
+        XCTAssertEqual(messages.filter { $0.text == "Same words" }.count, 1)
+        XCTAssertEqual(messages.last?.authorId, owner.account)
+        XCTAssertEqual(demo.client.draft(in: room).text, "Draft for \(room)")
+      }
+    }
+  }
+
   func testEveryOrderingOfReceiptsAndReplayConvergesOnTheSameTimeline() throws {
     // Two intentionally identical messages. Their replies, duplicate live
     // frames and high-water mark may be observed in any order.

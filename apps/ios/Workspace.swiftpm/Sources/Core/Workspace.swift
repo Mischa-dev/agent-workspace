@@ -8,15 +8,21 @@ struct Draft: Equatable {
 }
 
 struct PendingSend: Identifiable, Equatable {
-  enum State { case queued, sending, unconfirmed, needsReview }
+  enum State { case queued, sending, unconfirmed, unsent, needsReview }
+  let owner: Viewer
   let write: Write<MessageSend>
   var state: State = .queued
   var firstAttempt: Date?
   var id: String { write.id }
+  var needsDecision: Bool { state == .unsent || state == .needsReview }
 }
 
 struct Workspace: Equatable {
   enum Connection { case current, paused, catchingUp, signedOut }
+  enum Recovery {
+    case dismiss, edit
+    case sendAsNew(id: String)
+  }
 
   private(set) var viewer: Viewer?
   private(set) var cache: Snapshot
@@ -44,6 +50,24 @@ struct Workspace: Equatable {
 
   func draft(in room: String) -> Draft { drafts[room] ?? Draft() }
 
+  func localStatus(in room: String) -> String? {
+    let entries = pending.filter { $0.write.input.conversationId == room }
+    let hasDraft = draft(in: room) != Draft()
+    let status: String
+    if entries.contains(where: { $0.state == .needsReview }) {
+      status = "Check delivery"
+    } else if entries.contains(where: { $0.state == .unsent }) {
+      status = "Not sent"
+    } else if entries.contains(where: { $0.state == .unconfirmed }) {
+      status = "Awaiting confirmation"
+    } else if !entries.isEmpty {
+      status = "Waiting to send"
+    } else {
+      return hasDraft ? "Draft" : nil
+    }
+    return hasDraft ? "\(status) · Draft" : status
+  }
+
   mutating func edit(_ draft: Draft, in room: String) {
     guard cache.room(room)?.canPost == true else { return }
     if let quote = draft.replyToMessageId, cache.message(quote, in: room) == nil { return }
@@ -55,19 +79,19 @@ struct Workspace: Equatable {
   @discardableResult
   mutating func enqueue(in room: String, id: String) -> Bool {
     let draft = draft(in: room)
-    guard cache.room(room)?.canPost == true, !draft.body.isEmpty,
+    guard let viewer, cache.room(room)?.canPost == true, !draft.body.isEmpty,
       !id.isEmpty, usedKeys.insert(id).inserted
     else { return false }
     let input = MessageSend(
       conversationId: room, text: draft.body, replyToMessageId: draft.replyToMessageId)
-    pending.append(PendingSend(write: Write(id: id, input: input)))
+    pending.append(PendingSend(owner: viewer, write: Write(id: id, input: input)))
     drafts[room] = nil
     return true
   }
 
   mutating func begin(_ id: String, now: Date) -> Write<MessageSend>? {
     guard connection == .current, let index = pending.firstIndex(where: { $0.id == id }),
-      [.queued, .unconfirmed].contains(pending[index].state)
+      [.queued, .unconfirmed].contains(pending[index].state), canPost(pending[index].write.input)
     else { return nil }
     // A receipt is only kept for a day. A clock reversal is also ambiguous.
     if let start = pending[index].firstAttempt {
@@ -80,6 +104,40 @@ struct Workspace: Equatable {
     }
     pending[index].state = .sending
     return pending[index].write
+  }
+
+  // A queued quote is part of an immutable write. Never silently drop it to retry.
+  private func canPost(_ input: MessageSend) -> Bool {
+    guard cache.room(input.conversationId)?.canPost == true else { return false }
+    guard let quote = input.replyToMessageId else { return true }
+    return cache.message(quote, in: input.conversationId) != nil
+  }
+
+  // Resolve exactly the row the person reviewed. A late confirmation, revoked
+  // access or a second tap while a dialog is open must not cause another write.
+  @discardableResult
+  mutating func resolve(_ entry: PendingSend, for owner: Viewer, action: Recovery) -> Bool {
+    guard owner == viewer, entry.needsDecision, let index = pending.firstIndex(of: entry)
+    else { return false }
+    let input = entry.write.input
+    switch action {
+    case .dismiss:
+      pending.remove(at: index)
+    case .edit:
+      // Editing a definitely unsent reply may detach a vanished quote. Never
+      // overwrite a newer draft or silently turn an unknown result into a send.
+      let room = input.conversationId
+      guard entry.state == .unsent, cache.room(room)?.canPost == true, draft(in: room) == Draft()
+      else { return false }
+      let quote = cache.message(input.replyToMessageId, in: room)
+      drafts[room] = Draft(text: input.text, replyToMessageId: quote?.id)
+      pending.remove(at: index)
+    case .sendAsNew(let id):
+      guard connection == .current, canPost(input), !id.isEmpty, usedKeys.insert(id).inserted
+      else { return false }
+      pending[index] = PendingSend(owner: owner, write: Write(id: id, input: input))
+    }
+    return true
   }
 
   mutating func pause() {
@@ -112,8 +170,13 @@ struct Workspace: Equatable {
       next >= after, !page.more || next > after
     else { return false }
     cache = (refreshed ?? cache).visible(to: page.hears)
-    drafts = drafts.filter { cache.room($0.key)?.canPost == true }
-    pending.removeAll { cache.room($0.write.input.conversationId)?.canPost != true }
+    // Losing visibility evicts everything. A readable room that becomes read-only
+    // keeps the composer and each send separately, even when posting later returns.
+    drafts = drafts.filter { cache.room($0.key) != nil }
+    pending.removeAll { cache.room($0.write.input.conversationId) == nil }
+    for index in pending.indices where !canPost(pending[index].write.input) {
+      pending[index].state = pending[index].firstAttempt == nil ? .unsent : .needsReview
+    }
     for (room, draft) in drafts where draft.replyToMessageId != nil {
       if cache.message(draft.replyToMessageId, in: room) == nil {
         drafts[room]?.replyToMessageId = nil
@@ -164,6 +227,8 @@ struct Workspace: Equatable {
       cache.tasks[index].spaceId == task.spaceId,
       task.version > cache.tasks[index].version
     else { return }
-    cache.tasks[index] = task
+    var visible = task
+    if let thread = task.threadId, cache.room(thread) == nil { visible.threadId = nil }
+    cache.tasks[index] = visible
   }
 }
