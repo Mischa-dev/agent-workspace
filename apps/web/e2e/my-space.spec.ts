@@ -42,7 +42,7 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByRole('heading', { level: 1, name: 'My space' })).toBeVisible()
     await expect(page.getByText('Only you can open what’s here.')).toBeVisible()
     // It comes with a Notes page; nothing here offers a choice of who can see it.
-    await expect(page.getByRole('link', { name: 'Notes' })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('link', { name: 'Notes', exact: true })).toBeVisible()
     await look(page, 'my-space')
 
     const mine = await op('space_personal_get', {})
