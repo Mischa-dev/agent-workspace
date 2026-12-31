@@ -39,10 +39,31 @@ async fn ask(world: &Workspace, question: &str) -> Value {
     value
 }
 
-// Like read_plans, load a synthetic history into the test's disposable
-// database. One third mentions a common word, beyond the 5,000 newest
-// messages considered by search. None mentions the other subject.
-async fn history(world: &Workspace, channel: &Value) {
+// Bulk-load only the distractors, as in read_plans. Each topic can fill
+// the old twenty-result limit with pages alone. Only the task connects
+// the two, and a third of the messages match one common word (more than
+// the 5,000 newest that search weighs up).
+async fn distractors(world: &Workspace, channel: &Value) {
+    let mut tx = world.pool().begin().await.expect("test data");
+    let pages = sqlx::query(
+        r#"INSERT INTO project_pages (id, project_id, title, body, created_by_actor_id, updated_by_actor_id)
+           SELECT gen_random_uuid(), $1::uuid, title || ' ' || n, body, $2, $2
+           FROM generate_series(1, 21) n
+           CROSS JOIN (VALUES ('Message digest', 'Message volume.'),
+                              ('Reconnect log', 'Reconnect count.')) topic(title, body)"#,
+    )
+    .bind(world.project("ATLAS"))
+    .bind(world.owner.actor)
+    .execute(&mut *tx)
+    .await
+    .expect("background pages");
+    assert_eq!(pages.rows_affected(), 42);
+    // Avoid emitting thousands of unrelated events in this disposable
+    // database. Re-enable the triggers before any actual fixture writes.
+    sqlx::query("ALTER TABLE messages DISABLE TRIGGER USER")
+        .execute(&mut *tx)
+        .await
+        .expect("begin bulk load");
     let rows = sqlx::query(
         r#"INSERT INTO messages (id, project_id, conversation_id, author_actor_id,
                                  content, plain_text, workspace_id)
@@ -56,14 +77,86 @@ async fn history(world: &Workspace, channel: &Value) {
     .bind(channel.as_str().expect("channel"))
     .bind(world.owner.actor)
     .bind(world.organization)
-    .execute(world.pool())
+    .execute(&mut *tx)
     .await
     .expect("history");
     assert_eq!(rows.rows_affected(), 20_000);
-    sqlx::query("ANALYZE messages")
-        .execute(world.pool())
+    sqlx::raw_sql("ALTER TABLE messages ENABLE TRIGGER USER; ANALYZE messages")
+        .execute(&mut *tx)
         .await
-        .expect("message statistics");
+        .expect("end bulk load");
+    tx.commit().await.expect("fixture data");
+}
+
+async fn scope_controls(world: &Workspace, restricted: &Value, direct: &Value) {
+    // The same reader can create and read the other workspace's page.
+    let other = second_workspace(world).await;
+    let browser = &world.people["lena"].browser;
+    let (status, project) = browser
+        .op_in(
+            &world.app,
+            other,
+            "space_create",
+            json!({"key": "ELSE", "name": "Elsewhere", "shape": {}}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{project}");
+    let (status, elsewhere) = browser
+        .op_in(
+            &world.app,
+            other,
+            "page_create",
+            json!({
+                "projectId": project["id"], "title": "Offsite backup schedule", "body": "zqelsewhere"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{elsewhere}");
+    assert!(elsewhere["id"].is_string(), "{elsewhere}");
+
+    // Positive controls. The private message is visible to its sender,
+    // the reader can open the DM, and switching workspaces finds the page.
+    for (who, workspace, marker, id) in [
+        (
+            &world.owner.browser,
+            world.organization,
+            "zqprivate",
+            restricted,
+        ),
+        (browser, world.organization, "zqdirect", direct),
+        (browser, other, "zqelsewhere", &elsewhere["id"]),
+    ] {
+        let (status, found) = who
+            .op_in(&world.app, workspace, "quick_search", json!({"q": marker}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert!(id.is_string());
+        assert_eq!(&found["hits"][0]["id"], id, "{marker}: {found}");
+    }
+}
+
+fn evidence<'a>(answer: &'a Value, space: &str) -> Vec<&'a Value> {
+    assert_eq!(answer["provider"], "fake", "{answer}");
+    let hits = answer["sources"]
+        .as_array()
+        .expect("sources")
+        .iter()
+        .chain(answer["related"].as_array().expect("related"))
+        .collect::<Vec<_>>();
+    assert_eq!(answer["read"], hits.len());
+    let text = answer["answer"].as_str().expect("answer");
+    for n in 1..=hits.len().min(8) {
+        assert!(text.contains(&format!("[{n}]")), "{answer}");
+    }
+    assert!(hits.len() <= 12);
+    let mut ids = HashSet::new();
+    for hit in &hits {
+        assert!(ids.insert(hit["id"].as_str().expect("id")), "{answer}");
+        assert_eq!(hit["projectId"], space, "{hit}");
+        assert!(hit["url"].is_string(), "{hit}");
+    }
+    assert!(!answer.to_string().contains("zq"), "{answer}");
+    hits
 }
 
 #[tokio::test]
@@ -105,12 +198,6 @@ async fn answer_evidence() {
     )
     .await["workItemId"]
         .clone();
-    // Enough pages on either subject to fill the old global limit per
-    // search. Only the task connects the two subjects.
-    for index in 1..=21 {
-        page(&format!("Message digest {index}"), "Message volume.").await;
-        page(&format!("Reconnect log {index}"), "Reconnect count.").await;
-    }
     let palette = page("Palette", "Sea green and ivory.").await;
     let ship = page("Ship date", "We ship on Thursday.").await;
     let old = page(
@@ -149,7 +236,7 @@ async fn answer_evidence() {
             .clone()
     };
     let ops = channel("operations", false).await;
-    history(&world, &ops).await;
+    distractors(&world, &ops).await;
     let current = say(&ops, "Offsite backups now run every six hours.").await;
     let private = channel("restricted", true).await;
     let restricted = say(&private, "Offsite backup schedule zqprivate").await;
@@ -159,50 +246,7 @@ async fn answer_evidence() {
     )
     .await;
 
-    // The same reader can create and read the other workspace's page.
-    let other = second_workspace(&world).await;
-    let browser = &world.people["lena"].browser;
-    let (status, project) = browser
-        .op_in(
-            &world.app,
-            other,
-            "space_create",
-            json!({"key": "ELSE", "name": "Elsewhere", "shape": {}}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{project}");
-    let (status, elsewhere) = browser
-        .op_in(
-            &world.app,
-            other,
-            "page_create",
-            json!({
-                "projectId": project["id"], "title": "Offsite backup schedule", "body": "zqelsewhere"
-            }),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{elsewhere}");
-    assert!(elsewhere["id"].is_string(), "{elsewhere}");
-
-    // Positive controls. The private message is visible to its sender,
-    // the reader can open the DM, and switching workspaces finds the page.
-    for (who, workspace, marker, id) in [
-        (
-            &world.owner.browser,
-            world.organization,
-            "zqprivate",
-            &restricted,
-        ),
-        (browser, world.organization, "zqdirect", &direct),
-        (browser, other, "zqelsewhere", &elsewhere["id"]),
-    ] {
-        let (status, found) = who
-            .op_in(&world.app, workspace, "quick_search", json!({"q": marker}))
-            .await;
-        assert_eq!(status, StatusCode::OK, "{found}");
-        assert!(id.is_string());
-        assert_eq!(&found["hits"][0]["id"], id, "{marker}: {found}");
-    }
+    scope_controls(&world, &restricted, &direct).await;
 
     eprintln!(
         "fixture with 20,000 history rows ready in {:?}",
@@ -217,6 +261,9 @@ async fn answer_evidence() {
             &task,
         ),
         ("rephrased", "Messages repeat when reconnecting", &task),
+        // The rule-based provider has no synonym for "twice". Only one
+        // word overlaps, and every background page about messages has it.
+        ("broad", "Why does a message appear twice?", &task),
         ("meaning", "Which colours did we pick?", &palette),
         ("meaning", "When do we release?", &ship),
         ("exact", "ATLAS-1", &task),
@@ -232,6 +279,8 @@ async fn answer_evidence() {
             "How often are offsite backups scheduled?",
             &current,
         ),
+        // All significant words are in the old page, including "schedule".
+        ("current", "When is the offsite backup scheduled?", &current),
         ("filtered", historical.as_str(), &old),
         ("filtered", "kind:message offsite backup", &current),
         ("filtered", "kind:task messages reconnect", &task),
@@ -244,26 +293,7 @@ async fn answer_evidence() {
         let answer = ask(&world, question).await;
         let elapsed = start.elapsed();
         assert!(expected.is_string(), "{group}: {question}");
-        assert_eq!(answer["provider"], "fake", "{answer}");
-        let hits = answer["sources"]
-            .as_array()
-            .expect("sources")
-            .iter()
-            .chain(answer["related"].as_array().expect("related"))
-            .collect::<Vec<_>>();
-        assert_eq!(answer["read"], hits.len());
-        let text = answer["answer"].as_str().expect("answer");
-        for n in 1..=hits.len().min(8) {
-            assert!(text.contains(&format!("[{n}]")), "{answer}");
-        }
-        assert!(hits.len() <= 12);
-        let mut ids = HashSet::new();
-        for hit in &hits {
-            assert!(ids.insert(hit["id"].as_str().expect("id")), "{answer}");
-            assert_eq!(hit["projectId"], space, "{hit}");
-            assert!(hit["url"].is_string(), "{hit}");
-        }
-        assert!(!answer.to_string().contains("zq"), "{answer}");
+        let hits = evidence(&answer, space);
         let rank = hits
             .iter()
             .position(|hit| hit["id"] == *expected)
