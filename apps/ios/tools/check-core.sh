@@ -5,8 +5,9 @@ cd "$(dirname "$0")/.."
 sources=Workspace.swiftpm/Sources
 swift --version
 swiftc -frontend -parse "$sources"/*.swift "$sources"/Core/*.swift
+swiftc -frontend -parse UITests/*.swift
 swiftc -typecheck -swift-version 6 -warnings-as-errors "$sources"/Core/*.swift
-swift format lint --strict -r "$sources" Tests
+swift format lint --strict -r "$sources" Tests UITests
 python3 -B -m unittest discover -s tools -p 'test_*.py'
 swift test --enable-code-coverage -Xswiftc -warnings-as-errors
 python3 - "$(swift test --show-codecov-path)" <<'PY'

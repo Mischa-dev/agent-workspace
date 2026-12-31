@@ -15,9 +15,8 @@ struct MessageView<Links: View>: View {
       if !typeSize.isAccessibilitySize {
         Text(String(message.author.prefix(1)))
           .font(.subheadline.bold())
-          .foregroundStyle(mark)
           .frame(width: 34, height: 34)
-          .background(mark.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+          .background(mark.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
           .padding(.top, 1)
           .accessibilityHidden(true)
       }
@@ -26,11 +25,11 @@ struct MessageView<Links: View>: View {
           if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 2) {
               Text(message.author).font(.headline)
-              Text(message.time).font(.caption).foregroundStyle(.secondary)
+              Text(message.time).font(.caption).foregroundStyle(.quietText)
             }
           } else {
             Text(message.author).font(.headline)
-            Text(message.time).font(.caption).foregroundStyle(.secondary)
+            Text(message.time).font(.caption).foregroundStyle(.quietText)
           }
           Spacer(minLength: 0)
           if canReply {
@@ -111,7 +110,7 @@ private struct AgentLine: View {
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("request-\(reply.id)")
         if let line = reply.progress {
-          Text(line).font(.subheadline).foregroundStyle(.secondary)
+          Text(line).font(.subheadline).foregroundStyle(.quietText)
         }
       }
     }

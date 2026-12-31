@@ -16,21 +16,25 @@ final class ContractTests: XCTestCase {
     let project = try XCTUnwrap(
       PropertyListSerialization.propertyList(from: bytes, format: nil) as? Object)
     let objects = try XCTUnwrap(project["objects"] as? [String: Object])
-    let target = try XCTUnwrap(objects.values.first { $0["isa"] as? String == "PBXNativeTarget" })
-    XCTAssertEqual(target["name"] as? String, "Workspace")
+    let targets = objects.values.filter { $0["isa"] as? String == "PBXNativeTarget" }
+    XCTAssertEqual(
+      Set(targets.compactMap { $0["name"] as? String }), ["Workspace", "WorkspaceUITests"])
+    let target = try XCTUnwrap(targets.first { $0["name"] as? String == "Workspace" })
     let groups = try XCTUnwrap(target["fileSystemSynchronizedGroups"] as? [String])
     XCTAssertEqual(
       groups.compactMap { objects[$0]?["path"] as? String }, ["Workspace.swiftpm/Sources"])
     let list = try XCTUnwrap(target["buildConfigurationList"] as? String)
     let configs = try XCTUnwrap(objects[list]?["buildConfigurations"] as? [String])
     XCTAssertFalse(configs.isEmpty)
+    for settings in objects.values.compactMap({ $0["buildSettings"] as? Object }) {
+      XCTAssertNil(settings["DEVELOPMENT_TEAM"])
+    }
     for config in configs {
       let settings = try XCTUnwrap(objects[config]?["buildSettings"] as? Object)
       XCTAssertEqual(settings["TARGETED_DEVICE_FAMILY"] as? String, "1,2")
       XCTAssertEqual(settings["SUPPORTED_PLATFORMS"] as? String, "iphonesimulator")
       XCTAssertEqual(settings["CODE_SIGNING_ALLOWED"] as? String, "NO")
       XCTAssertEqual(settings["CODE_SIGNING_REQUIRED"] as? String, "NO")
-      XCTAssertNil(settings["DEVELOPMENT_TEAM"])
     }
   }
 

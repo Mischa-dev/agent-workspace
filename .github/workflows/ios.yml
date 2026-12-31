@@ -42,12 +42,12 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.event.repository.visibility == 'public'
     needs: portable
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Launch an unsigned build on a temporary iPhone and iPad
+      - name: Open and drive an unsigned build on a temporary iPhone and iPad
         run: python3 apps/ios/tools/simulator_smoke.py --runtime 18.5

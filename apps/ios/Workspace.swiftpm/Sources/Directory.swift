@@ -44,7 +44,7 @@ struct ConversationRows: View {
           if let status = client.localStatus(in: room.id) {
             Text(status).font(.subheadline.weight(.medium)).foregroundStyle(.indigo)
           } else if let last = client.cache.timeline(room.id).last {
-            Text(last.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(last.text).font(.subheadline).foregroundStyle(.quietText).lineLimit(1)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,7 +78,7 @@ struct TaskRows: View {
           VStack(alignment: .leading, spacing: 3) {
             Text(task.title).font(.headline)
             Text("\(task.key) · \(task.status)")
-              .font(.subheadline).foregroundStyle(.secondary)
+              .font(.subheadline).foregroundStyle(.quietText)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }

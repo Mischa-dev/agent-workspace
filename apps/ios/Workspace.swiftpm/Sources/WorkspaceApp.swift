@@ -13,6 +13,11 @@ extension DynamicTypeSize {
   var wrapsDetailTitle: Bool { self >= .xxLarge }
 }
 
+// The system secondary grey falls just short of 4.5:1 at small sizes.
+extension ShapeStyle where Self == Color {
+  static var quietText: Color { .primary.opacity(0.72) }
+}
+
 extension View {
   @ViewBuilder func inlineTitle(_ title: String, at size: DynamicTypeSize) -> some View {
     if size.wrapsDetailTitle {

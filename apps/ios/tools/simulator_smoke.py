@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the offline app once and launch on two disposable Apple simulators."""
+"""Build the offline app once, then open and drive it on two disposable Apple simulators."""
 
 import argparse
 import json
@@ -43,22 +43,39 @@ def targets(inventory, version):
 def build(directory):
     subprocess.run(
         [
-            "xcodebuild", "-project", "Workspace.xcodeproj", "-target", "Workspace",
-            "-configuration", "Debug", "-sdk", "iphonesimulator", "ONLY_ACTIVE_ARCH=NO",
-            "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO",
-            f"SYMROOT={directory}/products", f"OBJROOT={directory}/objects",
-            f"CONFIGURATION_BUILD_DIR={directory}", "build",
+            "xcodebuild", "-project", "Workspace.xcodeproj", "-scheme", "Workspace",
+            "-sdk", "iphonesimulator", "-destination", "generic/platform=iOS Simulator",
+            "-derivedDataPath", str(directory), "build-for-testing",
         ],
         cwd=ROOT, check=True, timeout=480,
     )
-    app = directory / "Workspace.app"
+    app = directory / "Build/Products/Debug-iphonesimulator/Workspace.app"
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != APP_ID or info["DTPlatformName"] != "iphonesimulator":
         sys.exit("Expected the offline Workspace simulator product")
     return app
 
 
-def capture(app, runtime, family, device_type):
+def interact(directory, device, family):
+    """Run the UI tests and count them, because a run without tests can also succeed."""
+    plan, = (directory / "Build/Products").glob("*.xctestrun")
+    results = directory / f"{family}.xcresult"
+    subprocess.run(
+        [
+            "xcodebuild", "test-without-building", "-xctestrun", str(plan),
+            "-destination", f"id={device}", "-resultBundlePath", str(results),
+        ],
+        cwd=ROOT, check=True, timeout=600,
+    )
+    summary = json.loads(output(
+        "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(results)))
+    counts = {key: summary[f"{key}Tests"] for key in ("passed", "failed", "skipped")}
+    if not counts["passed"] or counts["failed"] or counts["skipped"]:
+        sys.exit(f"{family} UI tests did not all pass: {counts}")
+    return counts["passed"]
+
+
+def capture(app, directory, runtime, family, device_type):
     # Never boot, reset, install on, or delete a pre-existing simulator.
     created = simctl("create", f"Workspace sample {family}", device_type, runtime)
     device = str(uuid.UUID(created)).upper()
@@ -68,12 +85,13 @@ def capture(app, runtime, family, device_type):
         launch = simctl("launch", device, APP_ID)
         pid = int(launch.rsplit(":", 1)[-1])
         time.sleep(3)  # Leave the launch screen before taking the smoke capture.
-        path = app.parent / f"{family}.png"
+        path = directory / f"{family}.png"
         simctl("io", device, "screenshot", str(path))
         process = output("ps", "-p", str(pid), "-o", "comm=")
         if Path(process).name != "Workspace" or not path.stat().st_size:
             sys.exit(f"{family} did not remain open for its screenshot")
-        return {"model": MODELS[family], "pid": pid, "image": path.name}
+        tests = interact(directory, device, family)
+        return {"model": MODELS[family], "pid": pid, "image": path.name, "ui_tests": tests}
     finally:
         try:
             simctl("shutdown", device)
@@ -99,7 +117,7 @@ def main():
     directory = Path(tempfile.mkdtemp(prefix="simulator-", dir=ROOT / ".build"))
     app = build(directory)
     for family, device_type in pair.items():
-        metadata[family] = capture(app, runtime, family, device_type)
+        metadata[family] = capture(app, directory, runtime, family, device_type)
     report = json.dumps(metadata, indent=2)
     (directory / "launch.json").write_text(report + "\n")
     print(report)

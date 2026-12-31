@@ -17,7 +17,7 @@ struct TaskView: View {
           Text(task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
           Text(task.detail)
           if let space = demo.client.cache.spaces.first(where: { $0.id == task.spaceId }) {
-            Label(space.name, systemImage: "folder").font(.subheadline).foregroundStyle(.secondary)
+            Label(space.name, systemImage: "folder").font(.subheadline).foregroundStyle(.quietText)
           }
         }
         .padding(.vertical, 12)
@@ -32,7 +32,7 @@ struct TaskView: View {
               if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 2) {
                   Text(status).fontWeight(.semibold)
-                  Text("Current").font(.caption).foregroundStyle(.secondary)
+                  Text("Current").font(.caption).foregroundStyle(.quietText)
                 }
               } else {
                 HStack {

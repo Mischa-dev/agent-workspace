@@ -31,7 +31,7 @@ struct Composer: View {
             .accessibilityLabel("This chat is read-only.")
         } else {
           Label("This chat is read-only.", systemImage: "lock")
-            .font(.subheadline).foregroundStyle(.secondary).padding()
+            .font(.subheadline).foregroundStyle(.quietText).padding()
         }
       } else {
         if let quote = demo.client.cache.message(draft.replyToMessageId, in: room.id) {
@@ -114,7 +114,7 @@ struct Quote: View {
       Text(message.author).font(.caption.weight(.semibold))
       Text(message.text).font(.subheadline).lineLimit(2)
     }
-    .foregroundStyle(.secondary)
+    .foregroundStyle(.quietText)
     .padding(.leading, 10)
     .overlay(alignment: .leading) {
       RoundedRectangle(cornerRadius: 2).fill(.indigo.opacity(0.65)).frame(width: 3)
