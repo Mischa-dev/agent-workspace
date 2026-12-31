@@ -20,8 +20,9 @@ step below can start from a reset Robin sample.
 1. **Keep your place.** Tap the quote in Pico's reply to jump to its source.
    Reply to Pico and type a draft. Cancel the quote to keep the text. Follow
    **Ridge map proof**, start a separate reply and go back to Chats. Reopen
-   it from **Unfinished replies**. A narrow window has independent Chats and
-   Tasks histories. A wide window has a sidebar. Resize mid-reply.
+   it from **Unfinished replies** (shown as **Pending** at accessibility text
+   sizes). A narrow window has independent Chats and Tasks histories.
+   A regular window at least 720 points wide has a sidebar. Resize mid-reply.
 2. **Track work.** Choose **Demo → Next agent update**. Pico answers while
    Lumen is still working. Repeat to see both findings in the thread.
    Follow **FG-12**, change the status to **Review** and check the thread,
@@ -69,6 +70,12 @@ the [v2 schema](../../docs/api/v2.openapi.json), the web app's
 [synthetic events](../web/src/realtime/live/fixtures/chat-burst.jsonl)
 and the [simulator project](Workspace.xcodeproj/project.pbxproj).
 
+To repeat the [deterministic replay scenarios](Tests/WorkspaceCoreTests/InterleavingTests.swift)
+alone, run `swift test --filter InterleavingTests`. For each sample, 300 fixed
+seeds combine 80 actions such as queuing, losing a confirmation, changing
+posting rights and reviewing a held reply. Failures identify the account,
+seed and step. These scenarios exercise the in-memory client only.
+
 To copy the committed playground from `apps/ios`, run
 
 ```sh
@@ -80,9 +87,10 @@ Extract the archive and open the whole `Workspace.swiftpm` folder.
 
 ## Unsigned Apple Simulator
 
-On a Mac with Xcode 16.4 and an installed iOS 18.5 simulator runtime, run
-from `apps/ios` at the exact revision under review. Select the local Xcode
-installation if its path differs.
+Use a Git checkout of the exact revision under review on a Mac with Xcode
+16.4 and an installed iOS 18.5 simulator runtime. The script records the
+commit and any uncommitted changes under `apps/ios`. Run from that folder,
+selecting the local Xcode installation if its path differs.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer

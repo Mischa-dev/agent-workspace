@@ -17,6 +17,19 @@ a second line. Both headings fit their available space, 266 × 78 and
 | --- | --- | --- |
 | <img alt="Earlier preview with the title shortened to Tra…" src="before-320.png" width="240"> | <img alt="Full Trail maps heading" src="large-room.png" width="240"> | <img alt="Full Ridge map proof heading on two lines" src="large-thread.png" width="240"> |
 
+At 600 × 770, the full-width chat keeps Reconnect on one line. In a
+1024 × 1024 window the sidebar returns, the unfinished thread is marked
+as pending and all three recovery actions stack vertically. Moving the
+reply back into the composer preserved its text through another resize.
+
+| [Narrow window](large-split.png) | [Wide recovery controls](large-review.png) |
+| --- | --- |
+| <img alt="Reconnect and Queue fit in the narrow tablet window" src="large-split.png" width="310"> | <img alt="Send now, Edit and Dismiss appear on separate lines with the sidebar open" src="large-review.png" width="450"> |
+
+The [320-wide thread at `.xxxLarge`](thread-text.png) shows the largest
+ordinary type setting. It keeps an inline composer. The walkthrough checks
+the title, draft and Reconnect button at six widths between 320 and 1024.
+
 ## Phone layout · 390 × 844
 
 Pico answered while Lumen continued working. A quoted question was queued
@@ -50,28 +63,31 @@ The task changes to Review in portrait. Returning to its discussion shows
 the same status, both agent findings and the unsent thread draft. The
 sidebar keeps this discussion under Unfinished replies.
 
-The 1180 × 820 viewport produced a 1180 × 821 PNG when Chromium captured
-the frame boundary. The images are unedited.
-
 | [Task · 834 × 1194](pad-task-dark.png) | [Thread · 1180 × 820](pad-thread-dark.png) |
 | --- | --- |
 | <img alt="Review selected in the task and shown in the sidebar" src="pad-task-dark.png" width="300"> | <img alt="Dark thread, matching task state and draft" src="pad-thread-dark.png" width="520"> |
 
 ## How these were captured
 
+All images are unedited. Two PNGs include one additional pixel row at the
+browser frame boundary, 1180 × 821 for the dark thread and 1024 × 1025
+for the large-text recovery controls.
+
 The earlier frame uses the [original app source](https://github.com/Mischa-dev/agent-workspace/tree/046c9485f712ba1bd45146a9fe3a7a4c4bf7135f/apps/ios/Workspace.swiftpm/Sources).
-The current frames use the [updated source](https://github.com/Mischa-dev/agent-workspace/tree/ae837399733df57196b4f3f14616af29ae617b23/apps/ios/Workspace.swiftpm/Sources).
-Both large-text builds used a temporary copy changing only the scene root to
-`WindowGroup { WorkspaceView().environment(\.dynamicTypeSize, .accessibility5) }`.
-The regular build used the committed scene unchanged.
+The current frames use the [updated source](https://github.com/Mischa-dev/agent-workspace/tree/03350ad10437b5d83e935fd87703adb2b8a2bb2d/apps/ios/Workspace.swiftpm/Sources).
+The regular build used the committed scene unchanged. The large-text builds
+used temporary copies that changed only the scene root to
+`WindowGroup { WorkspaceView().environment(\.dynamicTypeSize, .accessibility5) }`
+or the equivalent with `.xxxLarge`. The earlier frame used `.accessibility5`.
 
 To repeat in a Cloud environment with the SwiftUI preview runner, build
-`Workspace.swiftpm/Sources` and the temporary large-text copy. Serve each
-build privately on a different loopback port. With the two servers running,
-from `apps/ios` substitute their ports in the following command.
+`Workspace.swiftpm/Sources` and both temporary copies. Serve each build
+privately on a different loopback port. Finish compiling before running
+Chromium. From `apps/ios`, substitute the regular, `.accessibility5` and
+`.xxxLarge` ports respectively.
 
 ```sh
-python3 -B tools/preview_checks.py --port 4326 --large-port 4327
+python3 -B tools/preview_checks.py --port 4331 --large-port 4332 --text-port 4333
 ```
 
 The [walkthrough](../tools/preview_checks.py) uses Python Playwright with
@@ -79,5 +95,7 @@ Chromium, blocks requests outside each local preview origin, and writes
 app frames to `.build/browser`. The reference run used preview runner 0.1.4,
 Playwright 1.62.0, Chromium 156, 1× scale and reduced motion. The script
 checks the rendered controls, counts posted replies separately from sidebar
-snippets and tests both choices for an expired confirmation. For the Apple
+snippets and tests both choices for an expired confirmation. To run one
+check, pass `--only compact`, `--only adaptive`, `--only accessibility` or
+`--only large_text` and the corresponding port. For the Apple
 verification path see [Unsigned Apple Simulator](../README.md#unsigned-apple-simulator).
