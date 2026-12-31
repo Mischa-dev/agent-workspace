@@ -127,6 +127,7 @@ private struct DemoMenu: View {
   let switchAccount: () -> Void
   @State private var confirmingReset = false
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     Menu {
@@ -176,11 +177,14 @@ private struct DemoMenu: View {
     } label: {
       if typeSize.isAccessibilitySize {
         Image(systemName: "ellipsis.circle")
+      } else if sizeClass == .regular {
+        Text("Demo · \(demo.account.rawValue)")
       } else {
         Text("Demo")
       }
     }
     .accessibilityLabel("Offline demo controls")
+    .accessibilityValue(demo.account.rawValue)
     .confirmationDialog(
       "Clear \(demo.account.rawValue)’s drafts and restore this sample?",
       isPresented: $confirmingReset,

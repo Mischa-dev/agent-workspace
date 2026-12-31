@@ -9,6 +9,8 @@ struct ChatView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var cache: Snapshot { demo.client.cache }
+  private var draft: Draft { demo.client.draft(in: room.id) }
+  private var showSavedDraft: Bool { !room.canPost && draft != Draft() }
   private var pending: [PendingSend] {
     demo.client.pending.filter { $0.write.input.conversationId == room.id }
   }
@@ -57,10 +59,15 @@ struct ChatView: View {
                 composing = true
               }
             }
-            if !room.canPost, !demo.client.draft(in: room.id).text.isEmpty {
+            if showSavedDraft {
               VStack(alignment: .leading, spacing: 6) {
                 Text("Saved draft").font(.subheadline.bold())
-                Text(demo.client.draft(in: room.id).text).textSelection(.enabled)
+                if let quote = cache.message(draft.replyToMessageId, in: room.id) {
+                  Quote(message: quote)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Replying to \(quote.author), \(quote.text)")
+                }
+                if !draft.text.isEmpty { Text(draft.text).textSelection(.enabled) }
               }
               .frame(maxWidth: .infinity, alignment: .leading)
               .padding()
@@ -76,7 +83,7 @@ struct ChatView: View {
         .scrollDismissesKeyboard(.interactively)
         .onAppear {
           if cache.timeline(room.id).last?.authorId == demo.client.viewer?.account
-            || !pending.isEmpty
+            || !pending.isEmpty || showSavedDraft
           {
             reader.scrollTo("latest", anchor: .bottom)
           }

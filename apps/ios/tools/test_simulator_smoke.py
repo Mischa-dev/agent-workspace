@@ -72,6 +72,35 @@ class SimulatorPreparationTests(unittest.TestCase):
             smoke.capture(Path("Workspace.app"), "runtime", "pad", "type")
         simctl.assert_called_once_with("create", "Workspace sample pad", "type", "runtime")
 
+    @patch.object(smoke.time, "sleep")
+    @patch.object(smoke, "output")
+    @patch.object(smoke, "simctl")
+    def test_check_the_launched_process_and_image_before_success(self, simctl, output, _sleep):
+        device = "00000000-0000-0000-0000-000000000456"
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "Workspace.app"
+            image = app.parent / "pad.png"
+            for executable, data in [("Workspace", b""), ("Other", b"sample"), ("Workspace", b"sample")]:
+                with self.subTest(executable=executable, data=data):
+                    image.write_bytes(data)
+                    output.return_value = f"{app}/{executable}"
+                    simctl.reset_mock()
+                    simctl.side_effect = [device, "", "", f"{smoke.APP_ID}: 34", "", "", ""]
+                    if executable == "Workspace" and data:
+                        report = smoke.capture(app, "runtime", "pad", "type")
+                        self.assertEqual(report, {"model": smoke.MODELS["pad"], "pid": 34,
+                                                  "image": image.name})
+                    else:
+                        with self.assertRaises(SystemExit):
+                            smoke.capture(app, "runtime", "pad", "type")
+                    output.assert_called_with("ps", "-p", "34", "-o", "comm=")
+                    self.assertEqual(simctl.call_args_list[-4:], [
+                        call("launch", device, smoke.APP_ID),
+                        call("io", device, "screenshot", str(image)),
+                        call("shutdown", device),
+                        call("delete", device),
+                    ])
+
 
 if __name__ == "__main__":
     unittest.main()

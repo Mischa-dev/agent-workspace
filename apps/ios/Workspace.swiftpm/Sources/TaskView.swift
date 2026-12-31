@@ -106,11 +106,15 @@ struct ConnectionBar: View {
             .font(.subheadline.weight(.medium))
           Spacer()
         }
-        Button("Reconnect") { demo.reconnect(now: Date()) }
-          .font(.subheadline.bold())
-          .frame(minHeight: 44)
-          .keyboardShortcut("r", modifiers: [.command, .shift])
-          .accessibilityHint("Updates are paused. Check for new messages and send queued messages.")
+        Button {
+          demo.reconnect(now: Date())
+        } label: {
+          Text("Reconnect").font(.subheadline.bold())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+        .accessibilityHint("Updates are paused. Check for new messages and send queued messages.")
       }
       .frame(maxWidth: .infinity)
       .padding(.horizontal)
