@@ -1,0 +1,119 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		D36200000000000000000001 /* Project */ = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; };
+			buildConfigurationList = D36200000000000000000009;
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = D36200000000000000000002;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D36200000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (D36200000000000000000006);
+		};
+		D36200000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				D36200000000000000000003 /* Playground sources */,
+				D36200000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D36200000000000000000003 /* Playground sources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Workspace.swiftpm/Sources;
+			sourceTree = "<group>";
+		};
+		D36200000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (D36200000000000000000005 /* Workspace.app */);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D36200000000000000000005 /* Workspace.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = Workspace.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		D36200000000000000000006 /* Workspace */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D3620000000000000000000A;
+			buildPhases = (
+				D36200000000000000000007 /* Sources */,
+				D36200000000000000000008 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (D36200000000000000000003 /* Playground sources */);
+			name = Workspace;
+			productName = Workspace;
+			productReference = D36200000000000000000005 /* Workspace.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D36200000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D36200000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D36200000000000000000009 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D3620000000000000000000B);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3620000000000000000000A /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (D3620000000000000000000C);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3620000000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		D3620000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = example.workspace.offline;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+	};
+	rootObject = D36200000000000000000001 /* Project */;
+}
