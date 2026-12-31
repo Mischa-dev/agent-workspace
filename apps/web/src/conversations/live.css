@@ -2,7 +2,9 @@
    the steps behind it, and how a message sent meanwhile reaches it. */
 
 .aw-live__line {
+  container-type: inline-size;
   display: flex;
+  align-self: stretch;
   align-items: center;
   gap: var(--space-2);
   min-height: 24px;
@@ -50,6 +52,13 @@ button.aw-live__toggle:hover .aw-live__doing {
   flex: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Keep “Needs your answer” and Stop readable together on a narrow line. */
+@container (max-width: 19rem) {
+  .aw-live__line.is-waiting .aw-live__facts {
+    display: none;
+  }
 }
 
 .aw-live__error {

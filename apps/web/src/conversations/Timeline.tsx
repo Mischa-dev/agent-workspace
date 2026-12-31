@@ -755,19 +755,20 @@ function NotesFold({ children, entries }: { children: ReactNode; entries: readon
 function WorkFold({
   children,
   entries,
-  live,
   name,
+  state,
 }: {
   children: ReactNode
   entries: readonly ConversationTimelineEntry[]
-  live: boolean
   name: string
+  state: WorkState
 }) {
   const location = useLocation()
   const linked = entries.some((entry) => entry.message && location.hash === `#message-${entry.message.id}`)
   const [chosen, setChosen] = useState<boolean | null>(linked ? true : null)
   if (linked && chosen !== true) setChosen(true)
-  const open = chosen ?? live
+  const open = chosen ?? (state !== 'past')
+  const title = state === 'updates' ? `Updates from ${name}` : state === 'working' ? `${name} is working` : `${name} worked`
   const first = entries[0]
   const last = entries[entries.length - 1]
   const from = formatTime(first.createdAt)
@@ -776,9 +777,9 @@ function WorkFold({
   return (
     <div className={open ? 'aw-work is-open' : 'aw-work'} data-part="agent-work">
       <button aria-expanded={open} className="aw-work__toggle" onClick={() => setChosen(!open)} type="button">
-        <span className="aw-work__icon">{live ? <Dots /> : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />}</span>
+        <span className="aw-work__icon">{state === 'working' ? <Dots /> : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />}</span>
         <span className="aw-work__line">
-          <span className="aw-work__title">{live ? `${name} is working` : `${name} worked`}</span>
+          <span className="aw-work__title">{title}</span>
           <span className="aw-work__meta">
             {' · '}
             {countLabel(entries.length, 'step')}
@@ -805,16 +806,20 @@ function workOwner(entry: ConversationTimelineEntry): string | null {
 /** How long after its last interim message an agent still reads as working. */
 const INTERIM_LIVE_MS = 10 * 60 * 1000
 
-/**
- * Whether the newest work fold is work going on: a run's steps while that
- * run is the active one, an agent's interim messages while the last is
- * recent (its answer ends the fold).
- */
-function stillWorking(run: { entries: ConversationTimelineEntry[]; work: string | null } | null, activeRunId: string | null): boolean {
-  if (!run?.work) return false
-  if (run.work.startsWith('run:')) return activeRunId !== null && run.work === `run:${activeRunId}`
+type WorkState = 'working' | 'updates' | 'past'
+
+/** An answer on screen owns the working line. Its updates stay open.
+ * Only fall back to the age of a note when the claim doesn't tell us. */
+function workState(
+  run: { entries: ConversationTimelineEntry[]; work: string | null } | null,
+  activeRunId: string | null,
+  interim: WorkState | undefined,
+): WorkState {
+  if (!run?.work) return 'past'
+  if (run.work.startsWith('run:')) return activeRunId !== null && run.work === `run:${activeRunId}` ? 'working' : 'past'
+  if (interim) return interim
   const last = run.entries[run.entries.length - 1]
-  return Date.now() - new Date(last.createdAt).getTime() < INTERIM_LIVE_MS
+  return Date.now() - new Date(last.createdAt).getTime() < INTERIM_LIVE_MS ? 'working' : 'past'
 }
 
 /** Day dividers, the New line and Slack-style grouping for a run of timeline entries. */
@@ -826,6 +831,7 @@ export function TimelineEntries({
   firstUnreadSequence,
   foldNotes = true,
   foldWork = true,
+  interim,
   notes,
   onOpenHistory,
   renderEditor,
@@ -851,6 +857,8 @@ export function TimelineEntries({
   foldNotes?: boolean
   /** Fold an agent's interim messages and run steps into one box (layout part `talk.agent_work`). */
   foldWork?: boolean
+  /** How the newest interim notes relate to a live or settled answer. */
+  interim?: WorkState
   /** Lines that stand among the messages by when they happened, oldest first. */
   notes?: readonly TimelineNote[]
   onOpenHistory?: (message: ConversationMessage) => void
@@ -868,7 +876,7 @@ export function TimelineEntries({
   let newShown = false
   // The run of notes or of one agent's work being folded, and its rows.
   let run: { entries: ConversationTimelineEntry[]; rows: ReactNode[]; work: string | null } | null = null
-  const closeRun = (live = false) => {
+  const closeRun = (state: WorkState = 'past') => {
     if (!run) return
     const first = run.entries[0]
     if (run.work === null) {
@@ -883,7 +891,7 @@ export function TimelineEntries({
     } else {
       const name = first.message?.author.displayName ?? (first.workerEvent ? agentName?.(first.workerEvent.agentRunId) : undefined) ?? 'The agent'
       rows.push(
-        <WorkFold entries={run.entries} key={`work-${first.id}`} live={live} name={name}>
+        <WorkFold entries={run.entries} key={`work-${first.id}`} name={name} state={state}>
           {run.rows}
         </WorkFold>,
       )
@@ -983,7 +991,7 @@ export function TimelineEntries({
   }
   placeNotes(Number.POSITIVE_INFINITY)
   // Work still going on is the newest thing here: it stays open to watch.
-  closeRun(stillWorking(run, activeRunId))
+  closeRun(workState(run, activeRunId, interim))
   return <>{rows}</>
 }
 

@@ -303,6 +303,7 @@ export function ThreadPanel({
             foldWork={workFolded}
             foldNotes={!timeline?.conversation.workingNotes}
             firstUnreadSequence={unread.firstUnreadSequence}
+            interim={agents.interim}
             notes={agents.notes}
             onOpenHistory={messageActions.openHistory}
             renderEditor={messageActions.editorFor}

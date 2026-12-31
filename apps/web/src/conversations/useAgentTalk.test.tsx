@@ -63,6 +63,7 @@ function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ..
   replies?: ReplyRequest[]
   questions?: ConversationRequest[]
   send?: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
+  openThreadId?: string | null
   showsAnswers?: boolean
   showsModes?: boolean
 }) {
@@ -113,6 +114,18 @@ describe('useAgentTalk', () => {
     expect(screen.getByText('Read the notes')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Stop Rook' }))
     expect(stopReplyRequest).toHaveBeenCalledWith('r-1')
+  })
+
+  it('leaves the working line to the open thread and keeps other messages’ statuses in the channel', () => {
+    const replies = [
+      answering({ threadId: 't-1', answersIn: 't-1' }),
+      answering({ id: 'r-2', messageId: 'm-2', threadId: 't-2', answersIn: 't-2' }),
+    ]
+    const { unmount } = show(<Chat replies={replies} openThreadId="t-1" />)
+    expect(screen.getByText('m-2')).toBeVisible()
+    unmount()
+    show(<Chat replies={replies} openThreadId="t-1" showsAnswers={false} />)
+    expect(screen.getByText('m-1,m-2')).toBeVisible()
   })
 
   it('writes an answer where it will be posted, and keeps one that names nobody to its line until there are words', () => {

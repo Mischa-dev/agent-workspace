@@ -116,7 +116,7 @@ export function LiveAnswer({
         <span className="visually-hidden" role="status">
           {`${agent.displayName}: ${doing}`}
         </span>
-        <div className="aw-live__line" data-part="live-status">
+        <div className={asks ? 'aw-live__line is-waiting' : 'aw-live__line'} data-part="live-status">
           {now.steps.length ? (
             <button aria-controls={steps} aria-expanded={open} className="aw-live__toggle" onClick={() => setOpen(!open)} type="button">
               {line}
