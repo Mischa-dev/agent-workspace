@@ -19,11 +19,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: {persist-credentials: false, ref: 03da8fe2a23830cc743b6a504b197d6ec3dea281, path: reviewed}
+        with: {persist-credentials: false, ref: 49632609c3fb3cea954a8e1357c2d521f4eb24cb, path: reviewed}
       - name: Reviewed smoke script on the patched app
         run: python3 reviewed/apps/ios/tools/simulator_smoke.py --runtime 18.5
       - name: Keep the captures
-        run: mkdir out && cp reviewed/apps/ios/.build/simulator-*/{phone,pad}.png reviewed/apps/ios/.build/simulator-*/launch.json out/
+        if: always()
+        run: |
+          mkdir out
+          cd reviewed/apps/ios/.build/simulator-*
+          cp *.png launch.json "$GITHUB_WORKSPACE/out/" || true
+          for f in phone pad; do xcrun xcresulttool export attachments --path $f.xcresult --output-path "$GITHUB_WORKSPACE/out/$f-shots" || true; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: sim-try, path: out, retention-days: 3}
