@@ -2,7 +2,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { blockMenu } from './blockMenu'
-import { blockAtIndex, deleteBlock, duplicateBlock, headingsOf, moveBlock, positionOfBlock, shapeOf, topBlockAt, turnInto } from './blocks'
+import { blockAtIndex, deleteBlock, duplicateBlock, headingsOf, indexOfMarked, moveBlock, positionOfBlock, shapeOf, topBlockAt, turnInto } from './blocks'
 import { pageExtensions } from './schema'
 import { slashMatches, slashQueryAt, type SlashItem } from './slash'
 
@@ -46,6 +46,12 @@ const shape = (page: Editor) => {
   const lines: string[] = []
   page.state.doc.forEach((node) => lines.push(`${node.type.name}:${String(node.attrs.id ?? '')}:${node.textContent}`))
   return lines
+}
+
+/** What saving does to a new block at `index`: gives it an id, and changes nothing else. */
+const save = (page: Editor, index: number, id: string) => {
+  const at = blockAtIndex(page.state.doc, index)
+  if (at) page.view.dispatch(page.state.tr.setNodeMarkup(at.position, undefined, { ...at.node.attrs, id }))
 }
 
 describe('a page’s blocks', () => {
@@ -125,6 +131,32 @@ describe('a page’s blocks', () => {
     deleteOne()
     expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph::!Three'])
     expect(gone).toBe(2)
+  })
+
+  it('acts on a new block whose save lands while its menu is open', () => {
+    const page = open([paragraph('a', 'One'), paragraph(null, 'Two'), paragraph('c', 'Three')])
+    let gone = 0
+    const pick = (index: number, label: string) => {
+      const items = blockMenu(page, index, { onCopyLink: () => undefined, onGone: () => (gone += 1) })
+      return () => {
+        const item = items.find((entry) => 'label' in entry && entry.label === label)
+        if (item && 'onSelect' in item) item.onSelect?.()
+      }
+    }
+    const moveTwo = pick(1, 'Move up')
+    save(page, 1, 'b')
+    moveTwo()
+    expect(shape(page)).toEqual(['paragraph:b:Two', 'paragraph:a:One', 'paragraph:c:Three'])
+    expect(gone).toBe(0)
+  })
+
+  it('doesn’t guess between two new blocks that say the same, saved together', () => {
+    const page = open([paragraph('a', 'One'), paragraph(null, 'Same'), paragraph(null, 'Same')])
+    const mark = { id: null, node: page.state.doc.child(1), doc: page.state.doc }
+    save(page, 1, 'b')
+    expect(indexOfMarked(page.state.doc, mark)).toBe(1)
+    save(page, 2, 'c')
+    expect(indexOfMarked(page.state.doc, mark)).toBeNull()
   })
 
   it('turns a line into a heading and back with its id', () => {
