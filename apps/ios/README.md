@@ -1,120 +1,133 @@
 # Workspace for iPhone and iPad · offline sample (AWD-362)
 
-Open **Workspace.swiftpm** as an app playground in Swift Playgrounds or Xcode
-with iOS 17 or later support. The sample opens in **Trail maps**. All names,
-messages and tasks are invented. There is no network client, account setup,
-persistent storage, telemetry or package download. Closing the app or
-confirming **Demo → Reset sample** discards the changes.
+Open [Workspace.swiftpm](Workspace.swiftpm) as an app playground in Swift
+Playgrounds or Xcode with iOS 17 or later support. It starts in **Trail maps**
+as Robin. The project, people, agents, messages and tasks are local fixtures.
+There is no sign-in, network client, persistent storage, telemetry or package
+download. Quitting discards everything. **Demo → Reset sample** asks before
+resetting only the active sample.
 
-The app uses SwiftUI for navigation, reading, replying and task edits. A
-regular-width window has a project and DM sidebar with a detail stack. A
-compact window has separate Chats and Tasks histories. Resize the window
-mid-reply to try the same draft and route in both layouts. At accessibility
-text sizes the Demo menu uses the ellipsis button, and Send or Queue moves
-below the field. The playground and the simulator target use exactly the
-same [source files](Workspace.swiftpm/Sources).
+[Browse the phone and tablet previews](Preview/README.md) or
+[compare the native and hybrid options, feature gaps and install paths](PLAN.md).
+The previews run a SwiftUI subset in a browser. Apple SDK and device checks
+are still open.
 
-## Try it
+## Try the app
 
-1. Read Pico’s short answer and tap the quoted question to find its source.
-   Reply to Pico, type a draft and switch to the Pico DM. The draft stays in
-   Trail maps. Cancel the quote to keep the text. Send with the button or
-   Command-Return.
-2. Follow the print request to **Ridge map proof** and **FG-12**. Choose
-   **Review** and go back. The thread, parent message and task list should
-   agree. **Press notices** and **Select a paper stock** are read-only.
-3. Choose **Demo → Next agent update** once. Pico answers while Lumen is
-   still working. Step again to finish the second check. Open the thread
-   for their findings. **Field notes** shows waiting and failed requests.
-4. **Pause updates**, queue a message and try to change a task. Task edits
-   wait for a connection. **Reconnect** should show one copy of the message.
-5. Enable **Lose next send confirmation** and send another message. The
-   local fixture saves it while the client shows *Waiting for confirmation*.
-   Reconnect to reconcile the saved row without adding a second one.
+The **Demo** menu becomes an ellipsis at accessibility text sizes. Each
+step below can start from a reset Robin sample.
 
-## Run the portable tests
+1. **Keep your place.** Tap the quote in Pico's reply to jump to its source.
+   Reply to Pico and type a draft. Cancel the quote to keep the text. Follow
+   **Ridge map proof**, start a separate reply and go back to Chats. Reopen
+   it from **Unfinished replies**. A narrow window has independent Chats and
+   Tasks histories. A wide window has a sidebar. Resize mid-reply.
+2. **Track work.** Choose **Demo → Next agent update**. Pico answers while
+   Lumen is still working. Repeat to see both findings in the thread.
+   Follow **FG-12**, change the status to **Review** and check the thread,
+   parent and task list. A paused connection disables task changes.
+   **Field notes** has a waiting and a failed request.
+3. **Switch accounts.** Leave a quoted draft in **Trail maps**. Switch to
+   Jules. Only **Print studio**, its tasks and the Reed DM should appear.
+   Post in **Bindery**. Switching back restores Robin's quote, draft and
+   route. **Press notices** and **Select a paper stock** are read-only for
+   both samples.
+4. **Recover an unsent reply.** Pause updates, quote Pico, type and tap
+   **Queue**. Start a second draft. Choose **Reconnect read-only**. Both
+   entries remain visible. **Restore posting** leaves the first reply on
+   hold. Use **Send now**, or **Dismiss** and confirm discarding that local
+   copy. **Edit** is available when the composer is empty. Losing read
+   access entirely evicts the room, its messages, drafts and queued sends.
+5. **Check delivery.** Enable **Lose next send confirmation**, then send.
+   Normal **Reconnect** reconciles one saved message. Repeat and choose
+   **Reconnect after 24 hours** to simulate losing the receipt and event
+   history. Inspect the chat first. **Dismiss** leaves the posted message
+   intact. **Send again → Send as new** deliberately risks a duplicate.
 
-From the repository root with Swift 5.9 or later on Linux or macOS, run
+| Shortcut | Action |
+| --- | --- |
+| ⌘ Return | Send, or queue while updates are paused |
+| ⌘ . | Cancel the quote and keep the draft |
+| ⇧ ⌘ R | Reconnect while paused |
+
+## Portable verification
+
+From the repository root with Swift 6.4 and Python 3, run
 
 ```sh
 cd apps/ios
-swift test
-swift test -c release
+tools/check-core.sh
 ```
 
-The outer [Swift package](Package.swift) builds the app’s [core](Workspace.swiftpm/Sources/Core)
-without SwiftUI. Run the tests in this checkout because two contract tests
-read the [v2 operations](../../docs/api/v2.openapi.json) and the web client’s
-[synthetic events](../web/src/realtime/live/fixtures/chat-burst.jsonl).
-To copy just the app playground, run this in `apps/ios` after committing.
+This parses all app sources, type-checks the [core](Workspace.swiftpm/Sources/Core)
+in Swift 6 mode, checks formatting, exercises the simulator preparation
+script with synthetic command results, and runs debug and release tests.
+Coverage measures **core source lines only**. Use `swift test` or
+`swift test -c release` for an individual build. The outer [package](Package.swift)
+does not import SwiftUI. Run tests inside this checkout because they read
+the [v2 schema](../../docs/api/v2.openapi.json), the web app's
+[synthetic events](../web/src/realtime/live/fixtures/chat-burst.jsonl)
+and the [simulator project](Workspace.xcodeproj/project.pbxproj).
+
+To copy the committed playground from `apps/ios`, run
 
 ```sh
 mkdir -p .build
 git archive --format=zip -o .build/Workspace.swiftpm.zip HEAD Workspace.swiftpm
 ```
 
-## Verify both layouts in Simulator
+Extract the archive and open the whole `Workspace.swiftpm` folder.
 
-On a Mac with Xcode 16 or later selected and an iOS 17 or newer Simulator
-runtime installed, run the following from `apps/ios`. The small Xcode
-project is a simulator-only build target. It uses no team or signing profile.
+## Unsigned Apple Simulator
 
-```sh
-xcodebuild -project Workspace.xcodeproj -target Workspace \
-  -configuration Debug -sdk iphonesimulator ONLY_ACTIVE_ARCH=NO \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-  SYMROOT="$PWD/.build/simulator" OBJROOT="$PWD/.build/sim-objects" \
-  CONFIGURATION_BUILD_DIR="$PWD/.build/simulator-app" build
-xcrun simctl list devices available
-```
-
-Pick one iPhone and one iPad UDID from that list. Replace both placeholders
-below with the chosen simulator IDs and run the block after a successful build.
+On a Mac with Xcode 16.4 and an installed iOS 18.5 simulator runtime, run
+from `apps/ios` at the exact revision under review. Select the local Xcode
+installation if its path differs.
 
 ```sh
-phone="IPHONE_UDID"
-pad="IPAD_UDID"
-app="$PWD/.build/simulator-app/Workspace.app"
-open -a Simulator
-for id in "$phone" "$pad"; do
-  xcrun simctl bootstatus "$id" -b &&
-  xcrun simctl install "$id" "$app" &&
-  xcrun simctl launch --terminate-running-process "$id" example.workspace.offline || break
-done
+export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+xcodebuild -version
+xcrun simctl list runtimes
+python3 tools/simulator_smoke.py --runtime 18.5
 ```
 
-Repeat the walkthrough on both. Check the keyboard and back gestures,
-rotate the iPad and resize to a narrow window while editing. Try dark mode,
-Reduce Motion and accessibility text sizes. With VoiceOver, check that each
-agent’s name, status and progress are readable separately and the reply,
-send, queue and reconnect controls have meaningful names. Once the desired
-screens are visible, capture them with
+The [smoke script](tools/simulator_smoke.py) builds the same
+[Swift files](Workspace.swiftpm/Sources) once with signing disabled.
+It creates a temporary iPhone 16 and iPad Pro 11-inch (M4), one at a time.
+It installs and launches the sample, captures the screen, checks the
+process is still running, then shuts down and deletes just the device it
+created. Inspect `phone.png`, `pad.png` and `launch.json` in the printed
+`.build/simulator-…` directory. Reject a blank or stuck launch screen even
+if the script passes. A successful launch still leaves interaction testing open.
 
-```sh
-xcrun simctl io "$phone" screenshot .build/phone.png
-xcrun simctl io "$pad" screenshot .build/pad.png
-```
+For hands-on checks open `Workspace.xcodeproj` in Xcode and run the Workspace
+target on an iPhone and iPad **simulator**. Repeat the walkthrough above.
+Check back gestures, software keyboard avoidance, hardware shortcuts, pointer,
+rotation, narrow windows, dark mode and Reduce Motion. At the largest text
+size, verify the full room and thread headings and reachable recovery actions.
+With VoiceOver, check agent names, independent states and progress, quoted
+sources, the selected task status, and focus after editing or cancelling.
+Record Xcode and runtime versions, screenshots and any failures.
 
-The Linux tests and browser preview leave the Apple SDK build, opening the
-playground on the target iPad, accessibility checks and device acceptance
-outstanding. The sample cannot establish live reply behavior for AWD-369.
+The [workflow](../../.github/workflows/ios.yml) runs Linux checks on relevant
+public pull requests. Its 20-minute macOS job requires a manual dispatch
+whose reviewed SHA matches the selected ref, after the portable checks pass.
+GitHub requires the workflow on the [default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+before manual execution. Verify the [runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+and [cost boundaries](PLAN.md#cost-and-install-boundaries) first.
+No images or builds are uploaded by this workflow. Use a local Mac to
+retain launch captures. No device signing, account setup or deployment
+is part of this path.
 
-## Boundaries for a connected client
+## Delivery boundaries
 
-- `OfflineDemo` holds the committed sample separately from the client cache.
-  `Workspace` consumes a draft once, keeps the same immutable input and
-  `Idempotency-Key` for retries, and stops automatic retries after 24 hours
-  from the first attempt or on clock reversal. It never deduplicates by text.
-- On [resume](../../docs/contracts/live.md), apply membership losses, refetch
-  authorized rows and use the returned position. Drain all pages before
-  retrying. For `message.created`, match `clientMessageId`, owner, author
-  and conversation to a saved row. A full resync uses the original write
-  receipt when no event is available. Restricted threads inherit their root.
-  Progress belongs to one request, agent and claim generation.
-- Task status uses the supplied workflow, direct-edit capability and
-  `expectedVersion`. The sample has no proposal flow. The server must
-  decide permissions for every real read and write.
-- A connected version still needs generated operation types, a revocable
-  device session accepted by [live ticket and resume](../server/src/realtime/contract/http.rs),
-  Keychain storage, a durable account-scoped outbox and cache eviction on
-  sign-out or lost access. Push and document editors are outside this slice.
+[OfflineDemo](Workspace.swiftpm/Sources/Core/OfflineDemo.swift) keeps a
+separate committed sample. [Workspace](Workspace.swiftpm/Sources/Core/Workspace.swift)
+consumes a draft once and reuses its immutable input and idempotency key
+for eligible retries. Reconciliation waits for an authorized refresh and
+the end of [resume](../../docs/contracts/live.md) pagination. A matching
+event needs the current owner, author, conversation, client key and a
+visible message. Text equality never identifies a send. Automatic retries
+stop at 24 hours from the first attempt or on clock reversal. An explicit
+new send gets a new key. Real access decisions, durable storage and live
+reply acceptance for AWD-369 remain open.
