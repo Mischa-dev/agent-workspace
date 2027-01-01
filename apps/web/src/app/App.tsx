@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
+import { OpeningWorkspace } from '../auth/SessionBoundary'
 import { offlineOwner } from '../data/offlinePointer'
 import { ThemeProvider } from '../theme/ThemeProvider'
 import { appRoutes } from './routes'
@@ -64,7 +65,7 @@ export function App() {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        {restored ? <RouterProvider router={router} /> : null}
+        {restored ? <RouterProvider router={router} /> : <OpeningWorkspace />}
       </QueryClientProvider>
     </ThemeProvider>
   )

@@ -3,7 +3,6 @@ import { useLocation } from 'react-router-dom'
 
 import { legacyPathOf, spaceHref } from '../app/href'
 import { useProjectConversationSidebar } from '../conversations/hooks'
-import { usePrefetchTimeline } from '../conversations/prefetchTimeline'
 import type { SidebarThread } from '../conversations/types'
 import { useProjectExperience } from '../experience/layout'
 import { rowLabel } from '../modules/registry'
@@ -44,7 +43,6 @@ export function ProjectPlaces({
   const experience = useProjectExperience(project.id)
   const chat = experience.shows('area.chat')
   const threads = experience.shows('talk.threads')
-  const prefetch = usePrefetchTimeline()
   const expandSelected = new URLSearchParams(location.search).get('threads') === 'all'
   // Not asked for where Channels is off, which answers "turned off" there
   // (AWD-97); the project says so before the layout loads.
@@ -84,7 +82,6 @@ export function ProjectPlaces({
               icon={channel.private ? 'lock' : 'hash'}
               key={channel.id}
               label={channel.name}
-              onIntent={() => prefetch(project.id, channel.id)}
               onNavigate={onNavigate}
               to={`${base}/chat/${encodeURIComponent(channel.id)}`}
               unread={channel.unread && !channel.muted}

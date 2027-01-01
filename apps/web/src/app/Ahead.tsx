@@ -7,7 +7,7 @@ import { useDirectOverview } from '../direct/api'
 import { homeQueries } from '../projects/homeQueries'
 import { workspaceProjectsQuery } from '../projects/hooks'
 import { workspaceHref } from './href'
-import { warmLinks, warmPage } from './warm'
+import { canReadAhead, warmLinks, warmPage } from './warm'
 import { useWorkspace } from './workspace'
 
 /** The chats someone is most likely to open next: enough to cover a glance down the list. */
@@ -36,6 +36,7 @@ export default function Ahead() {
   const chats = direct?.conversations.slice(0, TOP_CHATS).map((conversation) => conversation.id).join(' ') ?? ''
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (!canReadAhead()) return
       for (const id of chats.split(' ').filter(Boolean)) prefetchTimeline(projectId, id)
     }, SETTLE_MS)
     return () => window.clearTimeout(timer)
@@ -45,11 +46,13 @@ export default function Ahead() {
   const workspaceId = workspace?.id ?? null
   useEffect(() => {
     if (!slug) return
+    let current = true
     const timer = window.setTimeout(() => {
       const readAt = queryClient.getQueryState(homeQueries.working.queryKey)?.dataUpdatedAt ?? 0
       if (Date.now() - readAt < HOME_FRESH_MS) return
       // Its reads come back together; each query below is handed its own.
-      void warmPage(workspaceHref(slug)).then(() => {
+      void warmPage(workspaceHref(slug)).then((opened) => {
+        if (!opened || !current || !canReadAhead()) return
         const once = { staleTime: HOME_FRESH_MS, retry: false }
         void queryClient.prefetchInfiniteQuery({ ...homeQueries.needsYou, ...once })
         void queryClient.prefetchQuery({ ...homeQueries.working, ...once })
@@ -59,7 +62,10 @@ export default function Ahead() {
         void queryClient.prefetchQuery({ ...workspaceProjectsQuery(workspaceId), ...once })
       })
     }, SETTLE_MS)
-    return () => window.clearTimeout(timer)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
   }, [queryClient, slug, workspaceId])
 
   return null

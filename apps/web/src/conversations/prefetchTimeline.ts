@@ -1,7 +1,5 @@
-// Speed (C2.29): a conversation's latest messages are fetched when a
-// pointer rests on its sidebar row or the row takes focus, so opening it
-// shows them at once. The timeline code loads only then, so the shell
-// stays small; a timeline already cached and fresh isn't fetched again.
+// Idle reads of recent chats. Pointing at any link, including a channel,
+// already asks for its timeline in the page's one start request (app/warm).
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 
