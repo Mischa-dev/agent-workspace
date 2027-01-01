@@ -71,13 +71,27 @@ async function seed(browser: Browser, page: Page) {
 // deltas and never reset shared counters.
 function statementCount() {
   if (!process.env.E2E_STATEMENTS) return null
-  const [statements, pages] = sql(`
+  const [statements, pages, evictions, reset] = sql(`
     SELECT coalesce(sum(calls), 0),
            coalesce(sum(calls) FILTER (WHERE query LIKE 'SELECT record.id,% AS group_key,% AS keys FROM %'
-                                       OR query LIKE 'SELECT id, group_key, group_label, keys% FROM (SELECT %position_in_group%'), 0)
+                                       OR query LIKE 'SELECT id, group_key, group_label, keys% FROM (SELECT %position_in_group%'), 0),
+           (SELECT dealloc FROM pg_stat_statements_info),
+           (SELECT extract(epoch FROM stats_reset) FROM pg_stat_statements_info)
     FROM pg_stat_statements
     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())`).split('|').map(Number)
-  return { statements, pages }
+  return { statements, pages, evictions, reset }
+}
+
+function statementDelta(before: ReturnType<typeof statementCount>) {
+  const after = statementCount()
+  if (!before || !after) return { statements: null, pages: null }
+  // A busy cluster may have discarded counters between samples. A
+  // negative or partial count would make the comparison misleading.
+  if (before.evictions !== after.evictions || before.reset !== after.reset) {
+    expect.soft(false, 'SQL counters reset or evicted. Use an isolated cluster with a higher pg_stat_statements.max.').toBe(true)
+    return { statements: null, pages: null }
+  }
+  return { statements: after.statements - before.statements, pages: after.pages - before.pages }
 }
 
 type Surface = { name: string; path: string; selector: string; text?: string }
@@ -114,10 +128,13 @@ async function visit(page: Page, surface: Surface) {
   page.off('request', watch)
   const frame = await shown.jsonValue()
   if (!frame) throw new Error('No visible frame')
-  const after = statementCount()
+  const counts = statementDelta(before)
   const data = await page.evaluate(() => ({
     start: performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname === '/api/v1/start')
       .map((e) => ({ bytes: (e as PerformanceResourceTiming).decodedBodySize, end: Math.round(e.startTime + e.duration) })),
+    scripts: performance.getEntriesByType('resource').filter((e) => /\.js$/.test(new URL(e.name).pathname)).length,
+    taskBundles: performance.getEntriesByType('resource').filter((e) => /\/WorkItems?(Board|Page)-.*\.js$/.test(e.name))
+      .map((e) => ({ name: e.name.split('/').at(-1), start: Math.round(e.startTime), end: Math.round(e.startTime + e.duration) })),
     fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0),
     longTasks: performance.getEntriesByName('long-task').length,
   }))
@@ -127,8 +144,7 @@ async function visit(page: Page, surface: Surface) {
   const starts = waterfall.filter(({ path }) => path.startsWith('/api/v1/start?') && !path.includes('&from=')).length
   const sample = {
     name: surface.name, width: page.viewportSize()?.width, ...frame, ...data, starts,
-    statements: before && after ? after.statements - before.statements : null,
-    pages: before && after ? after.pages - before.pages : null,
+    ...counts,
     extras, waterfall,
   }
   console.log(JSON.stringify({ ...sample, waterfall: undefined }))
@@ -152,6 +168,39 @@ async function visit(page: Page, surface: Surface) {
     expect.soft(extras.filter(({ path }) => /\/(timeline|threads|pins|notification-level|scheduled-messages|message_draft_list|dm_standing_get)\b/.test(path)), view).toEqual([])
   }
   return sample
+}
+
+// A list-to-board switch already knows the project and workflow. Measure
+// it independently from a cold link, using the narrow toolbar when present.
+async function switchToBoard(page: Page, list: string) {
+  await page.goto(list, { waitUntil: 'commit' })
+  await expect(page.locator('[data-row-key]').first()).toBeVisible()
+  const options = page.getByRole('button', { name: 'View options' })
+  if (await options.isVisible()) await options.click()
+  const board = page.getByRole('radiogroup', { name: 'View', exact: true }).getByRole('radio', { name: 'Board' })
+  await board.evaluate((button) => button.addEventListener('click', () => performance.mark('switch'), { once: true }))
+  const reads: string[] = []
+  const watch = (request: Request) => {
+    const url = new URL(request.url())
+    if (request.method() === 'GET' && /\/work-items(?:\/|$)/.test(url.pathname)) reads.push(url.pathname + url.search)
+  }
+  page.on('request', watch)
+  const before = statementCount()
+  await board.click()
+  const shown = await page.waitForFunction(() => {
+    const card = document.querySelector('.aw-tcard[data-drag-id]')?.getBoundingClientRect()
+    if (!card || !card.width || !card.height || card.top >= innerHeight || card.left >= innerWidth) return false
+    return Math.round(performance.measure('board-switch', 'switch').duration)
+  })
+  page.off('request', watch)
+  const ms = Number(await shown.jsonValue())
+  const { pages } = statementDelta(before)
+  const width = page.viewportSize()!.width
+  console.log('Board switch', width, ms, 'ms', reads.length, 'reads', pages, 'page queries')
+  expect.soft(reads, 'switch from List to Board').toEqual([expect.stringContaining('/work-items/board?')])
+  if (pages !== null) expect.soft(pages, 'board switch page queries').toBe(1)
+  expect.soft(ms, 'switch from List to Board').toBeLessThan(1000)
+  return { ms, reads, pages }
 }
 
 // Navigate via the sidebar or the phone's bottom bar. The browser's clock
@@ -220,13 +269,16 @@ test('first visible content and request waterfall across the workspace', async (
   for (const viewport of sizes) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block', storageState: storageStatePath, isMobile: viewport.width < 860, hasTouch: viewport.width < 1200 })
     await context.addInitScript(() => {
+      performance.setResourceTimingBufferSize(2000)
       new PerformanceObserver((entries) => {
         for (const task of entries.getEntries()) performance.mark('long-task', { startTime: task.startTime })
       }).observe({ type: 'longtask', buffered: true })
     })
     const tab = await context.newPage()
     const selectionMs = []
+    let boardSwitch
     for (const surface of surfaces) {
+      if (surface.name === 'home') boardSwitch = await switchToBoard(tab, space('/tasks?view=list'))
       const sample = await visit(tab, surface)
       samples.push(sample)
       if (surface.name === 'board') {
@@ -255,7 +307,7 @@ test('first visible content and request waterfall across the workspace', async (
       }
     }
     const home = await returnHome(tab)
-    interactions.push({ width: viewport.width, selectionMs, home })
+    interactions.push({ width: viewport.width, selectionMs, boardSwitch, home })
     await context.close()
   }
   await test.info().attach('first screens', { body: JSON.stringify({ samples, interactions }, null, 2), contentType: 'application/json' })
