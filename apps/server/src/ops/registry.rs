@@ -209,7 +209,7 @@ pub fn schema_of<T: JsonSchema + 'static>() -> Value {
 }
 
 /// Descriptions come from doc comments, which cite the plan's slices
-/// ("(K3.5)", "(T1.17, `formula`)"). Those name pages an agent or someone
+/// and tasks ("(K3.5)", "(T1.17, `formula`)", "(AWD-66)"). Those name pages an agent or someone
 /// reading the API document can't follow, so they are taken out of what
 /// is published; the comments keep them.
 struct PlanIds {
@@ -220,9 +220,9 @@ struct PlanIds {
 impl PlanIds {
     fn new() -> Self {
         Self {
-            alone: regex_lite::Regex::new(r"[ \n]\([A-Z][0-9]{1,2}\.[0-9]{1,3}\)")
+            alone: regex_lite::Regex::new(r"[ \n]\((?:[A-Z][0-9]{1,2}\.[0-9]{1,3}|AWD-[0-9]+)\)")
                 .expect("plan id pattern"),
-            leading: regex_lite::Regex::new(r"\([A-Z][0-9]{1,2}\.[0-9]{1,3}[;,]\s+")
+            leading: regex_lite::Regex::new(r"\((?:[A-Z][0-9]{1,2}\.[0-9]{1,3}|AWD-[0-9]+)[;,]\s+")
                 .expect("plan id pattern"),
         }
     }
@@ -445,6 +445,11 @@ mod tests {
             (
                 "whiteboard or record\n(C1.28): on things",
                 "whiteboard or record: on things",
+            ),
+            ("The layout in use (AWD-66).", "The layout in use."),
+            (
+                "A key, such as AWD-12 (or AWD-12, AWD-13)",
+                "A key, such as AWD-12 (or AWD-12, AWD-13)",
             ),
             // Not plan ids: a version, a protocol, a key.
             (
