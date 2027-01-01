@@ -20,15 +20,21 @@ export type Place = {
 /**
  * The five places, the same on a computer and a phone: what needs you, and
  * then the three nouns (chats, tasks, docs) and the agents you hand work to.
- * Everything else a workspace can hold is reached from one of them.
+ * Everything else a workspace can hold is reached from one of them. Each
+ * project has Tasks and Docs of its own, so these two say whose they are.
  */
 const PLACES: readonly Place[] = [
   { id: 'home', label: 'Home', icon: 'home', path: '/home', first: 'Overview', holds: /^\/(home|inbox|later)(\/|$)/ },
   { id: 'chats', label: 'Chats', icon: 'message', path: '/messages', first: 'All chats', holds: /^\/(messages(?!\/agents)|threads)(\/|$)/, module: 'messages' },
-  { id: 'tasks', label: 'Tasks', icon: 'checklist', path: '/my-work', first: 'My tasks', holds: /^\/(my-work|initiatives)(\/|$)/, parts: ['workspace.my_work'] },
-  { id: 'docs', label: 'Docs', icon: 'folder', path: '/docs', first: 'All docs', holds: /^\/(docs|pages|whiteboards)(\/|$)/, parts: ['area.docs', 'area.pages', 'area.whiteboards'] },
+  { id: 'tasks', label: 'My tasks', icon: 'checklist', path: '/my-work', first: 'My tasks', holds: /^\/(my-work|initiatives)(\/|$)/, parts: ['workspace.my_work'] },
+  { id: 'docs', label: 'All docs', icon: 'folder', path: '/docs', first: 'All docs', holds: /^\/(docs|pages|whiteboards)(\/|$)/, parts: ['area.docs', 'area.pages', 'area.whiteboards'] },
   { id: 'agents', label: 'Agents', icon: 'bot', path: '/messages/agents', first: 'All agents', holds: /^\/(messages\/agents|runs|assistant|jobs)(\/|$)/, module: 'agents' },
 ]
+
+/** What a place is called here, in the layout's own word for a task. */
+export function placeLabel(place: Place, experience: Pick<Experience, 'word'>): string {
+  return place.id === 'tasks' ? `My ${experience.word('task', 'many')}` : place.label
+}
 
 export function placesFor(experience: Pick<Experience, 'shows' | 'moduleOn'>): Place[] {
   return PLACES.filter((place) => (!place.parts || place.parts.some(experience.shows)) && (!place.module || experience.moduleOn(place.module)))

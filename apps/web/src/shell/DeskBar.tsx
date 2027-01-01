@@ -9,7 +9,7 @@ import { useProjects } from '../projects/hooks'
 import { Badge, Icon, IconButton } from '../ui'
 import { openCommandMenu, useCommandState } from './commandStore'
 import { useNeedsYouBadge } from './homeSpace'
-import { placeOf, placesFor } from './places'
+import { placeLabel, placeOf, placesFor } from './places'
 import { SidebarAccount } from './SidebarAccount'
 import { WorkspaceMenu } from './WorkspaceMenu'
 import './desk.css'
@@ -37,7 +37,7 @@ export default function DeskBar({ user }: { user: SessionUser }) {
           const count = place.id === 'home' ? needsYou : place.id === 'chats' ? unread : 0
           return (
             <Link aria-current={current === place.id ? 'page' : undefined} key={place.id} to={here(place.path)}>
-              {place.id === 'tasks' ? experience.label('task', 'many') : place.label}
+              {placeLabel(place, experience)}
               {count ? <Badge count={count} label={place.id === 'home' ? `${count} ${count === 1 ? 'needs' : 'need'} you` : `${count} unread`} /> : null}
             </Link>
           )
