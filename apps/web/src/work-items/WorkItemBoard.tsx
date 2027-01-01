@@ -29,6 +29,7 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
+import { BoardCardList } from '../views/BoardCardList'
 import { dragIdFor, splitDragId, useCardHandler } from '../views/boardCards'
 import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
@@ -698,7 +699,7 @@ export function WorkItemBoard({
           ))}
           {lanes.map((lane) => (
             <LaneRows key={lane.key} label={state.lanes === 'none' ? null : lane.label || 'None'}>
-              {columns.map((column) => {
+              {columns.map((column, columnIndex) => {
                 const entries = entriesFor(column, lane.key)
                 const isTarget = validTarget && activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
                 return (
@@ -710,7 +711,10 @@ export function WorkItemBoard({
                     data-lane={lane.key}
                     key={column.key}
                   >
-                    <ol className="aw-tboard__cards">
+                    <BoardCardList
+                      column={columnIndex}
+                      immediate={readingOrder.length <= PAGE || state.lanes !== 'none' || Boolean(focusedId || openTaskId || activeDrag || composing || selection.ids.size)}
+                    >
                       {entries.map((entry, index) =>
                         'slot' in entry ? (
                           <li aria-hidden="true" className="aw-tcard-slot" key={`slot-${index}`} />
@@ -735,7 +739,7 @@ export function WorkItemBoard({
                           />
                         ),
                       )}
-                    </ol>
+                    </BoardCardList>
                     {entries.length === 0 && state.lanes === 'none' ? <p className="aw-tboard__empty">No tasks</p> : null}
                   </section>
                 )

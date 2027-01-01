@@ -104,26 +104,29 @@ async function visit(page: Page, surface: Surface) {
         box.width > 0 && box.height > 0 && (!text || element.innerText.includes(text))
     })
     if (!visible) return false
-    return Math.round(performance.now())
+    return {
+      ms: Math.round(performance.now()),
+      nodes: document.querySelectorAll('#main-workspace *').length,
+      cards: document.querySelectorAll('[data-drag-id]').length,
+      rows: document.querySelectorAll('[data-row-key]').length,
+    }
   }, surface, { timeout: 10_000 })
   page.off('request', watch)
-  const ms = Number(await shown.jsonValue())
+  const frame = await shown.jsonValue()
+  if (!frame) throw new Error('No visible frame')
   const after = statementCount()
   const data = await page.evaluate(() => ({
     start: performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname === '/api/v1/start')
       .map((e) => ({ bytes: (e as PerformanceResourceTiming).decodedBodySize, end: Math.round(e.startTime + e.duration) })),
     fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0),
-    nodes: document.querySelectorAll('#main-workspace *').length,
     longTasks: performance.getEntriesByName('long-task').length,
-    cards: document.querySelectorAll('[data-drag-id]').length,
-    rows: document.querySelectorAll('[data-row-key]').length,
   }))
   const extras = waterfall.filter(({ path, method }) =>
     !/^\/api\/(v1\/(start\?|auth\/csrf|telemetry)|v2\/live\/)/.test(path) && (method === 'GET' || path.includes('/ops/')),
   )
   const starts = waterfall.filter(({ path }) => path.startsWith('/api/v1/start?') && !path.includes('&from=')).length
   const sample = {
-    name: surface.name, width: page.viewportSize()?.width, ms, ...data, starts,
+    name: surface.name, width: page.viewportSize()?.width, ...frame, ...data, starts,
     statements: before && after ? after.statements - before.statements : null,
     pages: before && after ? after.pages - before.pages : null,
     extras, waterfall,
@@ -132,12 +135,15 @@ async function visit(page: Page, surface: Surface) {
   const view = `${surface.name} at ${sample.width}px`
   expect.soft(starts, view).toBe(1)
   if (['board', 'priority', 'labels'].includes(surface.name)) {
-    expect.soft(ms, view).toBeLessThan(1000)
+    expect.soft(frame.ms, view).toBeLessThan(1000)
+    // All fifty loaded cards per occupied column must be reachable without
+    // any more input, before selection and drag. Two completed status columns are folded.
+    await expect(page.locator('.aw-tcard[data-drag-id]')).toHaveCount(surface.name === 'labels' ? 100 : 250)
     if (sample.pages !== null) expect.soft(sample.pages, view).toBe(1)
   }
   if (['list', 'grouped'].includes(surface.name)) {
-    expect.soft(data.rows, view).toBeGreaterThan(0)
-    expect.soft(data.rows, view).toBeLessThan(100)
+    expect.soft(frame.rows, view).toBeGreaterThan(0)
+    expect.soft(frame.rows, view).toBeLessThan(100)
   }
   if (['board', 'priority', 'labels', 'list', 'grouped'].includes(surface.name)) {
     expect.soft(extras.filter(({ path }) => /\/work-items|\/task_waiting_list/.test(path)), view).toEqual([])
