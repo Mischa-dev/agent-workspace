@@ -3,7 +3,7 @@
   "id": "shapes.just_me",
   "version": "1.0.0",
   "name": "Just me and my agents",
-  "description": "Everything on, for you and the agents you work with. Starts in your own space, with no prompts to invite people.",
+  "description": "You and the agents you work with: chat, projects, tasks and pages, with no prompts to invite people. Code, runs and the rest wait in Modules until you want them.",
   "publisher": {
     "name": "Agent Workspace"
   },
@@ -13,14 +13,22 @@
       "kind": "switches",
       "key": "switches",
       "body": {
-        "off": []
+        "off": [
+          "whiteboards",
+          "collections",
+          "dashboards",
+          "sheets",
+          "code",
+          "runs",
+          "automations"
+        ]
       }
     },
     {
       "kind": "layout",
       "key": "layout",
       "body": {
-        "preset": "agent_lab",
+        "preset": "essentials",
         "changes": {},
         "words": {}
       }

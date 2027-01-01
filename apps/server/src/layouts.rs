@@ -1941,6 +1941,38 @@ mod tests {
         assert!(effective.hidden.is_empty() && effective.preset.is_none());
     }
 
+    /// The layout new workspaces start with hides details, never a module's
+    /// whole area: turning the module on has to be enough to see it.
+    #[test]
+    fn essentials_hides_nothing_a_module_switch_turns_on() {
+        let essentials = builtin("essentials")
+            .map(Shape::builtin)
+            .expect("essentials");
+        for part in [
+            "area.chat",
+            "area.tasks",
+            "area.board",
+            "area.docs",
+            "area.pages",
+            "area.agents",
+            "area.artifacts",
+            "area.whiteboards",
+            "area.collections",
+            "area.dashboards",
+            "area.sheets",
+            "area.runs",
+            "area.code",
+            "area.automations",
+            "task.runs",
+            "task.pull_requests",
+            "workspace.runs",
+            "workspace.agent_connection",
+        ] {
+            assert!(essentials.visible.contains(part), "essentials hides {part}");
+        }
+        assert!(!essentials.visible.contains("area.planning"));
+    }
+
     #[test]
     fn the_most_specific_layout_wins() {
         let saved = Vec::new();

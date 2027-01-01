@@ -17,6 +17,20 @@ use super::support::{
 /// Words a Friends workspace mustn't show (module ids and tool prefixes).
 const NOT_FOR_FRIENDS: [&str; 4] = ["task", "project", "agent", "run"];
 
+/// What Team and "Just me" start with. The rest waits in Settings › Modules:
+/// a module added here shows to everyone who sets up a server.
+const TEAM_STARTS_WITH: [&str; 9] = [
+    "messages",
+    "projects",
+    "channels",
+    "tasks",
+    "pages",
+    "artifacts",
+    "agents",
+    "inbox",
+    "suggestions",
+];
+
 async fn tool(world: &Workspace, name: &'static str, arguments: Value) -> Value {
     world.apps["desk"]
         .call(&world.app, Call::Tool { name, arguments })
@@ -240,9 +254,9 @@ async fn friends_shows_only_chat_and_changing_shape_loses_nothing() {
     // Friends, then Team, then Friends: nothing is lost.
     set_shape(&world, "team").await;
     assert_eq!(
-        modules_on(&world).await.len(),
-        everything.len(),
-        "Team turns everything on"
+        modules_on(&world).await,
+        TEAM_STARTS_WITH,
+        "Team starts with the few things everyone uses"
     );
     set_shape(&world, "friends").await;
     let after = kept(&world).await;
