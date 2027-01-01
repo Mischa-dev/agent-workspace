@@ -29,7 +29,7 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
-import { BoardCardList } from '../views/BoardCardList'
+import { BoardCardList, BoardGrid } from '../views/BoardCardList'
 import { dragIdFor, splitDragId, useCardHandler } from '../views/boardCards'
 import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
@@ -639,6 +639,7 @@ export function WorkItemBoard({
 
   const tabStop = held?.dragId ?? current?.dragId ?? readingOrder[0]?.dragId
   const columnCount = Math.max(1, columns.length)
+  const firstColumn = columns.findIndex((column) => column.items.length > 0)
   const doneToggle =
     tucked && (doneCount > 0 || state.showDone) ? (
       <div className="aw-tboard__done">
@@ -665,7 +666,10 @@ export function WorkItemBoard({
         tabIndex={-1}
       >
         <div className="aw-tboard__body">
-        <div className={state.lanes === 'none' ? 'aw-tboard__grid aw-tboard__grid--fill' : 'aw-tboard__grid'}>
+        <BoardGrid
+          immediate={readingOrder.length <= PAGE || Boolean(focusedId || openTaskId || activeDrag || composing || selection.ids.size)}
+          lanes={state.lanes !== 'none'}
+        >
           {columns.map((column) => (
             <header className="aw-tboard__head" data-board-column={column.key} key={column.key}>
               <div className="aw-tboard__headrow">
@@ -711,10 +715,7 @@ export function WorkItemBoard({
                     data-lane={lane.key}
                     key={column.key}
                   >
-                    <BoardCardList
-                      column={columnIndex}
-                      immediate={readingOrder.length <= PAGE || state.lanes !== 'none' || Boolean(focusedId || openTaskId || activeDrag || composing || selection.ids.size)}
-                    >
+                    <BoardCardList column={columnIndex} first={columnIndex === firstColumn}>
                       {entries.map((entry, index) =>
                         'slot' in entry ? (
                           <li aria-hidden="true" className="aw-tcard-slot" key={`slot-${index}`} />
@@ -757,7 +758,7 @@ export function WorkItemBoard({
                 </div>
               ))
             : null}
-        </div>
+        </BoardGrid>
         {doneToggle}
         </div>
       </div>

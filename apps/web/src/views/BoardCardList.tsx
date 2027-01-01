@@ -1,34 +1,46 @@
-import { startTransition, useEffect, useState, type ReactNode } from 'react'
+import { createContext, startTransition, useContext, useEffect, useState, type ReactNode } from 'react'
+
+const Opening = createContext<{ columns: number; rows: number } | null>(null)
 
 /**
- * A board page can be hundreds of cards, each with controls and labels to
- * measure. Draw at least a screenful per visible column before mounting the rest.
- * Keep the real cards and their natural heights for scrolling, focus and
- * drag geometry. The full page is already loaded, including all shortcuts.
+ * Mount this with the first board data. Only the first paint can defer cards.
+ * Regrouping replaces the columns inside the same scroller, so shortening
+ * those lists even briefly would clamp its scroll position.
  */
-export function BoardCardList({ children, column, immediate }: { children: ReactNode[]; column: number; immediate: boolean }) {
-  const [limit, setLimit] = useState(() => {
-    if (immediate || typeof window === 'undefined') return null
-    // The desktop grid starts at 240px per column. On phones two
-    // columns cover the screen, including the edge of the next column.
-    if (column >= Math.max(2, Math.ceil(window.innerWidth / 240))) return 0
-    // Even a compact card has a title, a control row and vertical padding.
-    const first = Math.ceil(window.innerHeight / 64)
-    return children.length > first * 2 ? first : null
+export function BoardGrid({ children, immediate, lanes }: { children: ReactNode; immediate: boolean; lanes: boolean }) {
+  const [opening, setOpening] = useState(() => {
+    if (immediate || lanes || typeof window === 'undefined') return null
+    // Desktop columns start at 240px. On phones include the next column's edge.
+    return { columns: Math.max(2, Math.ceil(window.innerWidth / 240)), rows: Math.ceil(window.innerHeight / 64) }
   })
-  // Once someone starts interacting, never put the later cards away again.
-  if (immediate && limit !== null) setLimit(null)
+  if ((immediate || lanes) && opening !== null) setOpening(null)
   useEffect(() => {
-    if (limit === null) return
+    if (opening === null) return
     // Allow a paint before the rest of the page. Input can interrupt this work.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => startTransition(() => setLimit(null)))
+      frame = requestAnimationFrame(() => startTransition(() => setOpening(null)))
     })
     return () => cancelAnimationFrame(frame)
-  }, [limit])
+  }, [opening])
   return (
-    <ol aria-busy={limit !== null || undefined} className="aw-tboard__cards">
-      {limit === null ? children : children.slice(0, limit)}
+    <Opening.Provider value={opening}>
+      <div className={lanes ? 'aw-tboard__grid' : 'aw-tboard__grid aw-tboard__grid--fill'}>{children}</div>
+    </Opening.Provider>
+  )
+}
+
+/** Keep the first nonempty column's keyboard tab stop even if it is offscreen. */
+export function BoardCardList({ children, column, first }: { children: ReactNode[]; column: number; first?: boolean }) {
+  const opening = useContext(Opening)
+  let count = children.length
+  if (opening) {
+    if (column >= opening.columns && !first) count = 0
+    else if (count > opening.rows * 2) count = opening.rows
+  }
+  const busy = count < children.length
+  return (
+    <ol aria-busy={busy || undefined} className="aw-tboard__cards">
+      {busy ? children.slice(0, count) : children}
     </ol>
   )
 }
