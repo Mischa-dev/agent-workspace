@@ -368,7 +368,7 @@ impl Page {
                 .finish();
             Read::Get(format!("{tasks}/{kind}?{query}"))
         };
-        reads.push(Read::Get(format!("{tasks}/work-item-workflow")));
+        let workflow = Read::Get(format!("{tasks}/work-item-workflow"));
         // Mirror tucksDone and doneCountQuery in the web app. A status
         // board can count its own completed columns. Other boards, and the
         // list, read totals separately so hiding done work still shows its count.
@@ -396,8 +396,11 @@ impl Page {
             if !has(&parameters, "columnsBy") {
                 parameters.push(("columnsBy", "status"));
             }
-            reads.push(read("work-items/board", &parameters));
+            // The board and its workflow scan the task set. Start them
+            // alongside the shell in the first batch of the stream.
+            reads.splice(..0, [read("work-items/board", &parameters), workflow]);
         } else {
+            reads.push(workflow);
             parameters.retain(|(name, _)| !["sort", "columnsBy"].contains(name));
             let mut listed = vec![
                 ("sort", shown.parameter("sort").unwrap_or("newest")),

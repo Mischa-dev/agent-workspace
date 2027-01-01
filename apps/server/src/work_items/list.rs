@@ -497,9 +497,11 @@ pub(super) async fn get_work_item_board(
         .searching(listing.words.clone(), &listing.definitions);
     spec.archived = listing.query.archived;
     let source = listing.source();
-    let counts = match &source {
-        Some(source) => query::group_counts(&mut listing.connection, source, &spec).await?,
-        None => Vec::new(),
+    let (counts, mut by_key) = match &source {
+        Some(source) => {
+            query::first_group_pages(&mut listing.connection, source, &spec, listing.limit).await?
+        }
+        None => (Vec::new(), HashMap::new()),
     };
     let values = column_values(&mut listing.connection, project_id, &field).await?;
     let mut count_of = counts
@@ -565,19 +567,6 @@ pub(super) async fn get_work_item_board(
     });
 
     // Empty columns remain drop targets without extra page reads.
-    let mut by_key = match &source {
-        Some(source) => {
-            query::first_group_pages(
-                &mut listing.connection,
-                source,
-                &spec,
-                &columns,
-                listing.limit,
-            )
-            .await?
-        }
-        None => HashMap::new(),
-    };
     let pages = columns
         .iter()
         .map(|group| by_key.remove(&group.key).unwrap_or_default())

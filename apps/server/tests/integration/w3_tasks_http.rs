@@ -556,6 +556,38 @@ async fn planning_fields_dependencies_and_history_work_over_http() {
     )
     .await;
     let backend_id = label["id"].as_str().expect("label id");
+    // The first page and its cursor agree on the order and the column,
+    // including a task that also appears in another label's first page.
+    let (_, first) = owner
+        .get(&format!("{base}/work-items/board?columnsBy=label&limit=1"))
+        .await;
+    let front = first["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .find(|column| column["key"] == frontend["id"])
+        .expect("frontend");
+    assert_eq!(front["total"], 2);
+    assert_eq!(front["items"].as_array().map(Vec::len), Some(1));
+    let cursor = front["nextCursor"].as_str().expect("another card");
+    let more = |group: &str| {
+        format!(
+            "{base}/work-items?sort=manual&groupBy=label&inGroup={group}&limit=1&cursor={cursor}"
+        )
+    };
+    let (status, last) = owner.get(&more(front["key"].as_str().expect("key"))).await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    assert!(last["nextCursor"].is_null());
+    let seen = [
+        front["items"][0]["id"].clone(),
+        last["items"][0]["id"].clone(),
+    ];
+    assert!(seen.contains(&both["id"]) && seen.contains(&frontend_only["id"]));
+    assert_eq!(
+        owner.get(&more(backend_id)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
     let (status, board) = owner
         .get(&format!(
             "{base}/work-items/board?columnsBy=label&labelIds={backend_id}"
@@ -896,6 +928,27 @@ async fn owners_edit_the_workflow_and_retired_statuses_move_their_tasks() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
+    // Both workflow totals include the active task and exclude the archived one.
+    let (status, counted) = owner.get(&uri).await;
+    assert_eq!(status, StatusCode::OK, "{counted}");
+    for dimension in ["types", "statuses"] {
+        let total = |workflow: &Value| {
+            workflow[dimension]
+                .as_array()
+                .expect("definitions")
+                .iter()
+                .map(|definition| definition["taskCount"].as_u64().expect("task count"))
+                .sum::<u64>()
+        };
+        assert_eq!(total(&counted), total(&updated) + 1, "{dimension}");
+    }
+    assert_eq!(
+        statuses(&counted)
+            .iter()
+            .find(|row| row["name"] == "QA")
+            .expect("QA")["taskCount"],
+        1
+    );
     // QA holds tasks, so its category can't change in place.
     let recategorized = statuses(&updated)
         .iter()
@@ -1324,6 +1377,7 @@ async fn lists_page_every_sort_and_grouping_quickly_at_ten_thousand_tasks() {
     assert_eq!(status, StatusCode::OK, "{board}");
     let column = &board["columns"][0];
     assert_eq!(column["key"], "urgent");
+    assert_eq!(column["total"], 2000);
     assert_eq!(column["items"].as_array().map(Vec::len), Some(20));
     let mut next = String::new();
     for (key, value) in column["filter"].as_object().expect("test value") {

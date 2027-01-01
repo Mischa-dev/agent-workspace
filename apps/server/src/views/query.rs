@@ -835,70 +835,91 @@ fn finish_page(mut rows: Vec<PageRow>, limit: i64, fingerprint: String) -> Resul
     })
 }
 
-/// A board needs the first page of each visible group. Apply the same
-/// scope, access, filters and keyset as a single page, once for the whole
-/// board. Only the first limit + 1 IDs per group cross the database boundary.
+#[derive(FromRow)]
+struct BoardRow {
+    #[sqlx(flatten)]
+    row: PageRow,
+    total: i64,
+    label: String,
+    color: Option<String>,
+}
+
+/// A board needs the first page of each group and its total. Use a single
+/// window over the same scoped, filtered records as a list. The full frame
+/// counts even the cards beyond the cursor, but only the first limit + 1
+/// IDs per group cross the database boundary.
 pub(crate) async fn first_group_pages(
     connection: &mut PgConnection,
     source: &dyn RecordSource,
     spec: &Spec,
-    groups: &[GroupCount],
     limit: i64,
-) -> Result<HashMap<String, Page>, AppError> {
-    let visible = groups
-        .iter()
-        .filter(|g| g.count > 0)
-        .map(|g| g.key.clone())
-        .collect::<Vec<_>>();
-    if visible.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let group = spec.group_sql(source);
-    let key = &group
-        .as_ref()
-        .ok_or(AppError::Internal("board grouping"))?
-        .key;
+) -> Result<(Vec<GroupCount>, HashMap<String, Page>), AppError> {
+    let group = spec
+        .group_sql(source)
+        .ok_or(AppError::Internal("board grouping"))?;
     let limit = limit.clamp(1, MAX_LIMIT);
     let keys = spec.keys(source);
     let mut builder = QueryBuilder::<Postgres>::new(format!(
-        "SELECT id, group_key, group_label, keys FROM (SELECT {}, \
-         row_number() OVER (PARTITION BY {key} ORDER BY {}) AS position_in_group FROM {}",
-        page_columns(group.as_ref(), &keys),
-        page_order(&keys),
+        "SELECT id, group_key, group_label, keys, total, label, color FROM (SELECT {}, \
+         row_number() OVER members AS position_in_group, count(*) OVER members AS total, \
+         min({}) OVER members AS label, min({}) OVER members AS color FROM {}",
+        page_columns(Some(&group), &keys),
+        group.label,
+        group.color,
         spec.tables(source)
     ));
     spec.push_where(&mut builder, source);
-    builder
-        .push(format!(" AND ({key}) = ANY("))
-        .push_bind(visible);
-    builder
-        .push(")) ranked WHERE position_in_group <= ")
-        .push_bind(limit + 1);
+    builder.push(format!(
+        " WINDOW members AS (PARTITION BY {} ORDER BY {} \
+          ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) \
+          ) ranked WHERE position_in_group <= ",
+        group.key,
+        page_order(&keys)
+    ));
+    builder.push_bind(limit + 1);
     builder.push(" ORDER BY group_key, position_in_group");
     let mut transaction = without_jit(connection).await?;
     let rows = builder
-        .build_query_as::<PageRow>()
+        .build_query_as::<BoardRow>()
         .fetch_all(&mut *transaction)
         .await?;
     transaction.commit().await?;
 
+    let mut counts = Vec::new();
     let mut grouped = HashMap::<String, Vec<PageRow>>::new();
-    for row in rows {
+    for BoardRow {
+        row,
+        total,
+        label,
+        color,
+    } in rows
+    {
         let key = row
             .group_key
             .clone()
             .ok_or(AppError::Internal("board group key"))?;
-        grouped.entry(key).or_default().push(row);
+        grouped
+            .entry(key.clone())
+            .or_insert_with(|| {
+                counts.push(GroupCount {
+                    key,
+                    label,
+                    color,
+                    count: total,
+                    value: None,
+                });
+                Vec::new()
+            })
+            .push(row);
     }
     let mut column = spec.clone();
-    grouped
-        .into_iter()
-        .map(|(key, rows)| {
-            // The next page is read through the ordinary single-column filter.
-            column.in_group = Some(key.clone());
-            Ok((key, finish_page(rows, limit, column.fingerprint(source))?))
-        })
-        .collect()
+    let mut pages = HashMap::with_capacity(grouped.len());
+    for (key, rows) in grouped {
+        // The next page is read through the ordinary single-column filter.
+        column.in_group = Some(key.clone());
+        pages.insert(key, finish_page(rows, limit, column.fingerprint(source))?);
+    }
+    Ok((counts, pages))
 }
 
 /// A transaction (a savepoint, inside one) for a list query, with JIT

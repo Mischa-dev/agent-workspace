@@ -74,7 +74,7 @@ function statementCount() {
   const [statements, pages] = sql(`
     SELECT coalesce(sum(calls), 0),
            coalesce(sum(calls) FILTER (WHERE query LIKE 'SELECT record.id,% AS group_key,% AS keys FROM %'
-                                       OR query LIKE 'SELECT id, group_key, group_label, keys FROM (SELECT %position_in_group%'), 0)
+                                       OR query LIKE 'SELECT id, group_key, group_label, keys% FROM (SELECT %position_in_group%'), 0)
     FROM pg_stat_statements
     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())`).split('|').map(Number)
   return { statements, pages }

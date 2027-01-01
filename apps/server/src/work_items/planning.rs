@@ -283,47 +283,55 @@ async fn workflow_view(
     can_edit: bool,
 ) -> Result<WorkflowView, AppError> {
     let (version, estimate_unit) = workflow::task_settings(connection, project_id).await?;
-    // Count visible tasks once per dimension, including tasks in task-like
-    // collections. Definitions with no active tasks still belong in the editor.
-    let types = sqlx::query_as::<_, WorkflowTypeView>(
+    // Both counts come from the same visible task set. Grouping sets scan
+    // task_rows once, including task-like collections, and keep a type and
+    // a status distinct even if their IDs coincide.
+    let definitions = sqlx::query_as::<_, (Uuid, String, i32, bool, Option<String>, i64)>(
         r#"
         WITH counts AS MATERIALIZED (
-            SELECT type_id, count(*) AS task_count
+            SELECT type_id, status_id, count(*) AS task_count
             FROM task_rows
             WHERE project_id = $1 AND archived_at IS NULL
-            GROUP BY type_id
+            GROUP BY GROUPING SETS ((type_id), (status_id))
         )
         SELECT definition.id, definition.name, definition.position, definition.is_default,
-               COALESCE(counts.task_count, 0) AS task_count
+               NULL::text AS semantic_category, COALESCE(counts.task_count, 0) AS task_count
         FROM work_item_types definition
         LEFT JOIN counts ON counts.type_id = definition.id
         WHERE definition.project_id = $1 AND definition.enabled
-        ORDER BY definition.position, definition.id
-        "#,
-    )
-    .bind(project_id)
-    .fetch_all(&mut *connection)
-    .await?;
-    let statuses = sqlx::query_as::<_, WorkflowStatusView>(
-        r#"
-        WITH counts AS MATERIALIZED (
-            SELECT status_id, count(*) AS task_count
-            FROM task_rows
-            WHERE project_id = $1 AND archived_at IS NULL
-            GROUP BY status_id
-        )
-        SELECT definition.id, definition.name, definition.semantic_category,
-               definition.position, definition.is_default,
-               COALESCE(counts.task_count, 0) AS task_count
+        UNION ALL
+        SELECT definition.id, definition.name, definition.position, definition.is_default,
+               definition.semantic_category, COALESCE(counts.task_count, 0)
         FROM work_item_statuses definition
         LEFT JOIN counts ON counts.status_id = definition.id
         WHERE definition.project_id = $1 AND definition.enabled
-        ORDER BY definition.position, definition.id
+        ORDER BY position, id
         "#,
     )
     .bind(project_id)
     .fetch_all(&mut *connection)
     .await?;
+    let mut types = Vec::new();
+    let mut statuses = Vec::new();
+    for (id, name, position, is_default, category, task_count) in definitions {
+        match category {
+            Some(semantic_category) => statuses.push(WorkflowStatusView {
+                id,
+                name,
+                position,
+                is_default,
+                semantic_category,
+                task_count,
+            }),
+            None => types.push(WorkflowTypeView {
+                id,
+                name,
+                position,
+                is_default,
+                task_count,
+            }),
+        }
+    }
     let transitions = sqlx::query_as::<_, WorkflowTransitionView>(
         "SELECT from_status_id, to_status_id FROM work_item_status_transitions WHERE project_id = $1 ORDER BY from_status_id, to_status_id",
     )
