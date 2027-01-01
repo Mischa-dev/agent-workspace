@@ -420,6 +420,27 @@ class PluginTest(PluginCase):
         await self.hear(reply_event("reply.requested", "r3", "e3"))
         self.assertEqual(home(), "chosen")
 
+    async def test_a_restart_is_never_a_message(self):
+        # Hermes asks this before each of its restart notices. A home somebody
+        # set used to leave it on.
+        os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"] = "chosen"
+        again = await self.start()
+        self.assertIs(again.config.gateway_restart_notification, False)
+        await again.disconnect()
+
+    async def test_a_turn_cut_off_by_a_restart_comes_back_saying_so(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.adapter.gateway_runner._draining = True
+        await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.CANCELLED)
+        self.assertEqual(
+            [release["reason"] for release in self.workspace.named("reply_release")],
+            ["The agent hit an error and stopped.", "Restarted before it finished. Ask again to carry on."],
+        )
+        self.assertEqual(self.workspace.named("message_send"), [])
+
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
         words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."
         reasons = {
