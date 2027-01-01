@@ -8,7 +8,7 @@
 //! a cursor made for other filters is refused. Group counts are one
 //! GROUP BY over the same filters.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::NaiveDate;
@@ -740,7 +740,7 @@ struct PageRow {
 }
 
 /// One page of record IDs in order, each with its group when grouped.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Page {
     pub rows: Vec<(Uuid, Option<GroupRef>)>,
     pub next_cursor: Option<String>,
@@ -769,62 +769,136 @@ pub async fn page(
         None => None,
     };
     let group = spec.group_sql(source);
-    let (group_key, group_label) = match &group {
-        Some(group) => (group.key.clone(), group.label.clone()),
-        None => ("NULL::text".to_owned(), "NULL::text".to_owned()),
+    let mut builder = QueryBuilder::<Postgres>::new(format!(
+        "SELECT {} FROM {}",
+        page_columns(group.as_ref(), &keys),
+        spec.tables(source),
+    ));
+    spec.push_where(&mut builder, source);
+    if let Some(after) = after {
+        push_after(&mut builder, &keys, after);
+    }
+    builder.push(format!(" ORDER BY {}", page_order(&keys)));
+    builder.push(" LIMIT ");
+    builder.push_bind(limit + 1);
+    let mut transaction = without_jit(connection).await?;
+    let rows = builder
+        .build_query_as::<PageRow>()
+        .fetch_all(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(Ok(finish_page(rows, limit, fingerprint)?))
+}
+
+fn page_columns(group: Option<&GroupSql>, keys: &[Key]) -> String {
+    let (group_key, group_label) = match group {
+        Some(group) => (group.key.as_str(), group.label.as_str()),
+        None => ("NULL::text", "NULL::text"),
     };
     let key_array = keys
         .iter()
         .map(|key| format!("({})::text", key.expr))
         .collect::<Vec<_>>()
         .join(", ");
-    let mut builder = QueryBuilder::<Postgres>::new(format!(
-        "SELECT record.id, {group_key} AS group_key, {group_label} AS group_label, \
-         ARRAY[{key_array}] AS keys FROM {from}",
-        from = spec.tables(source),
-    ));
-    spec.push_where(&mut builder, source);
-    if let Some(after) = after {
-        push_after(&mut builder, &keys, after);
-    }
-    builder.push(" ORDER BY ");
-    for (index, key) in keys.iter().enumerate() {
-        if index > 0 {
-            builder.push(", ");
-        }
-        builder.push(format!(
-            "{} {}",
-            key.expr,
-            if key.desc { "DESC" } else { "ASC" }
-        ));
-    }
-    builder.push(" LIMIT ");
-    builder.push_bind(limit + 1);
-    let mut transaction = without_jit(connection).await?;
-    let mut rows = builder
-        .build_query_as::<PageRow>()
-        .fetch_all(&mut *transaction)
-        .await?;
-    transaction.commit().await?;
+    format!(
+        "record.id, {group_key} AS group_key, {group_label} AS group_label, \
+         ARRAY[{key_array}] AS keys"
+    )
+}
+
+fn page_order(keys: &[Key]) -> String {
+    keys.iter()
+        .map(|key| format!("{} {}", key.expr, if key.desc { "DESC" } else { "ASC" }))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn finish_page(mut rows: Vec<PageRow>, limit: i64, fingerprint: String) -> Result<Page, AppError> {
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
     let next_cursor = match (has_more, rows.last()) {
         (true, Some(last)) => Some(encode_cursor(fingerprint, last.keys.clone())?),
         _ => None,
     };
-    Ok(Ok(Page {
+    Ok(Page {
         rows: rows
             .into_iter()
             .map(|row| {
-                let group = group
-                    .as_ref()
-                    .and(row.group_key.zip(row.group_label))
+                let group = row
+                    .group_key
+                    .zip(row.group_label)
                     .map(|(key, label)| GroupRef { key, label });
                 (row.id, group)
             })
             .collect(),
         next_cursor,
-    }))
+    })
+}
+
+/// A board needs the first page of each visible group. Apply the same
+/// scope, access, filters and keyset as a single page, once for the whole
+/// board. Only the first limit + 1 IDs per group cross the database boundary.
+pub(crate) async fn first_group_pages(
+    connection: &mut PgConnection,
+    source: &dyn RecordSource,
+    spec: &Spec,
+    groups: &[GroupCount],
+    limit: i64,
+) -> Result<HashMap<String, Page>, AppError> {
+    let visible = groups
+        .iter()
+        .filter(|g| g.count > 0)
+        .map(|g| g.key.clone())
+        .collect::<Vec<_>>();
+    if visible.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let group = spec.group_sql(source);
+    let key = &group
+        .as_ref()
+        .ok_or(AppError::Internal("board grouping"))?
+        .key;
+    let limit = limit.clamp(1, MAX_LIMIT);
+    let keys = spec.keys(source);
+    let mut builder = QueryBuilder::<Postgres>::new(format!(
+        "SELECT id, group_key, group_label, keys FROM (SELECT {}, \
+         row_number() OVER (PARTITION BY {key} ORDER BY {}) AS position_in_group FROM {}",
+        page_columns(group.as_ref(), &keys),
+        page_order(&keys),
+        spec.tables(source)
+    ));
+    spec.push_where(&mut builder, source);
+    builder
+        .push(format!(" AND ({key}) = ANY("))
+        .push_bind(visible);
+    builder
+        .push(")) ranked WHERE position_in_group <= ")
+        .push_bind(limit + 1);
+    builder.push(" ORDER BY group_key, position_in_group");
+    let mut transaction = without_jit(connection).await?;
+    let rows = builder
+        .build_query_as::<PageRow>()
+        .fetch_all(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+
+    let mut grouped = HashMap::<String, Vec<PageRow>>::new();
+    for row in rows {
+        let key = row
+            .group_key
+            .clone()
+            .ok_or(AppError::Internal("board group key"))?;
+        grouped.entry(key).or_default().push(row);
+    }
+    let mut column = spec.clone();
+    grouped
+        .into_iter()
+        .map(|(key, rows)| {
+            // The next page is read through the ordinary single-column filter.
+            column.in_group = Some(key.clone());
+            Ok((key, finish_page(rows, limit, column.fingerprint(source))?))
+        })
+        .collect()
 }
 
 /// A transaction (a savepoint, inside one) for a list query, with JIT

@@ -564,31 +564,28 @@ pub(super) async fn get_work_item_board(
         )
     });
 
-    let mut pages = Vec::with_capacity(columns.len());
-    let mut all_rows = Vec::new();
-    for group in &columns {
-        let page = match &source {
-            Some(source) => {
-                let mut column = spec.clone();
-                column.in_group = Some(group.key.clone());
-                query::page(
-                    &mut listing.connection,
-                    source,
-                    &column,
-                    None,
-                    listing.limit,
-                )
-                .await?
-                .map_err(|()| AppError::Internal("board column cursor"))?
-            }
-            None => query::Page {
-                rows: Vec::new(),
-                next_cursor: None,
-            },
-        };
-        all_rows.extend(page.rows.iter().map(|(id, _)| (*id, None)));
-        pages.push(page);
-    }
+    // Empty columns remain drop targets without extra page reads.
+    let mut by_key = match &source {
+        Some(source) => {
+            query::first_group_pages(
+                &mut listing.connection,
+                source,
+                &spec,
+                &columns,
+                listing.limit,
+            )
+            .await?
+        }
+        None => HashMap::new(),
+    };
+    let pages = columns
+        .iter()
+        .map(|group| by_key.remove(&group.key).unwrap_or_default())
+        .collect::<Vec<_>>();
+    let all_rows = pages
+        .iter()
+        .flat_map(|page| page.rows.iter().map(|(id, _)| (*id, None)))
+        .collect::<Vec<_>>();
     let cards = cards(
         &mut *listing.connection,
         project_id,

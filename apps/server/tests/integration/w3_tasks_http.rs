@@ -509,6 +509,7 @@ async fn planning_fields_dependencies_and_history_work_over_http() {
 
     // A task with two labels shows in both label columns.
     let frontend = make_label(owner, project, "Frontend").await;
+    let unused = make_label(owner, project, "Unassigned area").await;
     let both = create_task(
         owner,
         project,
@@ -519,6 +520,17 @@ async fn planning_fields_dependencies_and_history_work_over_http() {
         .get(&format!("{base}/work-items/board?columnsBy=label"))
         .await;
     assert_eq!(status, StatusCode::OK, "{board}");
+    let empty = board["columns"]
+        .as_array()
+        .expect("columns")
+        .iter()
+        .find(|column| column["key"] == unused["id"])
+        .expect("unused label is still a drop target");
+    assert_eq!(empty["total"], 0);
+    assert_eq!(empty["items"], json!([]));
+    assert_eq!(empty["droppable"], true);
+    assert_eq!(empty["hasMore"], false);
+    assert!(empty["nextCursor"].is_null());
     for name in ["Backend", "Frontend"] {
         let column = board["columns"]
             .as_array()

@@ -283,13 +283,20 @@ async fn workflow_view(
     can_edit: bool,
 ) -> Result<WorkflowView, AppError> {
     let (version, estimate_unit) = workflow::task_settings(connection, project_id).await?;
+    // Count visible tasks once per dimension, including tasks in task-like
+    // collections. Definitions with no active tasks still belong in the editor.
     let types = sqlx::query_as::<_, WorkflowTypeView>(
         r#"
+        WITH counts AS MATERIALIZED (
+            SELECT type_id, count(*) AS task_count
+            FROM task_rows
+            WHERE project_id = $1 AND archived_at IS NULL
+            GROUP BY type_id
+        )
         SELECT definition.id, definition.name, definition.position, definition.is_default,
-               (SELECT count(*) FROM task_rows item
-                 WHERE item.project_id = definition.project_id AND item.type_id = definition.id
-                   AND item.archived_at IS NULL) AS task_count
+               COALESCE(counts.task_count, 0) AS task_count
         FROM work_item_types definition
+        LEFT JOIN counts ON counts.type_id = definition.id
         WHERE definition.project_id = $1 AND definition.enabled
         ORDER BY definition.position, definition.id
         "#,
@@ -299,12 +306,17 @@ async fn workflow_view(
     .await?;
     let statuses = sqlx::query_as::<_, WorkflowStatusView>(
         r#"
+        WITH counts AS MATERIALIZED (
+            SELECT status_id, count(*) AS task_count
+            FROM task_rows
+            WHERE project_id = $1 AND archived_at IS NULL
+            GROUP BY status_id
+        )
         SELECT definition.id, definition.name, definition.semantic_category,
                definition.position, definition.is_default,
-               (SELECT count(*) FROM task_rows item
-                 WHERE item.project_id = definition.project_id AND item.status_id = definition.id
-                   AND item.archived_at IS NULL) AS task_count
+               COALESCE(counts.task_count, 0) AS task_count
         FROM work_item_statuses definition
+        LEFT JOIN counts ON counts.status_id = definition.id
         WHERE definition.project_id = $1 AND definition.enabled
         ORDER BY definition.position, definition.id
         "#,
