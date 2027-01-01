@@ -66,6 +66,7 @@ async fn settle(state: &agent_workspace_server::AppState) {
 async fn the_assistant_is_offered_with_a_model_and_answers_a_dm_with_its_tools() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
+        .person("dana", "member")
         .build("a1_assistant")
         .await
     else {
@@ -301,6 +302,54 @@ async fn the_assistant_is_offered_with_a_model_and_answers_a_dm_with_its_tools()
     .await
     .expect("answers");
     assert_eq!(answers, 1, "nothing said after the stop");
+
+    // It reads the DM it was asked in, and no other, though it and the one
+    // asking are both in that one too.
+    let (status, group) = send(
+        &app,
+        owner.browser.request(
+            "POST",
+            "/api/v1/direct/groups",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"memberIds": [assistant, world.people["dana"].actor]}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{group}");
+    let group = group["conversation"]["id"].as_str().expect("group");
+    for (read, said) in [
+        (conversation.as_str(), "Done: conversation_get worked."),
+        (group, "Done: conversation_get failed."),
+    ] {
+        let call = json!({"conversationId": read});
+        let (status, sent) = send(
+            &app,
+            owner.browser.request(
+                "POST",
+                &format!("/api/v1/conversations/{conversation}/messages"),
+                Some(&Uuid::now_v7().to_string()),
+                json!({"content": {"version": 1, "nodes": [
+                    {"type": "text", "text": format!("Read it. [[call conversation_get {call}]]")}]}}),
+            ),
+        )
+        .await;
+        assert!(status.is_success(), "{sent}");
+        settle(&state).await;
+        let answers = sqlx::query_scalar::<_, String>(
+            "SELECT plain_text FROM messages WHERE conversation_id = $1::uuid \
+             AND author_actor_id = $2 ORDER BY created_at",
+        )
+        .bind(&conversation)
+        .bind(assistant)
+        .fetch_all(world.pool())
+        .await
+        .expect("answers");
+        assert_eq!(
+            answers.last().map(String::as_str),
+            Some(said),
+            "{answers:#?}"
+        );
+    }
 
     // The key is nowhere but the secrets store.
     for (table, column) in [
