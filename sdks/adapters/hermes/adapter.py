@@ -81,6 +81,8 @@ HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
 # answer when a turn broke (gateway/run.py).
 _NO_HOME = "📬 No home channel is set"
 _BROKE = re.compile(r"Sorry, I encountered an unexpected error\.(.*?)\s*Try again or use /reset\b", re.DOTALL)
+# Why a request comes back when Hermes restarts in the middle of it.
+_RESTARTED = "Restarted before it finished. Ask again to carry on."
 # Workspace's cap on a message; Hermes splits a longer answer at this length.
 MAX_MESSAGE_LENGTH = 20_000
 # A status line (reply_progress_report) is up to this long.
@@ -346,6 +348,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 "Agent Workspace: AGENT_WORKSPACE_ALLOWED_USERS is no longer read. Set who can ask "
                 "this agent on its page in the workspace (Who can ask), then remove the variable."
             )
+        # Hermes posts "shutting down" and "back online" in every chat it is
+        # working in and in its home, each time it restarts. Workspace shows
+        # whether an agent is there, so none of it is a message here, whoever
+        # chose the home.
+        self.config.gateway_restart_notification = False
         # Tests hand in their own MCP client and channel.
         self._tools = kwargs.get("tools")
         self._channel = kwargs.get("channel")
@@ -436,8 +443,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             from gateway.config import HomeChannel
 
             self.config.home_channel = HomeChannel(platform=self.platform, chat_id=chat_id, name="Workspace")
-            # Nobody chose it for news of each restart.
-            self.config.gateway_restart_notification = False
         except Exception as error:  # noqa: BLE001  (another Hermes: the variable holds)
             logger.debug("Agent Workspace: no home channel in the config: %r", error)
 
@@ -1667,6 +1672,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.pending is None and held.last_said:
             # Nothing came after the last thing said: that was the answer.
             held.pending, held.pending_id = held.last_said, _client_id()
+        # Cut off by a restart, it isn't an error, and no answer is coming.
+        cut_off = _RESTARTED if _gateway_is_stopping(self) else ""
         joined = self._joined(held)
         inner = [other for other in self._held.values() if other.parent == held.request_id]
         async with held.lock:
@@ -1714,12 +1721,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                         "Answered together with the message before it.",
                     )
             elif outcome_name == "success":
-                await self._finish(held, release="The agent finished without an answer.")
-                await self._release_all(joined, "The agent finished without an answer.")
+                await self._finish(held, release=cut_off or "The agent finished without an answer.")
+                await self._release_all(joined, cut_off or "The agent finished without an answer.")
             else:
                 await self._flush_retrying(held, final=False)
-                await self._finish(held, release="The agent hit an error and stopped.")
-                await self._release_all(joined, "The agent hit an error and stopped.")
+                await self._finish(held, release=cut_off or "The agent hit an error and stopped.")
+                await self._release_all(joined, cut_off or "The agent hit an error and stopped.")
         self._forget(held)
         for turn in inner:
             turn.parent = None
@@ -2040,6 +2047,20 @@ def _failure(text: Optional[str]) -> str:
         return ""
     hint = " ".join(found.group(1).split())
     return f"Hermes hit an error. {hint or 'What went wrong is in its log, on the computer it runs on.'}"
+
+
+def _gateway_is_stopping(adapter: Any) -> bool:
+    """Whether Hermes is shutting down or restarting: it says so on its
+    runner, before it interrupts the turns still running."""
+    runner = getattr(adapter, "gateway_runner", None)
+    if runner is None:
+        try:
+            from gateway.run import _gateway_runner_ref
+
+            runner = _gateway_runner_ref()
+        except Exception:  # noqa: BLE001  (another Hermes: then it reads as an error)
+            return False
+    return getattr(runner, "_draining", False) is True
 
 
 def _message_id(value: Any) -> Optional[str]:

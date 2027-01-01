@@ -82,8 +82,8 @@ pub(crate) fn principal_of(ctx: &OpContext) -> McpPrincipal {
         // A DM or group is found in the direct scope.
         project_id: ctx
             .space_id
-            .or(ctx.caller.confined_space)
             .or(ctx.direct.map(|_| crate::spaces::DIRECT))
+            .or(ctx.caller.confined_space)
             .unwrap_or_else(Uuid::nil),
         external_agent_connection_id: ctx.caller.connection_id,
         client_name,

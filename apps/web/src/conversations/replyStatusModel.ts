@@ -31,7 +31,7 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
       if (request.agentReach === 'never_connected') return `${name} has never connected`
       if (request.agentReach === 'offline') return `${name} isn’t running${lastSeen ? ` · ${lastSeen}` : ''}`
       if (request.unresponsiveAt) return request.agentReach === 'asleep' ? `${name} was called but didn’t pick this up` : `${name} hasn’t picked this up`
-      if (request.agentReach === 'asleep') return `Waiting for ${name} to start`
+      if (request.agentReach === 'asleep') return `Waking ${name}…`
       if (!lastSeen || request.agentReach === 'online' || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`
       return `Waiting for ${name} · ${lastSeen}`
     }
@@ -98,7 +98,7 @@ export function quietReplyRequest(request: ReplyRequest) {
 }
 
 /** Asked, but nothing will come of it until someone does something about the agent. */
-function stuck(request: ReplyRequest) {
+export function stuck(request: ReplyRequest) {
   return request.status === 'pending' && (Boolean(request.unresponsiveAt) || ['off', 'never_connected', 'offline'].includes(request.agentReach ?? ''))
 }
 

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery } from '../api/ops'
 import { Avatar, Button, Dots, Icon, describeError, formatRelative } from '../ui'
-import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeHeard, summarizeReplyRequests } from './replyStatusModel'
+import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, stuck, summarizeHeard, summarizeReplyRequests } from './replyStatusModel'
 import type { HeardAgent, ReplyRequest } from './types'
 import '../styles/conversation.css'
 import './heardBy.css'
@@ -20,8 +20,9 @@ const CAN_STOP = new Set<ReplyRequest['status']>(['pending', 'claimed'])
  * One agent gets one line; several fold into one summary that opens to a
  * line each. An optional ask an agent passed on or let lapse says nothing.
  * A working or waiting agent can be stopped; one that stopped, gave up, or
- * timed out can be asked again; "Why?" says why it was asked and what
- * happened to the call.
+ * timed out can be asked again. When no answer is coming, "Why?" says why
+ * it was asked and what happened to the call; an ordinary wait has nothing to
+ * explain.
  */
 export function ReplyStatusList({
   conversationId,
@@ -207,7 +208,7 @@ function ReplyLine({
         </Button>
       ) : null}
       {/* A run that didn’t start has its whole reason on the line already. */}
-      {conversationId && !queued && !passedOn && request.status !== 'not_started' ? (
+      {conversationId && !queued && !passedOn && (stuck(request) || !['pending', 'claimed', 'not_started'].includes(request.status)) ? (
         <button aria-expanded={why} className="aw-reply__why" onClick={() => setWhy(!why)} type="button">
           Why?
         </button>
