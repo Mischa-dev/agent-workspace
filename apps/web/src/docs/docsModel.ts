@@ -54,10 +54,13 @@ export type DocRow = {
   open: boolean
 }
 
+// A large tree compares titles thousands of times, also on each keystroke.
+const titles = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
 const byTitle = (left: DocEntry, right: DocEntry) => {
   // Folders first, then everything by name, the way a file list reads.
   if ((left.kind === 'folder') !== (right.kind === 'folder')) return left.kind === 'folder' ? -1 : 1
-  return left.title.localeCompare(right.title, undefined, { numeric: true, sensitivity: 'base' })
+  return titles.compare(left.title, right.title)
 }
 
 /** The rows to draw, top to bottom: each open folder's contents follow it. */
@@ -107,7 +110,7 @@ export function folderChoices(entries: readonly DocEntry[], moving?: string): Fo
       const names = path(folder)
       return names ? [{ id: folder.id, label: names.join(' / ') }] : []
     })
-    .sort((left, right) => left.label.localeCompare(right.label, undefined, { numeric: true, sensitivity: 'base' }))
+    .sort((left, right) => titles.compare(left.label, right.label))
 }
 
 /** The kinds that can change space or be copied. A folder, collection or dashboard stays where it was made. */

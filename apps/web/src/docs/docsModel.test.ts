@@ -24,6 +24,13 @@ const entries = [
 ]
 
 describe('the Docs tree', () => {
+  it('sorts numbered titles naturally in the tree and folder picker', () => {
+    const docs = [entry('Box 11', 'folder'), entry('box 2', 'folder'), entry('Box 1', 'folder')]
+    const sorted = ['Box 1', 'box 2', 'Box 11']
+    expect(docRows(docs, new Set()).map((row) => row.entry.title)).toEqual(sorted)
+    expect(folderChoices(docs).map((choice) => choice.label)).toEqual(sorted)
+  })
+
   it('lists folders first and shows what an open folder holds under it', () => {
     expect(docRows(entries, new Set()).map((row) => row.entry.id)).toEqual(['Design', 'Notes', 'Orphan'])
     const open = docRows(entries, new Set(['Design', 'Sketches']))

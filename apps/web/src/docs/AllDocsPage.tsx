@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react'
+import { memo, useDeferredValue, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -60,7 +60,8 @@ function groups(docs: readonly RecentDoc[], now = new Date()) {
   })
 }
 
-function DocCard({ doc, place, view }: { doc: RecentDoc; /** The space it is in, by name. */ place: string; view: View }) {
+// While a filter is pending, leave unchanged thumbnails alone.
+const DocCard = memo(function DocCard({ doc, place, view, when }: { doc: RecentDoc; place: string; view: View; when: string }) {
   return (
     <li>
       <Link className="aw-doccard" data-part="doc-card" to={docHref(doc.spaceId, doc) ?? here('/docs')}>
@@ -76,19 +77,24 @@ function DocCard({ doc, place, view }: { doc: RecentDoc; /** The space it is in,
           <span>{place}</span>
         </span>
         <span className="aw-doccard__when" title={formatFullDate(doc.updatedAt)}>
-          {formatRelative(doc.updatedAt)}
+          {when}
           {doc.updatedByName ? ` · ${doc.updatedByName}` : ''}
         </span>
       </Link>
     </li>
   )
-}
+})
 
 /** Docs across every space you are in, the latest change first. */
 export default function AllDocsPage() {
+  // Keep previous results while filtering, but only inside this workspace.
+  const workspaceId = useWorkspaceId() ?? undefined
+  return <WorkspaceDocs key={workspaceId} workspaceId={workspaceId} />
+}
+
+function WorkspaceDocs({ workspaceId }: { workspaceId: string | undefined }) {
   const experience = useHomeExperience()
   const { projects } = useWorkspaceProjects()
-  const workspaceId = useWorkspaceId() ?? undefined
   const navigate = useNavigate()
   const [find, setFind] = useState('')
   const [kind, setKind] = useState<MadeKind | ''>('')
@@ -193,7 +199,7 @@ export default function AllDocsPage() {
           <h2>{group.label}</h2>
           <ul>
             {group.docs.map((doc) => (
-              <DocCard doc={doc} key={doc.id} place={doc.spaceId === mine.data?.id ? 'My space' : doc.spaceName} view={view} />
+              <DocCard doc={doc} key={doc.id} place={doc.spaceId === mine.data?.id ? 'My space' : doc.spaceName} view={view} when={formatRelative(doc.updatedAt)} />
             ))}
           </ul>
         </section>
