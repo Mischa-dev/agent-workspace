@@ -21,7 +21,7 @@ an open source licence.
   own view are on its Layout tab, and packages and connected apps on Add-ons.
   Old links still work. The older module presets are gone from the page;
   shapes do the same and more. In the sidebar, the places across every project
-  are "My tasks" and "All docs", so they no longer look like the Tasks and
+  are "All my tasks" and "All docs", so they no longer look like the Tasks and
   Docs inside each project.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless

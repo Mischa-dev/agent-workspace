@@ -17,7 +17,7 @@ test('opens Ready for agents from the sidebar, then My tasks and the timeline', 
   await expect(page.getByRole('button', { name: /^Ready for agents/ })).toBeVisible()
 
   // The place above the projects: your tasks everywhere.
-  await sidebar.getByRole('link', { name: 'My tasks', exact: true }).click()
+  await sidebar.getByRole('link', { name: 'All my tasks', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'My tasks', exact: true })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/my-work.png`, fullPage: true })
 
