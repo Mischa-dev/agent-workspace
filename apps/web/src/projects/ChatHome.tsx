@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 
-import { isApiError } from '../api/errors'
+import { isApiError, previewQuery } from '../api/errors'
 import { callOp, opQuery } from '../api/ops'
 import { useAuthenticatedSession } from '../auth/session'
 import { useWorkspaceHref, useWorkspaceId } from '../app/workspace'
@@ -54,7 +54,7 @@ export default function ChatHome() {
   const workspaceId = useWorkspaceId() ?? undefined
   const href = useWorkspaceHref()
   const navigate = useNavigate()
-  const sidebar = useQuery({ ...opQuery('sidebar_list', {}, { workspaceId }), enabled: Boolean(workspaceId), staleTime: 60_000 })
+  const sidebar = useQuery({ ...opQuery('sidebar_list', {}, { workspaceId }), ...previewQuery, enabled: Boolean(workspaceId), staleTime: 60_000 })
   const spaceId = homeData(sidebar)?.workspaceSpaceId ?? ''
   const channels = useProjectConversationSidebar(spaceId)
   const direct = useDirectOverview()

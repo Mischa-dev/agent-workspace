@@ -44,3 +44,14 @@ export function isUnavailable(error: unknown) {
     error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410
   )
 }
+
+/**
+ * Lists and previews which can show known data on a transient failure.
+ * A retry could mask a first refusal. Drop that preview even if it was
+ * being prefetched. Other queries may need their last verified route to
+ * navigate away, so they keep the app's usual error handling.
+ */
+export const previewQuery = {
+  meta: { clearOnRefusal: true },
+  retry: (failures: number, error: unknown) => failures < 1 && !isUnavailable(error),
+}

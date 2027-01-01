@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 
+import { previewQuery } from '../api/errors'
 import { useMemo } from 'react'
 
 import { queryKeys } from '../api/queryKeys'
@@ -39,6 +40,7 @@ export function useProjects() {
 /** One workspace's spaces; with none known, everything the person is in. */
 export const workspaceProjectsQuery = (workspaceId: string | null) =>
   queryOptions({
+    ...previewQuery,
     queryKey: workspaceId ? queryKeys.projectsIn(workspaceId) : queryKeys.projects,
     queryFn: () => listProjects(undefined, workspaceId ? { workspaceId } : {}),
     staleTime: 30_000,

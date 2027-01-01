@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { previewQuery } from '../api/errors'
 import { opQuery, type OpOutput } from '../api/ops'
 import { useWorkspaceId } from '../app/workspace'
 import { useLiveReply } from '../realtime/realtimeContext'
@@ -12,7 +13,10 @@ export type WorkingAnswer = OpOutput<'working_list'>['answers'][number]
 export const LOOK_AGAIN_MS = 30_000
 
 /** The read behind `useWorking`; Home's is asked for before Home is opened (`app/Ahead.tsx`). */
-export const workingQuery = (workspaceId: string | null | undefined, input: { spaceId?: string; taskId?: string } = {}) => opQuery('working_list', input, { workspaceId: workspaceId ?? undefined })
+export const workingQuery = (workspaceId: string | null | undefined, input: { spaceId?: string; taskId?: string } = {}) => ({
+  ...opQuery('working_list', input, { workspaceId: workspaceId ?? undefined }),
+  ...previewQuery,
+})
 
 /** Who is working now, among the conversations and tasks you can see. */
 export function useWorking(input: { spaceId?: string; taskId?: string } = {}, enabled = true) {

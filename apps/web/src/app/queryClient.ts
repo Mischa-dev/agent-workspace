@@ -14,7 +14,7 @@ export function createQueryClient() {
     // bring it back. Leave the error in place for the page's own retry UI.
     queryCache: new QueryCache({
       onError(error, query) {
-        if (isUnavailable(error) && query.state.error === error && query.state.data !== undefined) {
+        if (query.meta?.clearOnRefusal && isUnavailable(error) && query.state.error === error && query.state.data !== undefined) {
           query.setState({ data: undefined, dataUpdatedAt: 0 })
         }
       },
@@ -27,8 +27,7 @@ export function createQueryClient() {
         // changes mark it out of date whatever its age.
         staleTime: SHARED_MS,
         refetchOnWindowFocus: true,
-        // A second failure can mask a first refusal.
-        retry: (failures, error) => failures < 1 && !isUnavailable(error),
+        retry: 1,
       },
       mutations: {
         retry: false,

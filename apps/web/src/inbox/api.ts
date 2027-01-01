@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { previewQuery } from '../api/errors'
 import { useState } from 'react'
 
 import { requestJson } from '../api/client'
@@ -192,6 +193,7 @@ export function normalizePage(value: unknown): InboxPage {
 
 export const inboxQuery = (view: InboxView, category: InboxCategory, spaces: readonly string[] = []) =>
   infiniteQueryOptions({
+    ...previewQuery,
     queryKey: inboxKeys.list(view, category, spaces),
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {

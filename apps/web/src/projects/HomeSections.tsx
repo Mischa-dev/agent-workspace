@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { previewQuery } from '../api/errors'
 import { Link } from 'react-router-dom'
 
 import { toastError } from '../app/mutations'
@@ -20,7 +21,7 @@ const MAX_ROWS = 5
 /** The first-run path, until it's done or put away (P5). */
 export function SetupCard({ organizationId }: { organizationId: string }) {
   const queryClient = useQueryClient()
-  const onboarding = useQuery({ queryKey: onboardingKeys.workspace(organizationId), queryFn: () => getOnboarding(organizationId) })
+  const onboarding = useQuery({ ...previewQuery, queryKey: onboardingKeys.workspace(organizationId), queryFn: () => getOnboarding(organizationId) })
   const hide = useMutation({
     mutationFn: () => updateOnboarding(organizationId, { dismissed: true }),
     onSuccess: (updated) => queryClient.setQueryData(onboardingKeys.workspace(organizationId), updated),

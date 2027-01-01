@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 
-import { ApiError } from '../api/errors'
+import { ApiError, previewQuery } from '../api/errors'
 import { createQueryClient } from './queryClient'
 
 it('drops only a refused answer, even with no page mounted, and retries a transient failure once', async () => {
@@ -12,7 +12,7 @@ it('drops only a refused answer, even with no page mounted, and retries a transi
   const denied = new ApiError({ status: 403, code: 'permission_denied', message: 'No access' })
   const down = new ApiError({ status: 503, code: 'unavailable', message: 'Try again' })
   const queryFn = vi.fn().mockRejectedValueOnce(denied).mockRejectedValue(down)
-  const options = { queryKey, queryFn, staleTime: 0, retryDelay: 0 }
+  const options = { ...previewQuery, queryKey, queryFn, staleTime: 0, retryDelay: 0 }
   await client.prefetchQuery(options)
   expect(queryFn).toHaveBeenCalledTimes(1)
   expect(client.getQueryState(queryKey)?.error).toBe(denied)

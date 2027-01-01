@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { previewQuery } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { getProjectConversationSidebar } from './sidebarApi'
 
@@ -17,6 +18,7 @@ export function useProjectConversationSidebar(
       ? `expanded:${options.expandedChannelId}`
       : 'compact'
   return useQuery({
+    meta: previewQuery.meta,
     queryKey: queryKeys.conversationSidebar(projectId, selectedChannelId, mode),
     queryFn: () =>
       getProjectConversationSidebar(
