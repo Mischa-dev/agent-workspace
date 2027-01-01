@@ -282,6 +282,7 @@ export function ChannelPage() {
     canPost,
     conversationId: channelId,
     entries,
+    openThreadId,
     page: validBoundary ? page : null,
     refetch: timeline.refetch,
     send: sender.send,
@@ -548,6 +549,7 @@ export function ChannelPage() {
           foldNotes={!page?.conversation.workingNotes}
           foldWork={channelExperience.shows('talk.agent_work')}
           firstUnreadSequence={unread.firstUnreadSequence}
+          interim={agents.interim}
           notes={agents.notes}
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []

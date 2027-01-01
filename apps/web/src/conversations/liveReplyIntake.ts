@@ -7,6 +7,8 @@ const REREAD_MS = 1_000
 /** How many frames wait for the next painted frame. */
 const MAX_WAITING = 200
 
+type Repair = { controller: AbortController; again: boolean; timer?: number }
+
 export type LiveReplyIntake = {
   /** A `reply.live` frame as it came; a malformed one is dropped. */
   hear: (wire: Record<string, unknown>) => void
@@ -24,23 +26,36 @@ export type LiveReplyIntake = {
  */
 export function liveReplyIntake(live: LiveStore): LiveReplyIntake {
   let painting: number | undefined
-  // What a read brings after a reset belongs to the connection before it.
-  let since = 0
   const waiting: LiveFrame[] = []
-  const reading = new Set<string>()
+  const reading = new Map<string, Repair>()
 
   const readWhole = (requestId: string) => {
-    if (reading.has(requestId)) return
-    reading.add(requestId)
-    const mine = since
-    callOp('reply_work_get', { requestId }, { retries: 0 })
+    const pending = reading.get(requestId)
+    if (pending) {
+      // Another gap while reading or cooling down may be the last frame.
+      // Remember one read for it even if the writer goes quiet.
+      pending.again = true
+      return
+    }
+    const repair: Repair = { controller: new AbortController(), again: false }
+    reading.set(requestId, repair)
+    const { signal } = repair.controller
+    const whenAsked = live.get().replies[requestId]
+    callOp('reply_work_get', { requestId }, { retries: 0, signal })
       .then((work) => {
-        if (mine !== since || work.status !== 'claimed') return
-        live.update((state) => ({ ...state, replies: setRight(state.replies, { ...work, steps: parseSteps(work.steps) }, Date.now()) }))
+        if (signal.aborted || work.status !== 'claimed') return
+        const answer = { ...work, steps: parseSteps(work.steps) }
+        live.update((state) => ({ ...state, replies: setRight(state.replies, answer, Date.now(), whenAsked) }))
       })
-      // The next frame asks again; the finished answer comes as a message.
+      // The next gap asks again. The finished answer comes as a message.
       .catch(() => undefined)
-      .finally(() => window.setTimeout(() => reading.delete(requestId), REREAD_MS))
+      .finally(() => {
+        if (reading.get(requestId) !== repair) return
+        repair.timer = window.setTimeout(() => {
+          reading.delete(requestId)
+          if (repair.again) readWhole(requestId)
+        }, REREAD_MS)
+      })
   }
 
   const stopPainting = () => {
@@ -56,10 +71,19 @@ export function liveReplyIntake(live: LiveStore): LiveReplyIntake {
       let replies = state.replies
       for (const frame of frames) {
         const heard = hear(replies, frame, Date.now())
+        if (heard.replies === replies) continue // A late frame from a previous claim.
         replies = heard.replies
         if (heard.gap) gaps.add(frame.requestId)
-        // Only words can close a gap in the words; a step or a line leaves it open.
-        else if (frame.text) gaps.delete(frame.requestId)
+        else if (frame.text) {
+          // These words fill the gap. A slower read must not put the old
+          // draft back. A step or a status line leaves the gap open.
+          gaps.delete(frame.requestId)
+          const pending = reading.get(frame.requestId)
+          if (pending) {
+            pending.again = false
+            pending.controller.abort()
+          }
+        }
       }
       return replies === state.replies ? state : { ...state, replies }
     })
@@ -76,7 +100,11 @@ export function liveReplyIntake(live: LiveStore): LiveReplyIntake {
       else painting ??= window.requestAnimationFrame(takeIn)
     },
     reset() {
-      since += 1
+      for (const pending of reading.values()) {
+        pending.controller.abort()
+        window.clearTimeout(pending.timer)
+      }
+      reading.clear()
       waiting.length = 0
       stopPainting()
       live.update((state) => (Object.keys(state.replies).length ? { ...state, replies: {} } : state))

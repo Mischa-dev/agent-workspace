@@ -60,9 +60,12 @@ test('an agent’s work folds into one box, and its page holds its settings', as
   await step(`Running the tests locally ${tag}.`)
 
   await page.goto(`/projects/${space}/threads/${thread}`)
-  const working = page.getByRole('button', { name: new RegExp(`Rook${tag} is working.*2 steps`) })
-  await expect(working).toBeVisible()
-  await expect(working).toHaveAttribute('aria-expanded', 'true')
+  const updates = page.getByRole('button', { name: new RegExp(`Updates from Rook${tag}.*2 steps`) })
+  await expect(updates).toBeVisible()
+  await expect(updates).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText(`Rook${tag} is working`, { exact: true })).toHaveCount(0)
+  await expect(page.locator('[data-part="live-status"]')).toHaveCount(1)
+  await expect(page.locator('[data-part="live-status"]')).toContainText('Running the failing job')
   await expect(page.getByText(`Running the tests locally ${tag}.`)).toBeVisible()
   await shoot(page, 'agent-work-open')
 

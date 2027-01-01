@@ -1,5 +1,5 @@
 import { formatRelative, type IconName } from '../ui'
-import type { HeardAgent, ReplyRequest } from './types'
+import type { ConversationMessage, HeardAgent, ReplyRequest } from './types'
 
 /** An agent seen this recently is online; its wait needs no time stamp. */
 const RECENTLY_SEEN_MS = 5 * 60 * 1000
@@ -68,6 +68,7 @@ export function currentReplyRequests(requests: ReplyRequest[]) {
 
 /** Whether everyone heard what this request is about: it names nobody. */
 const namesNobody = (request: ReplyRequest) => request.because === 'joins_in'
+const belongsHere = (request: ReplyRequest, conversationId: string) => (request.answersIn ?? request.threadId ?? conversationId) === conversationId
 
 /**
  * An answer being written in `conversationId`. One to a channel message shows
@@ -76,14 +77,36 @@ const namesNobody = (request: ReplyRequest) => request.because === 'joins_in'
  * it at once, and most of them go again.
  */
 export function answeringHere(request: ReplyRequest, conversationId: string) {
-  if (request.status !== 'claimed' || (request.answersIn ?? request.threadId ?? conversationId) !== conversationId) return false
+  if (request.status !== 'claimed' || !belongsHere(request, conversationId)) return false
   return !namesNobody(request) || request.threadId === conversationId || Boolean(request.draft)
 }
 
-/** Current requests keyed by the message they're about. */
-export function groupReplyRequests(requests: ReplyRequest[]) {
+/** An interim message has no request id. Look at the author's claims here,
+ * newest first. A retry mustn't turn a previous attempt's notes live again. */
+export function interimWork(
+  message: ConversationMessage | null | undefined,
+  requests: ReplyRequest[],
+  conversationId: string,
+  showsAnswers: boolean,
+): 'past' | 'updates' | undefined {
+  if (!message?.interim || message.removed) return
+  const at = Date.parse(message.createdAt)
+  for (const request of requests) {
+    if (!request.claimedAt || request.agent.id !== message.author.id || !belongsHere(request, conversationId)) continue
+    if (request.status === 'claimed') {
+      if (Date.parse(request.claimedAt) > at) return 'past'
+      return showsAnswers && answeringHere(request, conversationId) ? 'updates' : undefined
+    }
+    if (Date.parse(request.updatedAt) >= at) return 'past'
+  }
+}
+
+/** Settle old statuses before omitting answers with their own row.
+ * Otherwise claiming the next ask brings the last "Ask again" back. */
+export function groupReplyRequests(requests: ReplyRequest[], hasOwnRow: (request: ReplyRequest) => boolean) {
   const byMessage = new Map<string, ReplyRequest[]>()
   for (const request of currentReplyRequests(requests)) {
+    if (hasOwnRow(request)) continue
     byMessage.set(request.messageId, [...(byMessage.get(request.messageId) ?? []), request])
   }
   return byMessage

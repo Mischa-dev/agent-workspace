@@ -498,6 +498,7 @@ export function ThreadPage() {
           agentName={(runId) => runAgentName([activeRun, latestTerminalRun].find((run) => run?.id === runId))}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
+          interim={agents.interim}
           notes={agents.notes}
           onOpenHistory={messageActions.openHistory}
           renderEditor={messageActions.editorFor}

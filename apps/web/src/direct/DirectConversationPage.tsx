@@ -430,6 +430,7 @@ export function DirectConversationPage() {
           foldWork={workFolded}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
+          interim={agents.interim}
           notes={agents.notes}
           onOpenHistory={messageActions.openHistory}
           renderEditor={messageActions.editorFor}

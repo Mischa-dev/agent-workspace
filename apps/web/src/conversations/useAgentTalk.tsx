@@ -5,7 +5,7 @@ import { SegmentedControl } from '../ui'
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
 import { LiveAnswers, OpenQuestion, SettledQuestion } from './LiveAnswers'
-import { answeringHere, groupReplyRequests } from './replyStatusModel'
+import { answeringHere, groupReplyRequests, interimWork } from './replyStatusModel'
 import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, HeardAgent, ReplyRequest, WhileWorking } from './types'
 import './live.css'
 
@@ -30,6 +30,7 @@ export function useAgentTalk({
   canPost,
   conversationId,
   entries,
+  openThreadId,
   page,
   refetch,
   send,
@@ -41,6 +42,8 @@ export function useAgentTalk({
   canPost: boolean
   conversationId: string
   entries: readonly ConversationTimelineEntry[]
+  /** The thread open beside this channel already shows its own live answers. */
+  openThreadId?: string | null
   page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests' | 'heard'> | null | undefined
   refetch: () => Promise<unknown>
   send: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
@@ -66,9 +69,13 @@ export function useAgentTalk({
   }, [entries, replyRequests, requests])
 
   const working = useMemo(() => replyRequests.filter((request) => answeringHere(request, conversationId)), [conversationId, replyRequests])
+  // Show the summary and Stop under the original message only while
+  // the live answer isn't already on screen here or in the open thread.
   const requestsByMessage = useMemo(
-    () => groupReplyRequests(showsAnswers ? replyRequests.filter((request) => !answeringHere(request, conversationId)) : replyRequests),
-    [conversationId, replyRequests, showsAnswers],
+    () => groupReplyRequests(replyRequests, (request) =>
+      showsAnswers && (answeringHere(request, conversationId) || Boolean(openThreadId && answeringHere(request, openThreadId))),
+    ),
+    [conversationId, openThreadId, replyRequests, showsAnswers],
   )
   const heard = page?.heard ?? NOBODY
   // Only the latest message says who heard it, and only while nobody answered.
@@ -149,6 +156,8 @@ export function useAgentTalk({
     liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${open.map((question) => question.id).join()}`,
     /** Settled questions, for `TimelineEntries`. */
     notes,
+    /** The newest interim notes leave the activity indicator to the answer. */
+    interim: interimWork(entries.at(-1)?.message, replyRequests, conversationId, showsAnswers),
     /** The latest message and who heard it, until someone answers. */
     seen,
     /** Statuses under the messages they're about. */

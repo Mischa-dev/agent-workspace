@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ReplyStatusList, HeardBy } from './ReplyStatus'
-import { describeReplyRequest } from './replyStatusModel'
-import type { ReplyRequest } from './types'
+import { describeReplyRequest, interimWork } from './replyStatusModel'
+import type { ConversationMessage, ReplyRequest } from './types'
 
 const agent = { id: 'agent-1', kind: 'external_agent' as const, displayName: 'Codex', handle: 'codex', avatarUrl: null }
 
@@ -22,6 +22,32 @@ function request(overrides: Partial<ReplyRequest>): ReplyRequest {
     ...overrides,
   } as ReplyRequest
 }
+
+describe('interim work', () => {
+  const note = { interim: true, author: agent, createdAt: '2026-12-29T12:00:00Z' } as ConversationMessage
+  const start = '2026-12-29T11:59:58Z'
+  const end = '2026-12-29T12:03:00Z'
+  const claim = request({ claimedAt: start, answersIn: 'thread-1' })
+  const closed = { ...claim, status: 'released', updatedAt: end } as const
+
+  it('leaves the work open with a quiet heading only when the answer is on screen', () => {
+    expect(interimWork(note, [claim], 'thread-1', true)).toBe('updates')
+    expect(interimWork(note, [claim], 'thread-1', false)).toBeUndefined()
+    expect(interimWork(note, [closed], 'thread-1', false)).toBe('past')
+  })
+
+  it('keeps old updates in history when the same ask is picked up again', () => {
+    expect(interimWork(note, [{ ...claim, generation: 2, claimedAt: end }], 'thread-1', true)).toBe('past')
+  })
+
+  it('ignores another agent, another thread and attempts that ended before the note', () => {
+    expect(interimWork(note, [
+      { ...closed, agent: { ...agent, id: 'another' } },
+      { ...closed, answersIn: 'another' },
+      { ...closed, updatedAt: start },
+    ], 'thread-1', true)).toBeUndefined()
+  })
+})
 
 describe('ReplyStatusList', () => {
   afterEach(cleanup)
