@@ -11,7 +11,7 @@ import { atPhrase } from '../later/when'
 import { ownerOf } from '../modules/ownership'
 import { plainPreview, showToast, type ActorKind } from '../ui'
 import { actorKind } from '../ui/identityModel'
-import { homeQueries, useHomeData } from './homeQueries'
+import { homeQueries, homeData } from './homeQueries'
 
 /** Somebody at work right now: answering, on a task, or on a run. */
 export type AtWork = {
@@ -37,9 +37,9 @@ const RUN_STATES: Record<string, string> = {
 /** Everyone at work now, where you can see it: agents answering, then tasks they took up, then runs. */
 export function useAtWork(enabled = true) {
   const home = useQuery({ ...homeQueries.working, enabled })
-  const summary = useHomeData(home)
+  const summary = homeData(home)
   const activity = useWorking({}, enabled)
-  const working = useHomeData(activity)
+  const working = homeData(activity)
   const answers = working?.answers ?? []
   const answering: AtWork[] = answers.map((answer) => ({
     key: answer.requestId,
@@ -114,7 +114,7 @@ export function useHomeQueue() {
   const [selection, setPicked] = useState<InboxNotification | null | undefined>(undefined)
   // An agent's work, open instead of an item.
   const [watching, setWatching] = useState<WorkingAnswer | null>(null)
-  const data = useHomeData(inbox)
+  const data = homeData(inbox)
   const page = inboxOn ? data?.pages[0] : undefined
   // The manually opened copy must not outlive a refused or reset inbox.
   if (!page && selection) setPicked(undefined)

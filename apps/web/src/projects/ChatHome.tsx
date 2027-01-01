@@ -27,7 +27,7 @@ import {
   relativeDay,
   showToast,
 } from '../ui'
-import { useHomeData } from './homeQueries'
+import { homeData } from './homeQueries'
 import { projectLocationHref } from './locations'
 
 const ChannelCreator = lazy(() => import('../shell/ChannelCreator'))
@@ -55,11 +55,11 @@ export default function ChatHome() {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
   const sidebar = useQuery({ ...opQuery('sidebar_list', {}, { workspaceId }), enabled: Boolean(workspaceId), staleTime: 60_000 })
-  const spaceId = useHomeData(sidebar)?.workspaceSpaceId ?? ''
+  const spaceId = homeData(sidebar)?.workspaceSpaceId ?? ''
   const channels = useProjectConversationSidebar(spaceId)
   const direct = useDirectOverview()
-  const channelList = useHomeData(channels)
-  const messages = useHomeData(direct)
+  const channelList = homeData(channels)
+  const messages = homeData(direct)
   const [creating, setCreating] = useState(false)
   const [inviting, setInviting] = useState(false)
   const viewerId = session.user.actorId

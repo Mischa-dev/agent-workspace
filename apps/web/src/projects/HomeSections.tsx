@@ -11,7 +11,7 @@ import type { MyWork } from '../views/api'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
 import { things as taskThings } from '../../../../modules/tasks.json'
-import { homeQueries, useHomeData } from './homeQueries'
+import { homeQueries, homeData } from './homeQueries'
 import { MoreLink } from './MoreLink'
 import { here, spaceHref } from '../app/href'
 
@@ -26,7 +26,7 @@ export function SetupCard({ organizationId }: { organizationId: string }) {
     onSuccess: (updated) => queryClient.setQueryData(onboardingKeys.workspace(organizationId), updated),
     onError: (reason) => toastError('Setup wasn’t hidden', reason),
   })
-  const data = useHomeData(onboarding)
+  const data = homeData(onboarding)
   if (!data || data.complete || data.dismissed || !data.nextStep) return null
   return (
     <section aria-label="Workspace setup" className="aw-home__setup">
@@ -63,7 +63,7 @@ function resetLabel(resetsInMs: number) {
 export function Capacity() {
   const usage = useQuery(homeQueries.capacity)
   const now = useNow(30_000)
-  const data = useHomeData(usage)
+  const data = homeData(usage)
   const accounts = (data?.accounts ?? []).filter((account) => !account.connected || nextWindow(account, now))
   if (usage.isSuccess && accounts.length === 0) return null
   return (
@@ -140,7 +140,7 @@ function taskThing(item: MyWork['assigned']['items'][number], keys: boolean, sho
 
 export function YourTasks() {
   const work = useQuery(homeQueries.tasks)
-  const data = useHomeData(work)
+  const data = homeData(work)
   const items = data ? [...data.claimed.items, ...data.assigned.items] : []
   const seen = new Set<string>()
   const unique = items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))

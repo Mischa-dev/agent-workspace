@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { opKey } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
+import { createQueryClient } from '../app/queryClient'
 import { AuthenticatedSessionProvider, type AuthenticatedSession } from '../auth/session'
 import { layoutKeys, normalizeEffective } from '../experience/layout'
 import { normalizePage } from '../inbox/api'
@@ -39,7 +40,10 @@ afterEach(() => {
 })
 
 it('shows known Home rows through a slow refresh and a transient failure, but hides them on refusal', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = createQueryClient()
+  client.setDefaultOptions({
+    queries: { ...client.getDefaultOptions().queries, staleTime: 0, retryDelay: 0 },
+  })
   const at = '2026-01-01T12:00:00Z'
   const inbox = normalizePage({
     notifications: [{ id: 'n1', kind: 'mention', projectId: 'p1', title: 'Review the map', attention: 'needs_you', at }],
@@ -75,8 +79,11 @@ it('shows known Home rows through a slow refresh and a transient failure, but hi
   let finish!: () => void
   const refresh = new Promise<void>((resolve) => { finish = resolve })
   let status = 503
-  vi.stubGlobal('fetch', async () => {
+  let refusedTasks = 0
+  vi.stubGlobal('fetch', async (url: string) => {
     await refresh
+    // A second request for the refused tasks would report an outage.
+    if (status === 403 && String(url).endsWith('/my-work') && ++refusedTasks > 1) return Response.json({}, { status: 503 })
     return Response.json({}, { status })
   })
   show(client, <HomePage />)
@@ -96,6 +103,8 @@ it('shows known Home rows through a slow refresh and a transient failure, but hi
     for (const title of titles) expect(screen.queryByText(title)).toBeNull()
   })
   expect(screen.getByText('Your tasks didn’t load')).toBeVisible()
+  expect(refusedTasks).toBe(1)
+  expect(client.getQueryData(queryKeys.myWork)).toBeUndefined()
 
   // A network failure on retry must not bring the refused copy back.
   status = 503

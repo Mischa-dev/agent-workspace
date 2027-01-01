@@ -14,7 +14,7 @@ import { useTheme } from '../theme/themeContext'
 import { Banner, Icon, ListSkeleton, PageHeader } from '../ui'
 import { firstName, homeGreeting } from './greeting'
 import { Handover } from './Handover'
-import { useHomeData } from './homeQueries'
+import { homeData } from './homeQueries'
 import { HomeProjects } from './HomeProjects'
 import { WatchedAnswer } from '../conversations/WatchedAnswer'
 import { HomeQueueList } from './HomeQueueList'
@@ -47,7 +47,7 @@ export function HomePage() {
   const work = useAtWork(showWork)
   const state = useLocation().state as { notice?: unknown } | null
   const notice = typeof state?.notice === 'string' ? state.notice : null
-  const projects = useHomeData(spaces.query) ? spaces.projects : null
+  const projects = homeData(spaces.query) ? spaces.projects : null
   const firstVisit = projects?.every((project) => !project.navigation.lastOpenedAt) ?? false
   const deck = look.home === 'one'
 
