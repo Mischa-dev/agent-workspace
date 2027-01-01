@@ -50,6 +50,7 @@ function listDate(options: Intl.DateTimeFormatOptions) {
 }
 
 const full = listDate({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const weekdayDate = listDate({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
 const short = listDate({ month: 'short', day: 'numeric' })
 const shortWithYear = listDate({ month: 'short', day: 'numeric', year: 'numeric' })
 
@@ -76,7 +77,16 @@ export function formatDateTime(iso: string | null | undefined, now = new Date())
 export function formatShortDate(iso: string | null | undefined, now = new Date()) {
   const date = parse(iso)
   if (!date) return ''
+  return localDateLabel(date, now)
+}
+
+/** Local calendar dates, including due dates which have no time zone. */
+export function localDateLabel(date: Date, now: Date) {
   return date.getFullYear() === now.getFullYear() ? short(date) : shortWithYear(date)
+}
+
+export function localDateTooltip(date: Date) {
+  return weekdayDate(date)
 }
 
 /** A stable key for grouping by calendar day. */

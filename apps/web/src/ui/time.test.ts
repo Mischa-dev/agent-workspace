@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { dueDateLabels, formatDateLabel } from './dateModel'
 import { dayKey, dayLabel, eventLabel, formatFullDate, formatRelative, formatShortDate, formatTime } from './time'
 
 describe('timeline time formatting', () => {
@@ -16,6 +17,24 @@ describe('timeline time formatting', () => {
   it('uses calendar dates for stable grouping keys', () => {
     expect(dayKey('2026-10-15T12:30:00Z')).toBe('2026-9-15')
     expect(dayKey('2026-10-15T23:59:59Z')).toBe(dayKey('2026-10-15T00:00:00Z'))
+  })
+
+  it('formats an entire board of due dates with one local formatter per label style', () => {
+    const formats = vi.spyOn(Intl, 'DateTimeFormat')
+    try {
+      const now = new Date(2026, 11, 31)
+      for (let i = 0; i < 250; i++) {
+        const value = i % 2 ? '2026-12-31' : '2027-01-01'
+        const date = i % 2 ? now : new Date(2027, 0, 1)
+        const full = date.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+        const label = date.toLocaleDateString([], { month: 'short', day: 'numeric', ...(i % 2 ? {} : { year: 'numeric' }) })
+        expect(dueDateLabels(value, now)).toEqual({ full, label })
+        expect(formatDateLabel(value, undefined, now)).toBe(label)
+      }
+      expect(formats).toHaveBeenCalledTimes(3)
+    } finally {
+      formats.mockRestore()
+    }
   })
 
   it('reuses local list formatters for one render and refreshes them on the next turn', async () => {

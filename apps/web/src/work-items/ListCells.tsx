@@ -1,7 +1,7 @@
 import type { MouseEventHandler, ReactNode } from 'react'
 
 import { Avatar, Icon, RowLabel, actorKind, countLabel } from '../ui'
-import { formatDateLabel } from '../ui/pickers'
+import { dueDateLabels } from '../ui/dateModel'
 import type { PickerField } from './FieldPicker'
 import { workItemHref } from './links'
 import type { ListRow } from './listRows'
@@ -112,11 +112,11 @@ export function TaskBadges({ card, compact = false, fields = ALL_FIELDS }: { car
 export function DueDate({ card }: { card: Pick<WorkItemCard, 'dueDate' | 'status'> }) {
   if (!card.dueDate) return null
   const overdue = isOverdue(card)
-  const full = formatDateLabel(card.dueDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+  const { full, label } = dueDateLabels(card.dueDate)
   return (
     <span className={overdue ? 'aw-due is-overdue' : 'aw-due'} title={overdue ? `Overdue since ${full}` : `Due ${full}`}>
       {overdue ? <span className="visually-hidden">Overdue, </span> : null}
-      {formatDateLabel(card.dueDate)}
+      {label}
     </span>
   )
 }
