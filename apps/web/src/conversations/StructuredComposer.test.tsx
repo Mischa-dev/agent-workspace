@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { opKey } from '../api/ops'
+import { atWidth } from '../pieces/testing'
 import { SLASH_COMMANDS } from '../later/slashCommands'
 import { StructuredComposer } from './StructuredComposer'
 
@@ -498,5 +499,27 @@ describe('StructuredComposer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Add a time')
     expect(screen.getByLabelText('Message')).toHaveValue('/remind me to stretch')
+  })
+
+  it('is one row on a phone, with the rest behind +', async () => {
+    atWidth('narrow')
+    try {
+      const onChange = vi.fn()
+      const box = (value: 'steer' | 'queue') => (
+        <StructuredComposer draftKey="phone-1" modes={{ who: 'Rook', several: false, value, onChange }} onSubmit={vi.fn()} searchActors={vi.fn()} upload={vi.fn() as never} />
+      )
+      const { rerender } = render(box('steer'))
+      expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Add to your message', 'Send message'])
+      fireEvent.click(screen.getByRole('button', { name: 'Add to your message' }))
+      for (const name of ['Upload files…', 'Mention someone', 'Formatting']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Do next' }))
+      expect(onChange).toHaveBeenCalledWith('queue')
+      // Anything but the usual is said beside the box, and one tap takes it back.
+      rerender(box('queue'))
+      fireEvent.click(screen.getByRole('button', { name: 'Do next' }))
+      expect(onChange).toHaveBeenLastCalledWith('steer')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

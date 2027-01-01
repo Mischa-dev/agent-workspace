@@ -355,7 +355,7 @@
       "id": "talk.agent_work",
       "group": "talk",
       "label": "Agent work folded",
-      "description": "An agent's progress messages and run steps while it works, folded into one box under its name.",
+      "description": "A run's steps, folded into one box under the agent's name.",
       "default": true
     },
     {
