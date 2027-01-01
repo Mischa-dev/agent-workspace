@@ -22,7 +22,11 @@ export async function warmPage(address: string) {
   const [pathname] = address.split(/[?#]/)
   if (pathname === window.location.pathname || !canReadAhead()) return false
   loadPage(pathname)
-  await window.awStart?.open(address, window.location.pathname + window.location.search)
+  const opening = window.awStart?.open(address, window.location.pathname + window.location.search)
+  // A recently opened page is already warming. Avoid starting separate
+  // idle queries before that page has listed its reads.
+  if (window.awStart && !opening) return false
+  await opening
   return true
 }
 

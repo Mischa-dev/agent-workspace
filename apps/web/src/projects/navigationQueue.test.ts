@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '../api/queryKeys'
 import { resetQueryScope } from '../api/queryScope'
 import {
   enqueueProjectNavigationUpdate,
@@ -322,6 +323,38 @@ describe('serialized Project navigation queue', () => {
           init?.method === 'PUT',
       ),
     ).toHaveLength(1)
+  })
+
+  it('remembers the board without reading a fresh rail again, but restarts a cancelled cold read', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })
+    const current = navigation(1)
+    const page = { projects: [projectWire(current)] }
+    const rail = vi.fn(async () => page)
+    const cold = vi.fn(async () => page).mockImplementationOnce(() => new Promise<typeof page>(() => undefined))
+    client.setQueryData(queryKeys.projects, page)
+    const inWorkspace = queryKeys.projectsIn('organization-a')
+    const stopRail = new QueryObserver(client, { queryKey: queryKeys.projects, queryFn: rail }).subscribe(() => undefined)
+    const stopCold = new QueryObserver(client, { queryKey: inWorkspace, queryFn: cold }).subscribe(() => undefined)
+    const board = navigation(2, { location: { kind: 'work_items' }, filters: { view: 'board' } })
+    vi.stubGlobal('fetch', (path: string, init: RequestInit) => {
+      expect(path).toBe(`/api/v1/projects/${projectId}/navigation`)
+      return jsonResponse(init.method === 'PUT' ? board : current)
+    })
+    try {
+      await enqueueProjectNavigationUpdate(client, {
+        projectId, expectedVersion: 1, navigation: current, location: board.location, filters: board.filters,
+      })
+      expect(rail).not.toHaveBeenCalled()
+      expect(cold).toHaveBeenCalledTimes(2)
+      for (const key of [queryKeys.projects, inWorkspace]) {
+        expect(client.getQueryData<typeof page>(key)?.projects[0].navigation).toMatchObject({
+          version: 2, location: board.location, filters: board.filters,
+        })
+      }
+    } finally {
+      stopRail()
+      stopCold()
+    }
   })
 
   it('does not wait for a stalled active search before switching Projects', async () => {

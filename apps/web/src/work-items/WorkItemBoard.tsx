@@ -29,6 +29,7 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
+import { dragIdFor, splitDragId, useCardHandler } from '../views/boardCards'
 import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
 import '../styles/work.css'
@@ -36,24 +37,6 @@ import '../styles/work.css'
 const PAGE = 50
 
 type Entry = { card: WorkItemCard; dragId: string } | { slot: true }
-
-const dragIdFor = (columnKey: string, cardId: string) => `${columnKey}|${cardId}`
-
-function splitDragId(dragId: string) {
-  const at = dragId.lastIndexOf('|')
-  return { columnKey: dragId.slice(0, at), cardId: dragId.slice(at + 1) }
-}
-
-// Every card shares the same handlers. Keep their identity stable so that
-// a focus or selection change doesn't redraw the whole board. Only publish
-// committed state, including the latest selection, permissions and drag.
-function useCardHandler<Args extends unknown[]>(handler: (...args: Args) => void) {
-  const latest = useRef(handler)
-  useLayoutEffect(() => {
-    latest.current = handler
-  }, [handler])
-  return useCallback((...args: Args) => latest.current(...args), [])
-}
 
 /**
  * The board: a column per value of any field, optionally split into

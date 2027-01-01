@@ -167,13 +167,19 @@ function installNavigation(
 
 async function prepareNavigation(
   queryClient: QueryClient,
-  context: NavigationMutationContext,
+  context: NavigationMutationContext & NavigationPatch,
 ) {
   const generation = currentQueryScopeGeneration()
+  // When remembering a route, patch a fresh list with the navigation
+  // below. Switches and pins still refresh lists, and any read cancelled
+  // while in flight must start again.
+  const remembering = context.location !== undefined && context.pinned === undefined
   const activeProjectListQueries = queryClient
     .getQueryCache()
     .findAll({
-      predicate: (query) => isProjectListQueryKey(query.queryKey),
+      predicate: (query) =>
+        isProjectListQueryKey(query.queryKey) &&
+        (!remembering || query.state.fetchStatus !== 'idle' || query.isStale()),
       type: 'active',
     })
     .map((query) => query.queryKey)
@@ -211,7 +217,7 @@ async function prepareNavigation(
 
   // Cancellation protects list caches from an older navigation response, but
   // a cold read has no data to restore and otherwise remains pending/idle.
-  // Restart each active rail/search query independently. Reapply the
+  // Restart each affected rail/search query independently. Reapply the
   // authoritative navigation after that exact read settles so one stalled
   // search cannot delay the mutation or another list query's recovery.
   for (const queryKey of activeProjectListQueries) {
