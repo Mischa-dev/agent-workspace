@@ -6,6 +6,24 @@
   margin-bottom: var(--space-4);
 }
 
+/* Under the page's own tabs a boxed switch reads as a second bar. Here the
+   choices are plain words, and only the one showing is filled in. */
+.aw-later__tabs .aw-seg {
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.aw-later__tabs .aw-seg__opt {
+  border-radius: var(--radius-full);
+}
+
+.aw-later__tabs .aw-seg__opt[aria-checked='true'] {
+  background-color: var(--content-hover);
+  box-shadow: none;
+}
+
 .aw-later__count {
   color: var(--content-fg-muted);
   font: var(--t-small);
