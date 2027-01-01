@@ -26,6 +26,8 @@ function named(method: string, address: string) {
   return `${method} ${url.pathname}${url.search}`
 }
 
+type FirstScreenWindow = Window & { startManifest?: Promise<string> }
+
 async function askedAlone(page: Page, address: string, shown: (page: Page) => Locator) {
   // Leave the page before first: one that is cut off while it still loads asks again for what it was waiting for.
   await page.goto('about:blank')
@@ -35,12 +37,16 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
     if (!seen && new URL(request.url()).pathname.startsWith('/api/')) asked.push(request)
   }
   page.on('request', watch)
-  const start = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/start')
   await page.goto(`${webOrigin}${address}`)
   await expect(shown(page)).toBeVisible()
   seen = true
   page.off('request', watch)
-  const [promise] = (await (await start).text()).split('\n')
+  expect(asked.filter((request) => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/v1/start' && !url.searchParams.has('from')
+  }), address).toHaveLength(1)
+  const promise = await page.evaluate(() => (window as FirstScreenWindow).startManifest)
+  if (!promise) throw new Error(`Missing start manifest for ${address}`)
   const { reads } = JSON.parse(promise) as { reads: [string, string, unknown?][] }
   const listed = new Set(reads.map(([method, path]) => named(method, path)))
   expect(listed.size, 'the page’s reads').toBeGreaterThan(8)
@@ -55,6 +61,21 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
 }
 
 test('a page’s first screen comes in one request', async ({ page }) => {
+  // Chromium can discard the streamed response body before Playwright's
+  // response.text() reads it. Observe a copy in this document without
+  // intercepting, buffering or replacing the stream the app receives.
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window)
+    const here = window as FirstScreenWindow
+    window.fetch = async (...args) => {
+      const response = await original(...args)
+      const url = new URL(response.url)
+      if (url.pathname === '/api/v1/start' && !url.searchParams.has('from')) {
+        here.startManifest ??= response.clone().text().then((body) => body.split('\n', 1)[0])
+      }
+      return response
+    }
+  })
   // The first visit settles the workspace and installs the app's files.
   await page.goto(webOrigin)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
