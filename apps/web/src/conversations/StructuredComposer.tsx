@@ -82,6 +82,7 @@ import { shownStatus, useStatuses } from '../status/api'
 import { StatusText } from '../status/StatusText'
 import { useLiveControls } from '../realtime/realtimeContext'
 import '../styles/conversation.css'
+import './composerRow.css'
 
 type StructuredComposerProps = {
   disabled?: boolean
