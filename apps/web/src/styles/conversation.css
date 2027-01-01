@@ -698,8 +698,8 @@ a.aw-workref:hover {
   display: none;
 }
 
-/* An agent's work on a reply (AWD-338): one contained box in the message
-   column, its steps scrolling inside it, closed once the answer follows. */
+/* A run's steps (AWD-338): one contained box in the message column, closed
+   once anything follows. Open, it is as tall as its steps. */
 .aw-work {
   margin: var(--space-1) var(--space-4) var(--space-1) calc(var(--space-4) + var(--size-avatar) + var(--space-3));
   max-width: var(--size-measure);
@@ -766,23 +766,10 @@ a.aw-workref:hover {
   text-overflow: ellipsis;
 }
 
-/* Open: the steps as written, kept inside the box. */
-.aw-work__list {
-  max-height: 320px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-top: 1px solid var(--content-border);
-  font-size: 0.95em;
-}
-
 .aw-work__list {
   padding-block: var(--space-1);
-}
-
-.aw-work__list .aw-msg {
-  padding-left: var(--space-3);
-  padding-right: var(--space-3);
-  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--content-border);
+  font-size: 0.95em;
 }
 
 /* A step's icon sits under the box's own, and its words under the title. */
@@ -793,7 +780,6 @@ a.aw-workref:hover {
 }
 
 /* The box is headed by whose work it is. */
-.aw-work__list .aw-msg__gutter,
 .aw-work__list .aw-event__who {
   display: none;
 }
@@ -870,6 +856,7 @@ a.aw-workref:hover {
   background: none;
   font: inherit;
   color: inherit;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -1145,6 +1132,60 @@ h2.aw-card__title {
   background: transparent;
   color: var(--content-fg-muted);
   cursor: default;
+}
+
+/* On a phone the box is one row at rest: +, the words, send. What waits to go
+   with them stands above. */
+.aw-composer--row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.aw-composer--row > :is(.aw-composer__formats, .aw-uploads, .aw-composer__links) {
+  grid-column: 1 / -1;
+}
+
+.aw-composer--row > .aw-composer__formats {
+  grid-row: 1;
+}
+
+.aw-composer--row > .aw-uploads {
+  grid-row: 2;
+}
+
+.aw-composer--row > .aw-composer__links {
+  grid-row: 3;
+}
+
+.aw-composer--row > textarea {
+  grid-area: 4 / 2;
+  min-height: 44px;
+  padding: var(--space-2-5) var(--space-1);
+}
+
+.aw-composer--row > .aw-composer__bar {
+  display: contents;
+}
+
+.aw-composer--row .aw-composer__tools {
+  grid-area: 4 / 1;
+  overflow: visible;
+}
+
+.aw-composer--row .aw-composer__end {
+  grid-area: 4 / 3;
+}
+
+.aw-composer--row :is(.aw-composer__tools, .aw-composer__end) {
+  min-height: 44px;
+}
+
+/* Clear of the corner it sits in; the gap around it is still its to press. */
+.aw-composer--row .aw-composer__send {
+  width: 40px;
+  height: 36px;
+  margin: var(--space-1);
 }
 
 @media (pointer: coarse) {

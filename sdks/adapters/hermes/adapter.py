@@ -137,6 +137,9 @@ DISPLAY_DEFAULTS = {
     "long_running_notifications": False,
     "busy_ack_detail": False,
     "busy_steer_ack_enabled": False,
+    # Newer Hermes: what it tells whoever runs it (a plugin that didn't
+    # update, its own database) is in its log, not in people's chats.
+    "suppress_warning_notifications": True,
 }
 # The coroutines Hermes sends tool lines and "still working" messages from.
 # Here both are the status line and its steps.
