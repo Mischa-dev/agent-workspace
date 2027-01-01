@@ -54,9 +54,9 @@ export const PERMISSION_KEYS = [
   'runs.accounts', // runs
   'runs.environments', // runs
   'runs.report', // runs
-  'requests.raise', // runs
-  'requests.answer', // runs
-  'requests.answer_sensitive', // runs
+  'requests.raise', // messages
+  'requests.answer', // messages
+  'requests.answer_sensitive', // messages
   'code.view', // code
   'code.publish', // code
   'code.manage', // code

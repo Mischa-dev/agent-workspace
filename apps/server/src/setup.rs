@@ -6,8 +6,8 @@
 //! password, and then either:
 //!
 //! - **a new workspace**: its name, address and what it is for (a built-in
-//!   workspace template, which sets its modules, layout and roles; the
-//!   onboarding path carries on from there), all in one transaction; or
+//!   shape, which sets its modules and layout and makes its first space;
+//!   the onboarding path carries on from there), all in one transaction; or
 //! - **an import** (H1.10): the account is made and signed in, the row is
 //!   marked as theirs, and their upload of an export archive starts the
 //!   import, after which the row goes. Until then they may still choose a
@@ -52,8 +52,8 @@ use crate::{
     config::AppConfig,
     error::{ApiJson, ApiPath, AppError},
     export::import::{self, ImportError, StartImport},
+    packages::{builtin, first},
     workspace::lifecycle::{self, NewWorkspace},
-    workspace_templates,
 };
 
 /// The file, in the data root, that holds the code.
@@ -288,7 +288,6 @@ struct Shape {
     id: &'static str,
     name: &'static str,
     description: &'static str,
-    what_it_does: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -306,12 +305,11 @@ struct Status {
 }
 
 fn shapes() -> Vec<Shape> {
-    workspace_templates::builtin_definitions()
-        .map(|(id, name, description, definition)| Shape {
-            id,
-            name,
-            description,
-            what_it_does: workspace_templates::describe(definition),
+    builtin::shapes()
+        .map(|shape| Shape {
+            id: &shape.package.id,
+            name: &shape.package.name,
+            description: &shape.package.description,
         })
         .collect()
 }
@@ -369,7 +367,8 @@ struct WorkspaceInput {
     /// Its address; one is made from the name when left out.
     #[serde(default)]
     slug: Option<String>,
-    /// A built-in workspace template's id; "everything" when left out.
+    /// A shape's id or short name, such as "shapes.team"; the first one
+    /// offered when left out.
     #[serde(default)]
     shape: Option<String>,
 }
@@ -504,16 +503,13 @@ async fn set_up(
         .await?;
         match &request.workspace {
             Some(workspace) => {
-                if let Err(refusal) = new_workspace(
+                new_workspace(
                     &mut transaction,
                     &headers,
                     &established.principal,
                     workspace,
                 )
-                .await?
-                {
-                    return Ok(refusal);
-                }
+                .await?;
                 forget(&mut transaction).await?;
             }
             None => {
@@ -583,15 +579,21 @@ fn workspace_name(value: &str) -> Result<String, AppError> {
     Ok(value.to_owned())
 }
 
-/// The workspace, owned by `principal`, in the shape they chose. A
-/// template's refusal comes back as the response to send.
+/// The workspace, owned by `principal`, in the shape they chose.
 async fn new_workspace(
-    transaction: &mut Transaction<'_, Postgres>,
+    transaction: &mut Transaction<'static, Postgres>,
     headers: &HeaderMap,
     principal: &AuthenticatedActor,
     input: &WorkspaceInput,
-) -> Result<Result<Uuid, Response>, AppError> {
+) -> Result<Uuid, AppError> {
     let name = workspace_name(&input.name)?;
+    let shape = match input.shape.as_deref() {
+        Some(shape) => builtin::shape(shape).ok_or(AppError::Refused {
+            field: "workspace.shape",
+            message: "Choose what the workspace is for from the list.",
+        })?,
+        None => first::default_shape()?,
+    };
     let slug = match input
         .slug
         .as_deref()
@@ -616,23 +618,8 @@ async fn new_workspace(
         .bind(workspace)
         .execute(&mut **transaction)
         .await?;
-    let shape = input.shape.as_deref().unwrap_or("everything");
-    let template = workspace_templates::find(transaction, workspace, shape)
-        .await?
-        .filter(|template| template.built_in)
-        .ok_or(AppError::Refused {
-            field: "workspace.shape",
-            message: "Choose what the workspace is for from the list.",
-        })?;
-    let caller = crate::roles::standing(transaction, workspace, principal.actor_id).await?;
     let auditor = crate::roles::Auditor::Browser { headers, principal };
-    match workspace_templates::apply(transaction, &auditor, caller, workspace, &template).await {
-        Ok(_) => {}
-        Err(workspace_templates::ApplyError::Problem(problem)) => {
-            return Ok(Err(workspace_templates::refused(problem).into_response()));
-        }
-        Err(workspace_templates::ApplyError::App(error)) => return Err(error),
-    }
+    first::start_in(transaction, &auditor, workspace, principal.actor_id, shape).await?;
     crate::workspace::audit(
         transaction,
         headers,
@@ -641,10 +628,10 @@ async fn new_workspace(
         "server.first_run",
         "organization",
         Some(workspace),
-        json!({ "shape": template.id }),
+        json!({ "shape": shape.package.id }),
     )
     .await?;
-    Ok(Ok(workspace))
+    Ok(workspace)
 }
 
 /// The signed-in person who made the first account to import, while they
@@ -676,10 +663,7 @@ async fn make_workspace(
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
         sqlx::query(LOCK).execute(&mut *transaction).await?;
         claim_of(&mut transaction, &principal).await?;
-        let workspace = match new_workspace(&mut transaction, &headers, &principal, &input).await? {
-            Ok(workspace) => workspace,
-            Err(refusal) => return Ok(refusal),
-        };
+        let workspace = new_workspace(&mut transaction, &headers, &principal, &input).await?;
         forget(&mut transaction).await?;
         let slug = sqlx::query_scalar::<_, String>("SELECT slug FROM organizations WHERE id = $1")
             .bind(workspace)

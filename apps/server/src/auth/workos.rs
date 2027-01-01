@@ -464,7 +464,7 @@ fn verified(user: &ProviderUser, sid: String) -> identity::Verified {
 /// The account a WorkOS identity signs in to, as `identity::resolve`
 /// decides; sign-up takes the username chosen before leaving for WorkOS.
 async fn resolve_identity(
-    tx: &mut Transaction<'_, Postgres>,
+    tx: &mut Transaction<'static, Postgres>,
     provider: &Provider,
     verified: &identity::Verified,
     attempt: &LoginAttempt,
