@@ -34,6 +34,16 @@
   white-space: nowrap;
 }
 
+.aw-threadtasks__fold {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 @media (pointer: coarse) {
   .aw-threadtasks__task {
     min-height: 44px;
