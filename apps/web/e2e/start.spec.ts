@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test'
 
 import { seededValue, storageStatePath, webOrigin } from './environment'
+import { teammate } from './support/acceptance'
+import { freshSpace } from './support/review'
 
 // AWD-348: a page asks for everything its first screen reads in one request
 // (`GET /api/v1/start`), so no read waits a round trip for the one before.
@@ -73,4 +75,63 @@ test('a page’s first screen comes in one request', async ({ page }) => {
   for (const [address, shown] of pages) {
     expect(await askedAlone(page, address, shown), `${address}: add these to screens.rs`).toEqual([])
   }
+})
+
+test('the first paint stays visible while the client configuration is pending', async ({ page }) => {
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => { resume = resolve })
+  await page.route('**/client-config', async (route) => {
+    await held
+    await route.continue()
+  })
+  try {
+    await page.goto('/w/smoke-org/home', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Opening your workspace…')).toBeVisible()
+  } finally {
+    resume()
+  }
+  await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
+})
+
+// A heading can render before a card or message, and a listed read can be
+// requested twice. Refuse standalone data reads and check actual content.
+test('non-status boards and both DM addresses draw from the start response alone', async ({ browser, page }) => {
+  const { op, projectId } = await freshSpace(page, 'First screen')
+  const title = 'Check the overnight delivery'
+  await op('task_create', { projectId, title, priority: 'high' })
+  const other = await teammate(browser, page, { width: 1280, height: 800 })
+  const text = `Morning count for ${projectId}`
+  const { conversation } = await op('conversation_start', { people: [other.actorId], text })
+  await other.context.close()
+  const duplicates: string[] = []
+  await page.route(`**/projects/${projectId}/work-items/{board,groups}*`, async (route) => {
+    duplicates.push(route.request().url())
+    await route.abort()
+  })
+  const space = `/w/smoke-org/s/${projectId}`
+  for (const query of ['view=board', 'view=board&columnsBy=priority', 'view=board&columnsBy=assignee&showDone=true']) {
+    await page.goto(`${space}/tasks?${query}`)
+    await expect(page.getByRole('region', { name: 'Task board' }).getByText(title)).toBeVisible()
+  }
+  await page.route(`**/conversations/${conversation.id}/timeline*`, async (route) => {
+    duplicates.push(route.request().url())
+    await route.abort()
+  })
+  // The other person's optional presence is discovered from the overview.
+  // Messages must appear without waiting for that answer.
+  let resume!: () => void
+  const held = new Promise<void>((resolve) => { resume = resolve })
+  await page.route('**/ops/status_list', async (route) => {
+    await held
+    await route.continue()
+  })
+  try {
+    for (const route of ['dm', 'messages']) {
+      await page.goto(`/w/smoke-org/${route}/${conversation.id}`)
+      await expect(page.locator('.aw-timeline').getByText(text)).toBeVisible()
+    }
+  } finally {
+    resume()
+  }
+  expect(duplicates).toEqual([])
 })

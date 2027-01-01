@@ -215,3 +215,22 @@ Flows from the roadmap item that wait for other work to land:
 - [ ] Start a run on the demo adapter from a task and watch it finish
       (needs the demo adapter; the server must then run with
       `AGENT_WORKSPACE_DEMO_EXECUTOR=true`, which is development-only, as here).
+
+### Workspace responsiveness (AWD-348)
+
+Run `responsiveness.spec.ts` on its own on an idle test host, against the same-origin production web build. As above, use a **disposable local PostgreSQL** instance. Playwright drops and recreates the named database. The fixture inserts synthetic records in bulk after the normal task create, so don't run other scenarios against it.
+
+```bash
+cargo build -p agent-workspace-server --locked
+corepack pnpm build
+export E2E_DATABASE_NAME=aw_e2e_responsiveness
+export E2E_STATIC_DIST="$PWD/apps/web/dist"
+E2E_RESPONSIVENESS=1 corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --project=chromium e2e/responsiveness.spec.ts
+```
+
+The fixture has 10,000 tasks across seven statuses and five priorities, assignees, due dates, a label on every second task, 20 unused labels, 30 pages, a channel and a DM with a second test account. The status board starts in a fresh context at each size. Other pages have a warm browser asset cache but a new document and query client. The final Home visit uses the actual sidebar or phone tab with stale data, holds the refresh, then returns a 503. Browser service workers are disabled in this measurement to keep the request log complete.
+
+The Playwright report's **first screens** attachment records the time from navigation to visible content, first contentful paint, long tasks, DOM size, completed start response sizes and an API waterfall through the first matching frame. A start stream still arriving when the page renders may have no size yet. The waterfall includes background traffic such as live updates. The test checks required page reads separately from speculative requests, presence, and writes. It also exercises card selection and keyboard navigation past the currently mounted task rows. An opening message or page title alone does not count as a board or DM. The board target is under 1,000 ms on a stable host. Run the same test against both revisions with the same build profile. Use several runs to compare timings.
+
+For SQL counts, set `E2E_STATEMENTS=1` only if the disposable server preloads `pg_stat_statements` and its template database includes that extension. The report gives per-database statement deltas (including transaction control, background jobs and the sampler) and the number of view-engine page queries. It never resets server statistics. The ordinary `start.spec.ts` checks the request contracts without wall-clock thresholds or an extension.
