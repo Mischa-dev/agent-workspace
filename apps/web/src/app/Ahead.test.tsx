@@ -56,7 +56,7 @@ it('does not seed a previous workspace when its answer arrives after leaving', a
 
 it('does not race a Home link’s opening request with individual idle reads', async () => {
   const { open, read, inbox } = mount()
-  // start.js returns no promise for a page opened within the last ten seconds.
+  // A previously cached start.js may suppress a duplicate without returning its listing.
   open.mockReturnValue(undefined)
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(open).toHaveBeenCalledWith('/w/north/home', '/w/north/docs')

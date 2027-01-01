@@ -43,8 +43,12 @@
   function open(path, from) {
     var pathname = path.split(/[?#]/)[0]
     var now = Date.now()
-    if (from !== undefined && now - (opened[path] || 0) < WARM_MS) return
-    opened[path] = now
+    // Idle Home can follow a hover. Join its list before taking any reads,
+    // or use the answers already held if the list has arrived.
+    var previous = opened[path]
+    if (from !== undefined && previous && now - previous.at < WARM_MS) return previous.listed || Promise.resolve()
+    var visit = { at: now }
+    opened[path] = visit
     var parameters = new URLSearchParams({ path: path })
     if (from !== undefined) parameters.set('from', from)
     try {
@@ -116,7 +120,9 @@
         })
     }).then(function () {
       opening.splice(opening.indexOf(page), 1)
+      visit.listed = null
     })
+    visit.listed = page.listed
     opening.push(page)
     arriving.add(page)
     return page.listed
