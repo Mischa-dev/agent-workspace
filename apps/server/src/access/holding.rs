@@ -127,13 +127,16 @@ pub async fn workspaces(
 /// The caller's holding in a DM or group (K4.17), which is in no space:
 /// `None` when they can't see it; else what their roles allow there
 /// (`direct_permissions`), narrowed by an app's delegation limit. A
-/// credential confined to one space reaches no DM.
+/// credential confined to one space reaches no DM, except that a run's reads
+/// the one it was asked in: its answer goes there through the run, so it
+/// holds nothing there beyond seeing it.
 pub async fn load_direct(
     connection: &mut PgConnection,
     caller: &Caller,
     conversation: Uuid,
 ) -> Result<Option<Holding>, AppError> {
-    if let Reach::Space(_) = caller.reach() {
+    let confined = matches!(caller.reach(), Reach::Space(_));
+    if confined && !asked_in(connection, caller, conversation).await? {
         return Ok(None);
     }
     let row = sqlx::query_as::<_, (Uuid, Vec<String>)>(
@@ -146,9 +149,12 @@ pub async fn load_direct(
     .bind(caller.account_id)
     .fetch_optional(&mut *connection)
     .await?;
-    let Some((workspace_id, keys)) = row else {
+    let Some((workspace_id, mut keys)) = row else {
         return Ok(None);
     };
+    if confined {
+        keys.clear();
+    }
     let limit = match &caller.limits {
         // A kept DM in a workspace the limit doesn't reach isn't reached.
         Some(limits) => match limits.in_direct(workspace_id) {
@@ -182,6 +188,22 @@ pub async fn load_direct(
         modules: None,
         delegated: caller.limits.is_some(),
     }))
+}
+
+/// Whether `conversation` is where the caller's own run was asked.
+async fn asked_in(
+    connection: &mut PgConnection,
+    caller: &Caller,
+    conversation: Uuid,
+) -> Result<bool, AppError> {
+    let Some(run) = caller.run_id.filter(|_| caller.for_run) else {
+        return Ok(false);
+    };
+    Ok(crate::runs::store::get(&mut *connection, run)
+        .await?
+        .is_some_and(|run| {
+            run.account_id == caller.account_id && run.conversation_id == Some(conversation)
+        }))
 }
 
 /// Whether any role `account` holds in `workspace` acts only within its
