@@ -10,13 +10,14 @@ import { useHomeQueue, type AtWork, type useAtWork } from './homeQueue'
 
 type Callbacks = { onSuccess?: (result: InboxUpdateResult) => void; onError?: (reason: unknown) => void }
 
+const refetch = vi.fn()
 let off: string[] = []
 let unread: InboxNotification[] = []
 const sent: { body: InboxUpdate; callbacks: Callbacks }[] = []
 
 vi.mock('../inbox/api', async (original) => ({
   ...(await original<typeof import('../inbox/api')>()),
-  useInbox: () => ({ data: { pages: [{ notifications: unread, unreadCount: unread.length }] }, refetch: () => Promise.resolve() }),
+  useInbox: () => ({ data: { pages: [{ notifications: unread, unreadCount: unread.length }] }, refetch }),
   useUpdateInbox: () => ({ mutate: (body: InboxUpdate, callbacks: Callbacks) => sent.push({ body, callbacks }) }),
 }))
 
@@ -36,6 +37,7 @@ function wrapper({ children }: PropsWithChildren) {
 }
 
 beforeEach(() => {
+  refetch.mockClear()
   off = []
   unread = [item]
   sent.length = 0
@@ -50,6 +52,15 @@ describe('the open card on Home', () => {
     unread = []
     act(() => sent[0]?.callbacks.onSuccess?.({ updated: ['n1'], unreadCount: 0 }))
     expect(queue.result.current.open).toMatchObject({ id: 'n1', read: true })
+  })
+
+  it('leaves the refresh to mark-read after replying, and refreshes directly when already read', () => {
+    const queue = renderHook(useHomeQueue, { wrapper })
+    act(() => queue.result.current.settled(item))
+    expect(sent.map((one) => one.body)).toEqual([{ action: 'read', ids: ['n1'] }])
+    expect(refetch).not.toHaveBeenCalled()
+    act(() => queue.result.current.settled({ ...item, read: true }))
+    expect(refetch).toHaveBeenCalledTimes(1)
   })
 
   it('stays unread when the server marked nothing', () => {

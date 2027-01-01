@@ -4,11 +4,11 @@ import { Link } from 'react-router-dom'
 import { here } from '../app/href'
 import { NotificationDetail } from '../inbox/NotificationDetail'
 import type { InboxNotification } from '../inbox/api'
-import { Avatar, Button, ErrorState, ListSkeleton, PageHeader, countLabel, faceColor, swatchFor } from '../ui'
+import { Avatar, Button, ListSkeleton, PageHeader, countLabel, faceColor, swatchFor } from '../ui'
 import { WatchedAnswer } from '../conversations/WatchedAnswer'
 import { useDoing, type WorkingAnswer } from '../conversations/working'
-import { QueueItem } from './HomeQueueList'
-import type { AtWork, HomeQueue } from './homeQueue'
+import { InboxProblem, QueueItem, WorkingProblem } from './HomeQueueList'
+import type { AtWork, HomeQueue, useAtWork } from './homeQueue'
 import './homeDeck.css'
 
 /** The colour of whoever asks, so the whole card is theirs. */
@@ -48,7 +48,7 @@ function TileDoing({ answer }: { answer: WorkingAnswer }) {
 }
 
 /** Home one question at a time: answer the card on top and the next one comes up. */
-export default function HomeDeck({ greeting, handover, queue, today, work }: { greeting: string; handover: ReactNode; queue: HomeQueue; today: ReactNode; work: { items: AtWork[] } | null }) {
+export default function HomeDeck({ greeting, handover, queue, today, work }: { greeting: string; handover: ReactNode; queue: HomeQueue; today: ReactNode; work: ReturnType<typeof useAtWork> | null }) {
   // Put behind the others with "Later in the stack"; nothing is changed in the inbox.
   const [behind, setBehind] = useState<string[]>([])
   const { inbox, inboxOn, needs, news } = queue
@@ -69,7 +69,7 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
         {!inboxOn || inbox.isPending || inbox.isError ? null : needs.length ? `${countLabel(waiting, 'thing')} ${waiting === 1 ? 'needs' : 'need'} you.` : 'Nothing needs you.'}
       </PageHeader>
       {inboxOn && inbox.isPending ? <ListSkeleton label="Loading what needs you" rows={3} /> : null}
-      {inboxOn && inbox.isError ? <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" /> : null}
+      <InboxProblem queue={queue} />
       {watching ? (
         <section aria-label="Working now" className="aw-deck" data-part="home-deck" ref={card}>
           <div className="aw-deck__card" key={watching.requestId} style={{ '--who': faceColor(watching.agent.id) } as CSSProperties}>
@@ -124,6 +124,7 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
         </section>
       ) : null}
       {handover}
+      <WorkingProblem work={work} />
       {work?.items.length ? (
         <section aria-label="Working now" className="aw-deckhome__block">
           <h2>Working now</h2>

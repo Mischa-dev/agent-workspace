@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { here } from '../app/href'
 import type { InboxNotification } from '../inbox/api'
 import { FAILURE_KINDS, KIND_ICON } from '../inbox/kinds'
-import { Avatar, ErrorState, Icon, ListSkeleton, countLabel, formatFullDate, formatRelativeShort } from '../ui'
+import { Avatar, Banner, ErrorState, Icon, ListSkeleton, countLabel, formatFullDate, formatRelativeShort } from '../ui'
 import { useDoing, type WorkingAnswer } from '../conversations/working'
 import { queueWords, type AtWork, type HomeQueue, type useAtWork } from './homeQueue'
 
@@ -96,6 +96,22 @@ export function WorkingItem({ current = false, onWatch, work }: { current?: bool
   )
 }
 
+export function InboxProblem({ queue }: { queue: HomeQueue }) {
+  const { inbox, inboxOn, page } = queue
+  if (!inboxOn || !inbox.isError) return null
+  const retry = () => void inbox.refetch()
+  return page
+    ? <Banner tone="warning" onRetry={retry}>Your inbox may be out of date.</Banner>
+    : <ErrorState error={inbox.error} onRetry={retry} title="The inbox didn’t load" />
+}
+
+export function WorkingProblem({ work }: { work: ReturnType<typeof useAtWork> | null }) {
+  if (!work?.error) return null
+  return work.items.length || work.queued
+    ? <Banner tone="warning" onRetry={work.retry}>Working now may be out of date.</Banner>
+    : <ErrorState error={work.error} onRetry={work.retry} title="Working now didn’t load" />
+}
+
 /**
  * Everything going on, in one column: what needs you, who is working for
  * you, and what came back since you looked.
@@ -114,11 +130,9 @@ export function HomeQueueList({ openId, queue, today, work }: { openId: string |
           {today}
         </button>
       </div> : null}
-      {!inboxOn ? null : inbox.isPending ? (
-        <ListSkeleton label="Loading what needs you" rows={4} />
-      ) : inbox.isError ? (
-        <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" />
-      ) : (
+      <InboxProblem queue={queue} />
+      {inboxOn && inbox.isPending ? <ListSkeleton label="Loading what needs you" rows={4} /> : null}
+      {queue.page ? (
         <Group count={needs.length} label="Needs you" to={here('/inbox')}>
           {shown.map((item) => (
             <QueueItem current={openId === item.id} item={item} key={item.id} onPick={queue.pick} />
@@ -136,10 +150,9 @@ export function HomeQueueList({ openId, queue, today, work }: { openId: string |
             </li>
           )}
         </Group>
-      )}
-      {!work ? null : work.error ? (
-        <ErrorState error={work.error} onRetry={work.retry} title="Runs didn’t load" />
-      ) : work.items.length || work.queued ? (
+      ) : null}
+      <WorkingProblem work={work} />
+      {work && (work.items.length || work.queued) ? (
         <Group count={work.items.length + work.more} label="Working now">
           {work.items.map((item) => (
             <WorkingItem current={queue.watching?.requestId === item.key} key={item.key} onWatch={queue.watch} work={item} />

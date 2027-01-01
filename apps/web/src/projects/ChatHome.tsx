@@ -27,6 +27,7 @@ import {
   relativeDay,
   showToast,
 } from '../ui'
+import { useHomeData } from './homeQueries'
 import { projectLocationHref } from './locations'
 
 const ChannelCreator = lazy(() => import('../shell/ChannelCreator'))
@@ -54,15 +55,17 @@ export default function ChatHome() {
   const href = useWorkspaceHref()
   const navigate = useNavigate()
   const sidebar = useQuery({ ...opQuery('sidebar_list', {}, { workspaceId }), enabled: Boolean(workspaceId), staleTime: 60_000 })
-  const spaceId = sidebar.data?.workspaceSpaceId ?? ''
+  const spaceId = useHomeData(sidebar)?.workspaceSpaceId ?? ''
   const channels = useProjectConversationSidebar(spaceId)
   const direct = useDirectOverview()
+  const channelList = useHomeData(channels)
+  const messages = useHomeData(direct)
   const [creating, setCreating] = useState(false)
   const [inviting, setInviting] = useState(false)
   const viewerId = session.user.actorId
 
   const items: Item[] = [
-    ...(channels.data?.channels ?? [])
+    ...(channelList?.channels ?? [])
       .filter((channel) => !channel.archivedAt)
       .map((channel) => ({
         id: channel.id,
@@ -74,7 +77,7 @@ export default function ChatHome() {
         leading: <Icon name={channel.private ? 'lock' : 'hash'} />,
         at: channel.highestSequence > 0 ? 1 : 0,
       })),
-    ...(direct.data?.conversations ?? []).map((conversation) => {
+    ...(messages?.conversations ?? []).map((conversation) => {
       const others = conversation.members.filter((member) => member.id !== viewerId)
       const first = others[0] ?? conversation.members[0]
       const at = Date.parse(conversation.lastActivityAt) || 0
@@ -96,7 +99,7 @@ export default function ChatHome() {
   // with projects off (K4.25); until it does, the DMs show alone.
   const channelsOff = isApiError(channels.error) && channels.error.status === 403
   const failed = sidebar.isError || (channels.isError && !channelsOff) || direct.isError
-  const canCreateChannel = Boolean(spaceId) && channels.data?.capabilities.createChannel
+  const canCreateChannel = Boolean(spaceId) && channelList?.capabilities.createChannel
 
   return (
     <Section
@@ -118,12 +121,12 @@ export default function ChatHome() {
       id="conversations-heading"
       title="Conversations"
     >
-      {loading && !failed ? <ListSkeleton label="Loading your conversations" rows={4} /> : null}
+      {loading && !failed && !items.length ? <ListSkeleton label="Loading your conversations" rows={4} /> : null}
       {failed ? (
         <Banner
           onRetry={() => {
             void sidebar.refetch()
-            void channels.refetch()
+            if (spaceId) void channels.refetch()
             void direct.refetch()
           }}
           tone="danger"
