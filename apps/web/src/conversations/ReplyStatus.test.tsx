@@ -53,7 +53,7 @@ describe('ReplyStatusList', () => {
     const line = (overrides: Partial<ReplyRequest>) => describeReplyRequest(request(overrides))
     expect(line({ ...pending, agentReach: 'never_connected' })).toBe('Codex has never connected')
     expect(line({ ...pending, agentReach: 'offline' })).toBe('Codex isn’t running')
-    expect(line({ ...pending, agentReach: 'asleep' })).toBe('Waiting for Codex to start')
+    expect(line({ ...pending, agentReach: 'asleep' })).toBe('Waking Codex…')
     expect(line({ ...pending, agentReach: 'asleep', unresponsiveAt: '2026-01-01T00:00:00Z' })).toBe('Codex was called but didn’t pick this up')
     expect(line(pending)).toBe('Waiting for Codex to reply')
 
@@ -116,6 +116,17 @@ describe('ReplyStatusList', () => {
     )
     expect(screen.getByText('Passed on to Codex while it works')).toBeVisible()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('offers Why? only when no answer is coming', () => {
+    const row = (overrides: Partial<ReplyRequest>) => <ReplyStatusList conversationId="c-1" onRetry={vi.fn()} requests={[request({ progress: null, ...overrides })]} />
+    const { rerender } = render(row({ status: 'pending', agentReach: 'asleep' }))
+    const why = () => screen.queryByRole('button', { name: 'Why?' })
+    expect(why()).not.toBeInTheDocument()
+    rerender(row({ status: 'pending', agentReach: 'asleep', unresponsiveAt: '2026-12-29T12:00:00Z' }))
+    expect(why()).toBeVisible()
+    rerender(row({ status: 'released', agentReach: 'asleep' }))
+    expect(why()).toBeVisible()
   })
 
   it('has no Stop for people who can’t post, and says when a follow-up waits', () => {
