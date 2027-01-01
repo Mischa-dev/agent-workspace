@@ -11,7 +11,14 @@ export default {
     {
       path: '/projects/:projectId/work-items',
       space: 'project',
-      page: () => import('./WorkItemsPage').then((module) => ({ default: module.WorkItemsPage })),
+      page: () => {
+        // A remembered board is only known after opening the project.
+        // Start its chunk beside the task page instead of waiting for all
+        // that page's imports. The page owns retries and error UI.
+        const page = import('./WorkItemsPage')
+        void import('./WorkItemBoard').catch(() => undefined)
+        return page.then((module) => ({ default: module.WorkItemsPage }))
+      },
     },
     {
       path: '/projects/:projectId/work-items/:workItemId',

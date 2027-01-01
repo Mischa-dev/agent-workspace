@@ -31,8 +31,8 @@ const ViewsMenu = lazy(() => import('./ViewsMenu'))
 const TriageBar = lazy(() => import('./TriageBar').then((module) => ({ default: module.TriageBar })))
 // Managing labels loads when someone opens it.
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
-// The board is its own chunk, asked for with the page: whether it opens as a
-// board isn't known until the way it was left is read.
+// The route already started the import. Resolve the component before
+// its first render so a ready board doesn't flash a second skeleton.
 const WorkItemBoard = lazyPart(() => import('./WorkItemBoard').then((module) => ({ default: module.WorkItemBoard })))
 void WorkItemBoard.load()
 
