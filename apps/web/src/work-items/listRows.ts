@@ -45,20 +45,21 @@ export function buildListRows({
     return rows
   }
 
-  // Tasks by group, in arrival order, without duplicates inside a group.
-  const byGroup = new Map<string, WorkItemCard[]>()
+  // The first copy of each task wins within its group. Index by id so
+  // appending a page doesn't rescan a large group for every task.
+  const byGroup = new Map<string, Map<string, WorkItemCard>>()
   const labels = new Map<string, string>()
   const arrival: string[] = []
   for (const item of items) {
     const groupKey = item.group?.key ?? 'none'
     let bucket = byGroup.get(groupKey)
     if (!bucket) {
-      bucket = []
+      bucket = new Map()
       byGroup.set(groupKey, bucket)
       arrival.push(groupKey)
       labels.set(groupKey, item.group?.label ?? 'None')
     }
-    if (!bucket.some((existing) => existing.id === item.id)) bucket.push(item)
+    if (!bucket.has(item.id)) bucket.set(item.id, item)
   }
 
   // Headers come from the groups endpoint; a group it doesn't know (a race
@@ -78,7 +79,7 @@ export function buildListRows({
   const rows: ListRow[] = []
   let loadingPlaced = !hasMore
   for (const group of order) {
-    const tasks = byGroup.get(group.key) ?? []
+    const tasks = byGroup.get(group.key)
     const isCollapsed = collapsed.has(group.key)
     // Before anything has loaded, the next page starts at the first group.
     if (!loadingPlaced && lastLoadedGroup === null) {
@@ -93,10 +94,10 @@ export function buildListRows({
       count: group.count,
       ...(group.color ? { color: group.color } : {}),
       collapsed: isCollapsed,
-      loaded: tasks.length,
+      loaded: tasks?.size ?? 0,
     })
-    if (!isCollapsed) {
-      for (const item of tasks) rows.push({ kind: 'task', key: `${group.key}:${item.id}`, groupKey: group.key, item })
+    if (!isCollapsed && tasks) {
+      for (const item of tasks.values()) rows.push({ kind: 'task', key: `${group.key}:${item.id}`, groupKey: group.key, item })
     }
     if (!loadingPlaced && group.key === lastLoadedGroup) {
       rows.push(loading)

@@ -50,8 +50,12 @@ function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | nul
       // No chip fits whole: the first one is cut with an ellipsis, since a "+1"
       // on its own says nothing. With no room for that either, show nothing.
       const squeeze = room - (widths.length > 1 ? gap + moreWidth : 0)
-      if (count === 0 && limit > 0 && squeeze >= LEAST_CHIP) setFitted({ count: 1, room: true, squeeze: Math.floor(squeeze) })
-      else setFitted({ count, room: count > 0 || room + 0.5 >= moreWidth })
+      const next = count === 0 && limit > 0 && squeeze >= LEAST_CHIP
+        ? { count: 1, room: true, squeeze: Math.floor(squeeze) }
+        : { count, room: count > 0 || room + 0.5 >= moreWidth }
+      // The first layout and ResizeObserver often agree with what the card
+      // already shows. Avoid another commit per chip list in that case.
+      setFitted((current) => current.count === next.count && current.room === next.room && current.squeeze === next.squeeze ? current : next)
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return undefined

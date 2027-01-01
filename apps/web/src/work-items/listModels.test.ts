@@ -105,9 +105,11 @@ describe('list rows from keyset pages', () => {
   })
 
   it('shows a task once per label group but selects and moves through it once', () => {
-    const items = [card('1', 'bug'), card('2', 'bug'), card('1', 'ui')]
+    const items = [card('1', 'bug'), card('2', 'bug'), { ...card('1', 'bug'), title: 'Duplicate' }, card('1', 'ui')]
     const rows = buildListRows({ items, grouped: true, groups: undefined, collapsed: new Set(), hasMore: false })
     expect(kinds(rows)).toEqual(['group:bug', 'task:1', 'task:2', 'group:ui', 'task:1'])
+    expect(rows[0]).toMatchObject({ loaded: 2 })
+    expect(rows[1]).toMatchObject({ item: { title: '1' } })
     expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length)
     expect(visibleTaskIds(rows)).toEqual(['1', '2'])
   })

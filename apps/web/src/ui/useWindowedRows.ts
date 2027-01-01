@@ -66,8 +66,17 @@ export function useWindowedRows(listRef: RefObject<HTMLElement | null>, heights:
     const frame = scroller?.getBoundingClientRect() ?? { top: 0, height: window.innerHeight }
     const viewportHeight = scroller?.clientHeight || window.innerHeight
     const top = frame.top - list.getBoundingClientRect().top
-    setView((current) => (current.top === top && current.height === viewportHeight ? current : { top, height: viewportHeight }))
-  }, [listRef, scroller])
+    // A smooth scroll can deliver many frames inside one row. Keep the
+    // table intact until a row enters or leaves the rendered range. New
+    // offsets (paging or a layout change) measure the actual position again.
+    setView((current) => {
+      if (current.top === top && current.height === viewportHeight) return current
+      const previous = windowFor(offsets, current.top, current.height, overscan)
+      const next = windowFor(offsets, top, viewportHeight, overscan)
+      if (previous.start === next.start && previous.end === next.end) return current
+      return { top, height: viewportHeight }
+    })
+  }, [listRef, offsets, overscan, scroller])
 
   useEffect(() => {
     let frame = 0

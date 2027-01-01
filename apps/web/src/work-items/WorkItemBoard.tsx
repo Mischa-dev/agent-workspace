@@ -44,6 +44,17 @@ function splitDragId(dragId: string) {
   return { columnKey: dragId.slice(0, at), cardId: dragId.slice(at + 1) }
 }
 
+// Every card shares the same handlers. Keep their identity stable so that
+// a focus or selection change doesn't redraw the whole board. Only publish
+// committed state, including the latest selection, permissions and drag.
+function useCardHandler<Args extends unknown[]>(handler: (...args: Args) => void) {
+  const latest = useRef(handler)
+  useLayoutEffect(() => {
+    latest.current = handler
+  }, [handler])
+  return useCallback((...args: Args) => latest.current(...args), [])
+}
+
 /**
  * The board: a column per value of any field, optionally split into
  * swimlanes. Cards move by drag (mouse, or a long press on touch), or with the
@@ -429,7 +440,20 @@ export function WorkItemBoard({
     setAnnouncement(`${label}${laneLabel ? `, ${laneLabel}` : ''}, position ${next.index + 1}.`)
   }
 
-  const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
+  /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
+  const openPicker = (field: PickerField, anchor: HTMLElement, card?: WorkItemCard) => {
+    if (!canMove) return false
+    const targets = pickerTargets(selectedCards, card)
+    if (!targets.length) return false
+    if (targets.length > MAX_BULK) {
+      notify({ tone: 'info', title: `Bulk changes take up to ${countLabel(MAX_BULK, 'task')} at a time`, description: 'Select fewer and try again.' })
+      return true
+    }
+    setPicker({ field, anchor, targets })
+    return true
+  }
+
+  const onCardKeyDown = useCardHandler((event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
     if (held || drag.drag || event.isDefaultPrevented() || event.nativeEvent.isComposing) return
@@ -476,7 +500,7 @@ export function WorkItemBoard({
     }
     const field = PICKER_KEYS[event.key.toLowerCase()]
     if (field && !event.shiftKey && pickerShown(field, fields) && openPicker(field, event.currentTarget, card)) event.preventDefault()
-  }
+  })
 
   // While a card is held its element moves between columns, so keys are read from the window.
   useEffect(() => {
@@ -519,20 +543,14 @@ export function WorkItemBoard({
     }
   })
 
-  /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
-  const openPicker = (field: PickerField, anchor: HTMLElement, card?: WorkItemCard) => {
-    if (!canMove) return false
-    const targets = pickerTargets(selectedCards, card)
-    if (!targets.length) return false
-    if (targets.length > MAX_BULK) {
-      notify({ tone: 'info', title: `Bulk changes take up to ${countLabel(MAX_BULK, 'task')} at a time`, description: 'Select fewer and try again.' })
-      return true
-    }
-    setPicker({ field, anchor, targets })
-    return true
-  }
-
-  const onSelect = (card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range }))
+  const onSelect = useCardHandler((card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range })))
+  const onPick = useCardHandler((card: WorkItemCard, field: PickerField, anchor: HTMLElement) => openPicker(field, anchor, card))
+  const onPointerDown = useCardHandler(drag.onPointerDown)
+  const onOpen = useCardHandler((card: WorkItemCard) => {
+    if (drag.justDragged()) return
+    following.cancel()
+    onOpenTask(card.id)
+  })
 
   // The card J, K, X and the picker letters act on: the focused one, or the last one focused.
   const focusedCardId = focusedId ? splitDragId(focusedId).cardId : null
@@ -724,13 +742,9 @@ export function WorkItemBoard({
                             key={entry.dragId}
                             onFocus={setFocusedId}
                             onKeyDown={onCardKeyDown}
-                            onOpen={(card) => {
-                              if (drag.justDragged()) return
-                              following.cancel()
-                              onOpenTask(card.id)
-                            }}
-                            onPick={(card, field, anchor) => openPicker(field, anchor, card)}
-                            onPointerDown={drag.onPointerDown}
+                            onOpen={onOpen}
+                            onPick={onPick}
+                            onPointerDown={onPointerDown}
                             onSelect={canMove && selectableCard(entry.card) ? onSelect : undefined}
                             open={entry.card.id === openTaskId}
                             selected={selection.ids.has(entry.card.id)}
