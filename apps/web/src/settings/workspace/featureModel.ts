@@ -1,4 +1,6 @@
+import places from 'virtual:modules/places'
 import partClaims from 'virtual:modules/slots/parts'
+import thingOwners from 'virtual:modules/thing-owners'
 
 import type { OpOutput } from '../../api/ops'
 import type { PartId } from '../../experience/parts'
@@ -10,8 +12,8 @@ export type ModuleView = Pick<
   'id' | 'name' | 'description' | 'switchable' | 'on' | 'switchedOn' | 'offBecause' | 'needs'
 >
 
-/** Modules whose things can have share links, which end for good when the module is turned off. */
-const WITH_LINKS = new Set(['pages', 'sheets', 'whiteboards', 'artifacts'])
+/** The kinds of thing a share link can open (the server's `end_links_of_module`): links end for good when the module they belong to is turned off. */
+const WITH_LINKS = new Set(['page', 'sheet', 'whiteboard', 'artifact'].map((kind) => thingOwners[kind]))
 
 /** What else turning a feature off turns off: every feature that's on and needs it, directly or through another. */
 export function alsoOff(id: string, modules: ModuleView[]): ModuleView[] {
@@ -28,8 +30,7 @@ export const canEndLinks = (ids: string[]) => ids.some((id) => WITH_LINKS.has(id
 
 /** The place in a project a feature is, where it has one: what turning the feature on must show. */
 function placeOfFeature(id: string): PartId | null {
-  const wanted = id === 'channels' ? 'area.chat' : `area.${id}`
-  return REGISTRY.parts.find((part) => part.id === wanted)?.id ?? null
+  return REGISTRY.parts.find((part) => part.id === places[id])?.id ?? null
 }
 
 /**

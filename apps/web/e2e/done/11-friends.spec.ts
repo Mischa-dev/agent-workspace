@@ -12,7 +12,7 @@ test.use({ storageState: storageStatePath })
 
 test('a workspace set up as Friends shows chat and nothing about tasks, projects or agents', async ({ page, context }, info) => {
   const friends = await secondWorkspace(context, page, `friends-${info.project.name}`)
-  await page.goto(`/w/${friends.slug}/settings/modules`)
+  await page.goto(`/w/${friends.slug}/settings/features`)
   const shapes = page.getByRole('list', { name: 'What this workspace is for' })
   await expect(shapes.getByRole('heading', { name: 'Friends' })).toBeVisible()
   const friendsShape = shapes.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Friends' }) })

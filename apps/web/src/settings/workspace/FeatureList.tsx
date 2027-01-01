@@ -96,7 +96,7 @@ export function FeatureList({
                   description={
                     <>
                       {module.description}
-                      {!module.on && module.needs.length ? ` Needs ${list.format(module.needs.map((need) => names.get(need) ?? need))}.` : null}
+                      {!module.switchedOn && module.needs.length ? ` Needs ${list.format(module.needs.map((need) => names.get(need) ?? need))}.` : null}
                       {module.offBecause && module.switchedOn ? ` ${module.offBecause}` : null}
                       {module.on && visible && hiddenByLayout(module.id, visible) ? ' The layout hides it in projects.' : null}
                     </>
