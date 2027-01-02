@@ -59,6 +59,7 @@
     "field_create": "create",
     "field_update": "change",
     "my_work_get": "describe",
+    "daily_brief_get": "describe",
     "template_list": "query",
     "template_create": "create",
     "template_update": "change",
@@ -206,6 +207,7 @@
       "task.waiting",
       "talk.task_preview",
       "tech.task_keys",
+      "home.brief",
       "workspace.my_work",
       "workspace.initiatives",
       "workspace.project_updates"

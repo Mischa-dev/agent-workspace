@@ -2248,6 +2248,72 @@ pub async fn get_many(
         .collect())
 }
 
+/// The most [`needing_you`] reads.
+pub const MAX_NEEDING_YOU: i64 = 300;
+
+/// What in the viewer's inbox asks something of them: what is unread, and
+/// questions they have read but nobody has answered, which
+/// [`View::Unread`] no longer says though somebody still waits. Who waits
+/// for an answer is kept first, so no amount of news crowds it out, then the
+/// newest; at most [`MAX_NEEDING_YOU`], given newest first.
+///
+/// An agent held to its requester (`requester`, from
+/// `replies::asker::read_bound`) is told only of what they could read too:
+/// every check the viewer's own rows pass is asked of them as well.
+pub async fn needing_you(
+    pool: &PgPool,
+    addresses: Addresses,
+    viewer: Uuid,
+    within: &[Uuid],
+    requester: Option<Uuid>,
+) -> Result<Vec<NotificationView>, AppError> {
+    let sql = list_sql(
+        View::Inbox.condition(),
+        &format!(
+            r#"
+          AND {needs}
+          AND (n.read_at IS NULL OR request.status = 'open')
+          -- A DM's or group's follows a credential's limit by the
+          -- workspace it is kept in, as in `list`.
+          AND ($5::uuid[] IS NULL OR n.project_id IS NOT NULL
+               OR COALESCE(conversation.workspace_id, n.workspace_id) = ANY($5))
+          AND ($6::uuid IS NULL OR (
+               {theirs}
+               AND (request.conversation_id IS NULL
+                    OR conversation_visible_to(request.conversation_id, $6))
+               AND (request.id IS NULL OR NOT request.only_addressed
+                    OR request_visible_to(request.id, $6))
+               AND (request.run_id IS NULL OR run_visible_to(request.run_id, $6))))
+        ORDER BY COALESCE(request.status = 'open', n.kind = '{waiting}') DESC,
+                 n.surfaced_at DESC, n.id DESC
+        LIMIT $7
+        "#,
+            needs = needs_you_sql("$2"),
+            theirs = VISIBLE.replace("$1", "$6"),
+            waiting = kind::RUN_WAITING,
+        ),
+    );
+    let mut rows = sqlx::query_as::<_, NotificationRow>(&sql)
+        .bind(viewer)
+        .bind(kind::NEEDS_YOU)
+        .bind(None::<Uuid>)
+        .bind(within)
+        .bind(crate::policy::agent_limit_direct_workspaces(
+            viewer,
+            crate::policy::Permission::ProjectsView,
+        ))
+        .bind(requester)
+        .bind(MAX_NEEDING_YOU)
+        .fetch_all(crate::db::scoped(pool))
+        .await?;
+    rows.sort_by_key(|row| std::cmp::Reverse((row.at_micros, row.id)));
+    Ok(rows
+        .into_iter()
+        .filter(|row| !hidden_by_limit(viewer, row))
+        .map(|row| view(addresses, row))
+        .collect())
+}
+
 /// The plan PostgreSQL makes for [`get_many`], as `EXPLAIN (FORMAT JSON)`
 /// gives it: for the guard that a page of notifications looks up what each
 /// one is about by index (`read_plans`).
@@ -3030,6 +3096,9 @@ struct ListQuery {
     project_id: Option<Uuid>,
     /// Only these spaces, comma-separated (a saved inbox view's, C2.11).
     spaces: Option<String>,
+    /// Only this notification, wherever it now is: read, snoozed or
+    /// archived. Nothing else narrows it.
+    id: Option<Uuid>,
     cursor: Option<String>,
     limit: Option<i64>,
 }
@@ -3039,6 +3108,14 @@ async fn list_http(
     principal: AuthenticatedActor,
     ApiQuery(query): ApiQuery<ListQuery>,
 ) -> Result<Json<NotificationPage>, AppError> {
+    if let Some(id) = query.id {
+        let viewer = principal.actor_id;
+        return Ok(Json(NotificationPage {
+            notifications: get_many(&state.pool, Addresses::of(&state), viewer, &[id]).await?,
+            next_cursor: None,
+            unread_count: unread_count(&state.pool, viewer, None).await?,
+        }));
+    }
     let spaces = query
         .spaces
         .as_deref()
