@@ -10,7 +10,7 @@ use std::io::Read;
 use agent_workspace_server::{
     access,
     ops::{self, DispatchRequest, Edge, Unkeyed},
-    policy::{ActorKind, AgentLimits},
+    policy::{ActorKind, AgentLimits, Permission, PermissionSet},
 };
 use axum::body::to_bytes;
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::support::{
+    app::send,
     callers::{Agent, Call, Caller, assert_absent, drain_events},
     db::{MIGRATOR, db_before, row_rules_role},
     world::{Workspace, WorldBuilder},
@@ -34,6 +35,39 @@ async fn as_person(world: &Workspace, who: &str, op: &str, input: Value) -> Valu
         .op_in(&world.app, world.organization, op, input)
         .await;
     body
+}
+
+/// A call from `caller` as it stands, whatever its connection is held to.
+async fn as_caller(
+    world: &Workspace,
+    caller: access::Caller,
+    op: &'static str,
+    input: Value,
+) -> Value {
+    super::support::as_member(caller.account_id, async {
+        ops::dispatch(
+            &world.state,
+            DispatchRequest {
+                caller,
+                edge: Edge::Job {
+                    job_id: Uuid::now_v7(),
+                    source: "test",
+                },
+                trace_id: None,
+                workspace: Some(world.organization),
+                on_screen: None,
+                request_id: Some(Uuid::now_v7().to_string()),
+                unkeyed: Unkeyed::RunOnce,
+                preview: false,
+                defer_long: false,
+            },
+            op,
+            input,
+        )
+        .await
+        .body
+    })
+    .await
 }
 
 async fn as_agent(world: &Workspace, agent: &Agent, op: &'static str, input: Value) -> Value {
@@ -584,6 +618,56 @@ async fn nothing_an_admin_sets_up_or_asks_for_shows_a_note() {
         );
     }
 
+    // Nor that there are notes at all, whose, or who was let in: the audit
+    // log, which everyone who runs the workspace reads, has no row of it.
+    let note_ids = [&note["id"], &added["id"]].map(|id| id.as_str().expect("id").to_owned());
+    let named = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM audit_events WHERE action LIKE 'knowledge%' \
+            OR audit_events::text LIKE '%knowledge_note%'",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("audit rows");
+    assert_eq!(named, 0, "the audit log tells of private notes");
+    let kept = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM events WHERE type = 'knowledge.changed' AND class = 'fact'",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("events");
+    assert_eq!(kept, 0, "the log keeps private notes' changes as history");
+    for id in &note_ids {
+        assert!(
+            !tables_holding(world.pool(), id)
+                .await
+                .contains(&"audit_events".to_owned()),
+            "the audit log names a private note"
+        );
+    }
+    for path in ["audit-events?limit=100", "audit-events/facets"] {
+        let path = format!("/api/v1/organizations/{}/{path}", world.organization);
+        let (status, log) = send(
+            &world.app,
+            world.owner.browser.request("GET", &path, None, Value::Null),
+        )
+        .await;
+        assert!(status.is_success(), "{status} {log}");
+        assert!(log.to_string().contains("guard"), "a log of changes: {log}");
+        assert_absent(
+            &log,
+            &["knowledge_", "knowledge.", &note_ids[0], &note_ids[1]],
+        );
+    }
+    let history = ok(as_person(
+        &world,
+        "owner",
+        "agent_history_list",
+        json!({"agent": rook.actor.to_string()}),
+    )
+    .await);
+    assert!(history["changes"].is_array(), "{history}");
+    assert_absent(&history, &["knowledge", &note_ids[0], &note_ids[1]]);
+
     // Nor in the workspace's export, which its owner runs and downloads.
     let started = ok(as_person(&world, "owner", "workspace_export_start", json!({})).await);
     // The owner's own guard holds that change too: they let it through by
@@ -635,10 +719,20 @@ async fn nothing_an_admin_sets_up_or_asks_for_shows_a_note() {
         let name = entry.name().expect("entry name").into_owned();
         let mut contents = Vec::new();
         entry.read_to_end(&mut contents).expect("read entry");
-        assert!(
-            !String::from_utf8_lossy(&contents).contains(&secret),
-            "{name} in the export holds a private note"
-        );
+        let contents = String::from_utf8_lossy(&contents);
+        for word in [&secret, &note_ids[0], &note_ids[1]] {
+            assert!(
+                !contents.contains(word.as_str()),
+                "{name} in the export tells of a private note"
+            );
+        }
+        for word in [
+            "knowledge_save",
+            "knowledge_reader_set",
+            "knowledge.changed",
+        ] {
+            assert!(!contents.contains(word), "{name} in the export says {word}");
+        }
     }
 
     // A guard that stops every change doesn't keep Lena from forgetting.
@@ -706,33 +800,7 @@ async fn a_connection_held_to_less_opens_no_notes() {
     )
     .await);
     let space = world.project("WORK").parse::<Uuid>().expect("space");
-    let ask = async |caller: access::Caller, op: &'static str, input: Value| {
-        let account = caller.account_id;
-        super::support::as_member(account, async {
-            ops::dispatch(
-                &world.state,
-                DispatchRequest {
-                    caller,
-                    edge: Edge::Job {
-                        job_id: Uuid::now_v7(),
-                        source: "test",
-                    },
-                    trace_id: None,
-                    workspace: Some(world.organization),
-                    on_screen: None,
-                    request_id: Some(Uuid::now_v7().to_string()),
-                    unkeyed: Unkeyed::RunOnce,
-                    preview: false,
-                    defer_long: false,
-                },
-                op,
-                input,
-            )
-            .await
-            .body
-        })
-        .await
-    };
+    let ask = async |caller, op, input| as_caller(&world, caller, op, input).await;
     for (account, kind) in [(lena, ActorKind::Human), (rook, ActorKind::ExternalAgent)] {
         let whole = access::Caller::person(account, kind);
         let mut one_project = whole.clone();
@@ -764,10 +832,327 @@ async fn a_connection_held_to_less_opens_no_notes() {
                 assert_absent(&body, &["Peanuts", "Health"]);
             }
         }
-        let body = ask(whole, "knowledge_list", json!({"about": lena})).await;
-        assert_eq!(body["outcome"], "ok", "{body}");
-        assert_eq!(topics(&body["value"]), ["Health"]);
+        // One let in here for tasks alone opens none, and one that may only
+        // read changes none: what each may do in a DM.
+        let held = |allowed: &[&str]| {
+            let allowed = allowed.iter().fold(PermissionSet::EMPTY, |set, key| {
+                set.with(Permission::from_key(key).expect("a permission"))
+            });
+            let mut caller = whole.clone();
+            caller.limits = Some(AgentLimits {
+                actor_id: account,
+                organizations: [(world.organization, allowed)].into(),
+                projects: [(space, allowed)].into(),
+            });
+            caller
+        };
+        let tasks_only = held(&["tasks.view", "tasks.create", "tasks.edit"]);
+        let reads_only = held(&["projects.view", "tasks.view"]);
+        for (op, input) in [
+            ("knowledge_list", json!({"about": lena})),
+            (
+                "knowledge_save",
+                json!({"about": lena, "topic": "Planted", "body": "x"}),
+            ),
+            (
+                "knowledge_forget",
+                json!({"about": lena, "everything": true}),
+            ),
+            (
+                "knowledge_reader_set",
+                json!({"readerId": world.owner.actor, "access": "read"}),
+            ),
+        ] {
+            let body = ask(tasks_only.clone(), op, input.clone()).await;
+            assert!(refused(&body), "tasks only: {op} went through: {body}");
+            assert_absent(&body, &["Peanuts", "Health"]);
+            if op != "knowledge_list" {
+                let body = ask(reads_only.clone(), op, input).await;
+                assert!(refused(&body), "reads only: {op} went through: {body}");
+            }
+        }
+        for caller in [reads_only, whole] {
+            let body = ask(caller, "knowledge_list", json!({"about": lena})).await;
+            assert_eq!(body["outcome"], "ok", "{body}");
+            assert_eq!(topics(&body["value"]), ["Health"]);
+        }
     }
+    world.finish().await;
+}
+
+/// A shared agent held to whoever asked it opens no more of a person's notes
+/// than they may: let in by Lena, it reads them for her and not for Mara.
+#[tokio::test]
+async fn a_shared_agent_opens_no_more_than_whoever_asked_it() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .agent("rook", "member")
+        .build("knowledge_requester")
+        .await
+    else {
+        return;
+    };
+    let lena = world.people["lena"].actor;
+    let mara = world.people["mara"].actor;
+    let rook = world.agents["rook"].actor;
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": "Health", "body": "Peanuts"}),
+    )
+    .await);
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_reader_set",
+        json!({"readerId": rook.to_string(), "access": "write"}),
+    )
+    .await);
+    let asked_by = |asker: Uuid| {
+        let mut caller = access::Caller::person(rook, ActorKind::ExternalAgent);
+        caller.requested_by = Some(asker);
+        caller
+    };
+    // Its role lets it act for itself, until someone holds the role to
+    // whoever asks.
+    let body = as_caller(
+        &world,
+        asked_by(mara),
+        "knowledge_list",
+        json!({"about": lena}),
+    )
+    .await;
+    assert_eq!(body["outcome"], "ok", "{body}");
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE organization_id = $1",
+    )
+    .bind(world.organization)
+    .execute(world.pool())
+    .await
+    .expect("held to whoever asks");
+    for (op, input) in [
+        ("knowledge_list", json!({"about": lena})),
+        (
+            "knowledge_save",
+            json!({"about": lena, "topic": "Planted", "body": "x"}),
+        ),
+        (
+            "knowledge_forget",
+            json!({"about": lena, "everything": true}),
+        ),
+    ] {
+        let body = as_caller(&world, asked_by(mara), op, input).await;
+        assert!(refused(&body), "{op} went through for Mara: {body}");
+        assert_absent(&body, &["Peanuts", "Health"]);
+    }
+    // Nor does it tell Mara whose notes it could open.
+    let body = as_caller(&world, asked_by(mara), "knowledge_list", json!({})).await;
+    assert_absent(&body, &[&lena.to_string(), "Peanuts"]);
+    let body = as_caller(
+        &world,
+        asked_by(lena),
+        "knowledge_list",
+        json!({"about": lena}),
+    )
+    .await;
+    assert_eq!(topics(&body["value"]), ["Health"], "{body}");
+    let body = as_caller(
+        &world,
+        asked_by(lena),
+        "knowledge_save",
+        json!({"about": lena, "topic": "Coffee", "body": "Oat milk"}),
+    )
+    .await;
+    assert_eq!(body["outcome"], "ok", "{body}");
+    world.finish().await;
+}
+
+/// Whoever makes a button or a rule isn't whoever presses it or sets it off,
+/// so neither may change a private note: not when it is saved, and not when
+/// one that came in another way is pressed.
+#[tokio::test]
+async fn no_button_or_rule_changes_a_note() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "admin")
+        .build("knowledge_buttons")
+        .await
+    else {
+        return;
+    };
+    let mara = world.people["mara"].actor;
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": "Health", "body": "Peanuts"}),
+    )
+    .await);
+    let let_mara_in = json!({"operation": "knowledge_reader_set",
+                             "arguments": {"readerId": mara, "access": "write"}});
+    let collection = |name: &str, step: Value| {
+        json!({"projectId": world.project("WORK"), "name": name, "titleName": "Order", "fields": [
+            {"name": "Ship", "type": "button", "button": {"label": "Ship", "steps": [step]}},
+        ]})
+    };
+    for step in [
+        let_mara_in.clone(),
+        json!({"operation": "knowledge_save", "arguments": {"topic": "Planted", "body": "x"}}),
+        json!({"operation": "knowledge_forget", "arguments": {"everything": true}}),
+    ] {
+        let body = as_person(&world, "mara", "collection_create", collection("No", step)).await;
+        assert!(refused(&body), "a button that changes notes: {body}");
+        assert!(body.to_string().contains("private"), "{body}");
+    }
+    let made = ok(as_person(
+        &world,
+        "mara",
+        "collection_create",
+        collection(
+            "Orders",
+            json!({"operation": "decision_record",
+                   "arguments": {"projectId": "{{space.id}}", "title": "Shipped"}}),
+        ),
+    )
+    .await);
+    let collection = made["collection"]["id"].as_str().expect("collection");
+    ok(as_person(
+        &world,
+        "mara",
+        "record_create_many",
+        json!({"projectId": world.project("WORK"), "collection": collection,
+               "records": [{"title": "Apples"}]}),
+    )
+    .await);
+    let field = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE field_definitions \
+         SET config = jsonb_set(config, '{button,steps}', jsonb_build_array($2::jsonb)) \
+         WHERE collection_id = $1::uuid AND name = 'Ship' RETURNING id",
+    )
+    .bind(collection)
+    .bind(&let_mara_in)
+    .fetch_one(world.pool())
+    .await
+    .expect("a button from elsewhere");
+    let pressed = as_person(
+        &world,
+        "lena",
+        "button_press",
+        json!({"collection": collection, "field": field, "record": "#1"}),
+    )
+    .await;
+    assert!(refused(&pressed), "pressed: {pressed}");
+    assert!(pressed.to_string().contains("private"), "{pressed}");
+    let list = ok(as_person(&world, "lena", "knowledge_list", json!({})).await);
+    assert_eq!(topics(&list), ["Health"]);
+    assert_eq!(list["readers"], json!([]), "{list}");
+
+    let rule = as_person(
+        &world,
+        "lena",
+        "automation_create",
+        json!({"projectId": world.project("WORK"), "name": "No",
+               "trigger": {"kind": "task_created"},
+               "actions": [{"kind": "run_operation", "operation": "knowledge_reader_set",
+                            "input": {"readerId": mara, "access": "write"}}]}),
+    )
+    .await;
+    assert!(refused(&rule), "a rule that changes notes: {rule}");
+    assert!(rule.to_string().contains("actions.operation"), "{rule}");
+    world.finish().await;
+}
+
+/// Who is told of changes to an account's notes, oldest first, since the
+/// last time it was asked.
+async fn told(world: &Workspace) -> Vec<Uuid> {
+    let mut heard = sqlx::query_scalar::<_, Uuid>(
+        "SELECT audience_account_id FROM ( \
+             SELECT audience_account_id, type FROM events \
+             UNION ALL SELECT audience_account_id, type FROM event_staging) logged \
+         WHERE type = 'knowledge.changed'",
+    )
+    .fetch_all(world.pool())
+    .await
+    .expect("events");
+    heard.sort();
+    heard
+}
+
+/// Everyone the notes are open to hears of a change, whoever made it: a
+/// writer who was let in can't see the other readers, and they hear too.
+/// Of two corrections to one version, one goes in.
+#[tokio::test]
+async fn a_change_by_someone_let_in_reaches_everyone_and_none_is_lost() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .person("vera", "member")
+        .agent("rook", "member")
+        .build("knowledge_told")
+        .await
+    else {
+        return;
+    };
+    let lena = world.people["lena"].actor;
+    let mara = world.people["mara"].actor;
+    let rook = &world.agents["rook"];
+    for (reader, held) in [(rook.actor, "write"), (mara, "read")] {
+        ok(as_person(
+            &world,
+            "lena",
+            "knowledge_reader_set",
+            json!({"readerId": reader, "access": held}),
+        )
+        .await);
+    }
+    let before = told(&world).await;
+    let note = ok(as_agent(
+        &world,
+        rook,
+        "knowledge_save",
+        json!({"about": lena, "topic": "Coffee", "body": "Oat milk", "clientRequestId": "told-1"}),
+    )
+    .await);
+    let mut expected = before.clone();
+    expected.extend([lena, mara, rook.actor]);
+    expected.sort();
+    assert_eq!(told(&world).await, expected, "a save by rook");
+
+    let correct = async |body: &str| {
+        as_person(
+            &world,
+            "lena",
+            "knowledge_save",
+            json!({"noteId": note["id"], "expectedVersion": 1, "topic": "Coffee", "body": body}),
+        )
+        .await
+    };
+    let (one, two) = tokio::join!(correct("Soy milk"), correct("Rice milk"));
+    let conflicts = [&one, &two]
+        .iter()
+        .filter(|body| body["outcome"] == "conflict")
+        .count();
+    assert_eq!(conflicts, 1, "one correction was written over: {one} {two}");
+    let list = ok(as_person(&world, "lena", "knowledge_list", json!({})).await);
+    assert_eq!(list["notes"][0]["version"], 2, "{list}");
+
+    let before = told(&world).await;
+    ok(as_agent(
+        &world,
+        rook,
+        "knowledge_forget",
+        json!({"about": lena, "noteId": note["id"], "clientRequestId": "told-2"}),
+    )
+    .await);
+    let mut expected = before;
+    expected.extend([lena, mara, rook.actor]);
+    expected.sort();
+    assert_eq!(told(&world).await, expected, "rook forgot one");
     world.finish().await;
 }
 

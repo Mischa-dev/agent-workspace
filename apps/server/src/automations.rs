@@ -3637,6 +3637,16 @@ async fn run_operation(
 ) -> Result<Value, String> {
     // An operation that takes a space acts in the rule's own unless the
     // input names one (T1.38: "create a task" needs no projectId).
+    // Saving a rule refuses these; one a package or an import brought in
+    // was not saved here.
+    if crate::ops::registry()
+        .get(operation)
+        .is_some_and(|entry| entry.meta.private)
+    {
+        return Err(format!(
+            "{operation} changes something private, so no rule runs it."
+        ));
+    }
     let takes_space = crate::ops::registry().get(operation).is_some_and(|entry| {
         (entry.meta.input_schema)()["properties"]
             .get("projectId")

@@ -711,3 +711,73 @@ async fn an_archive_has_an_order_whatever_kinds_it_holds() {
         .expect("an order for every set of kinds");
     assert!(planned > 1000);
 }
+
+/// A module with no switch counts as on. An archive from before private notes
+/// and agent homes says nothing of them, and they come in switched off.
+#[tokio::test]
+async fn an_archive_from_before_a_module_that_starts_off_leaves_it_off() {
+    let Some(fixture) = two_workspaces("awd392_import_off").await else {
+        return;
+    };
+    let (pool, state, a) = (&fixture.pool, &fixture.state, &fixture.a);
+    let folder = tempfile::tempdir().expect("folder");
+    let owner = sqlx::query_scalar::<_, Uuid>(
+        "SELECT requested_by_actor_id FROM workspace_transfers WHERE id = $1",
+    )
+    .bind(a.export)
+    .fetch_one(pool)
+    .await
+    .expect("owner");
+    sqlx::query(
+        "DELETE FROM module_installs \
+         WHERE workspace_id = $1 AND module_key IN ('knowledge', 'agent_home')",
+    )
+    .bind(a.organization)
+    .execute(pool)
+    .await
+    .expect("as it was before them");
+    let (status, started) = send(
+        &fixture.app,
+        a.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/workspace_export_start", a.organization),
+            Some("awd392-import-off-export"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{started}");
+    let export = started["value"]["id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .expect("export");
+    crate::support::run_export(state, export)
+        .await
+        .expect("export");
+    let archive = folder.path().join("before.awx");
+    archive_of(&fixture, export, &archive).await;
+    let copy = import::start_import(
+        state,
+        StartImport {
+            path: &archive,
+            owner,
+            slug: None,
+        },
+    )
+    .await
+    .expect("start");
+    let finished = import::run_import(state, copy.transfer.id, RunLimits::default()).await;
+    assert!(matches!(finished, Ok(true)), "{finished:?}");
+    let states = sqlx::query_as::<_, (String, String)>(
+        "SELECT module_key, state FROM module_installs \
+         WHERE workspace_id = $1 AND space_id IS NULL \
+           AND module_key IN ('knowledge', 'agent_home') ORDER BY 1",
+    )
+    .bind(copy.workspace_id)
+    .fetch_all(pool)
+    .await
+    .expect("switches");
+    let off = |module: &str| (module.to_owned(), "off".to_owned());
+    assert_eq!(states, [off("agent_home"), off("knowledge")]);
+    fixture.finish().await;
+}

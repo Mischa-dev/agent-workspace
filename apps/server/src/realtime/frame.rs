@@ -70,7 +70,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("whiteboard.timer_changed", &["whiteboardId"]),
 ];
 
-/// Facts filed for one account that its own screens refresh on. The frame
+/// Events filed for one account that its own screens refresh on. The frame
 /// reaches that account alone and carries nothing but the type: the screen
 /// reads the list again, as itself.
 pub(crate) const OWN_SIGNALS: &[&str] = &[

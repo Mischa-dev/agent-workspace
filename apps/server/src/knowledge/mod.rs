@@ -15,17 +15,20 @@
 //! account and its owner.
 //!
 //! No admin path reaches them by another way either: the workspace's guards
-//! don't see these operations (`Operation::GUARDED`), an export leaves the
-//! tables behind, and a connection held to one project or to other
-//! workspaces opens none (`ops::here`), as it opens no DM. What is left is
+//! don't see these operations, no button or rule runs them and the audit log
+//! has no row of them (`Operation::PRIVATE`), an export leaves the tables
+//! behind, and a connection held to one project or to other
+//! workspaces, or not allowed to read conversations, opens none
+//! (`ops::here`), as it opens no DM. A shared agent held to whoever asked it
+//! opens only what they may open too ([`standing_for`]). What is left is
 //! acting as an account: whoever may act as an agent reads what it reads,
 //! so letting an agent in lets in whoever runs it, as adding it to a DM does.
 //!
 //! Forgetting deletes the row; nothing of a forgotten note is kept (a save
-//! answers without the note's words, since answers are kept for retries). Audit
-//! rows and the `knowledge.changed` event name ids only (rule 10), and the
-//! event is heard by the account the notes are about and each account it
-//! let in, one by one: never by a workspace or a space.
+//! answers without the note's words, since answers are kept for retries). The
+//! `knowledge.changed` event names ids only (rule 10), and is heard by the
+//! account the notes are about, its owner and each account it let in, one by
+//! one: never by a workspace or a space.
 
 pub mod ops;
 
@@ -34,7 +37,7 @@ use serde::Serialize;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::{error::AppError, ops::OpError};
+use crate::{access::Caller, error::AppError, ops::OpError};
 
 pub const MAX_TOPIC: usize = 200;
 pub const MAX_BODY: usize = 20_000;
@@ -119,6 +122,57 @@ pub async fn standing(
     Ok(Standing {
         manages,
         writes: manages || can_write,
+    })
+}
+
+/// What the caller may do with them, by [`standing`], held to what whoever
+/// asked it may do when it is a shared agent that acts within that, as it
+/// is in a DM (`access::holding::load_direct`).
+pub async fn standing_for(
+    connection: &mut PgConnection,
+    workspace: Uuid,
+    owner: Uuid,
+    caller: &Caller,
+) -> Result<Standing, OpError> {
+    let own = standing(connection, workspace, owner, caller.account_id).await?;
+    let Some(asker) = held_to(connection, workspace, caller).await? else {
+        return Ok(own);
+    };
+    let scope = crate::tenancy::widen_to_system(&mut *connection, "knowledge.readers")
+        .await
+        .map_err(AppError::from)?;
+    let theirs = standing(connection, workspace, owner, asker).await;
+    crate::tenancy::restore(&mut *connection, &scope)
+        .await
+        .map_err(AppError::from)?;
+    let theirs = theirs?;
+    Ok(Standing {
+        manages: own.manages && theirs.manages,
+        writes: own.writes && theirs.writes,
+    })
+}
+
+/// Who asked, when the caller's role holds it to what they may do.
+async fn held_to(
+    connection: &mut PgConnection,
+    workspace: Uuid,
+    caller: &Caller,
+) -> Result<Option<Uuid>, AppError> {
+    let asker = caller
+        .requested_by
+        .filter(|asker| *asker != caller.account_id);
+    Ok(match asker {
+        Some(_)
+            if crate::access::holding::within_requester_held(
+                connection,
+                caller.account_id,
+                workspace,
+            )
+            .await? =>
+        {
+            asker
+        }
+        _ => None,
     })
 }
 
@@ -282,14 +336,14 @@ pub async fn readers(
         .collect())
 }
 
-/// The other accounts whose notes are open to `viewer` in `workspace`: the
-/// ones that let them in, and the agents and apps they own.
+/// The other accounts whose notes are open to the caller in `workspace`: the
+/// ones that let it in, and the agents and apps it owns.
 pub async fn also_open(
     connection: &mut PgConnection,
     workspace: Uuid,
-    viewer: Uuid,
+    caller: &Caller,
 ) -> Result<Vec<KnowledgeAccount>, AppError> {
-    let rows = sqlx::query_as::<_, (Uuid, String, String)>(&format!(
+    let mut rows = sqlx::query_as::<_, (Uuid, String, String)>(&format!(
         "SELECT account.id, {NAME}, COALESCE(account.account_kind, 'person') \
          FROM actors account \
          WHERE account.id <> $2 \
@@ -301,18 +355,33 @@ pub async fn also_open(
          ORDER BY 2, account.id LIMIT 200"
     ))
     .bind(workspace)
-    .bind(viewer)
+    .bind(caller.account_id)
     .fetch_all(&mut *connection)
     .await?;
+    if let Some(asker) = held_to(connection, workspace, caller).await? {
+        let scope = crate::tenancy::widen_to_system(&mut *connection, "knowledge.readers").await?;
+        let theirs = sqlx::query_scalar::<_, Uuid>(
+            "SELECT account FROM unnest($1::uuid[]) account \
+             WHERE knowledge_open_to(account, $2, $3)",
+        )
+        .bind(rows.iter().map(|(id, ..)| *id).collect::<Vec<_>>())
+        .bind(workspace)
+        .bind(asker)
+        .fetch_all(&mut *connection)
+        .await?;
+        crate::tenancy::restore(&mut *connection, &scope).await?;
+        rows.retain(|(id, ..)| theirs.contains(id));
+    }
     Ok(rows
         .into_iter()
         .map(|(id, name, kind)| KnowledgeAccount { id, name, kind })
         .collect())
 }
 
-/// Tells the account the notes are about, and each account it let in, that
-/// they changed: `change` is saved, forgotten or readers. `also` is someone
-/// who was let in until now. Ids only.
+/// Tells everyone the notes are open to (the account they are about, its
+/// owner, each account it let in) that they changed: `change` is saved,
+/// forgotten or readers. `also` is someone who was let in until now. Ids
+/// only.
 pub async fn tell(
     connection: &mut PgConnection,
     workspace: Uuid,
@@ -321,13 +390,22 @@ pub async fn tell(
     note: Option<Uuid>,
     change: &'static str,
 ) -> Result<(), AppError> {
+    // A reader let in to write sees no other reader (the row rule), and
+    // they are all to hear of it.
+    let scope = crate::tenancy::widen_to_system(&mut *connection, "knowledge.readers").await?;
     let mut heard = sqlx::query_scalar::<_, Uuid>(
-        "SELECT reader_id FROM knowledge_readers WHERE workspace_id = $1 AND owner_id = $2",
+        "SELECT reader.reader_id FROM knowledge_readers reader \
+         WHERE reader.workspace_id = $1 AND reader.owner_id = $2 \
+           AND knowledge_open_to($2, $1, reader.reader_id) \
+         UNION \
+         SELECT account.owner_account_id FROM actors account \
+         WHERE account.id = $2 AND knowledge_open_to($2, $1, account.owner_account_id)",
     )
     .bind(workspace)
     .bind(owner)
     .fetch_all(&mut *connection)
     .await?;
+    crate::tenancy::restore(&mut *connection, &scope).await?;
     heard.push(owner);
     heard.extend(also.filter(|account| !heard.contains(account)));
     for account in heard {

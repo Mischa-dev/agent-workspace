@@ -357,6 +357,25 @@ pub async fn space_switches(
         .unwrap_or_default())
 }
 
+/// Modules every workspace starts without: a module with no switch counts
+/// as on, so a workspace that comes in without one (an archive from before
+/// the module) gets one that says off.
+const START_OFF: [&str; 2] = ["agent_home", "knowledge"];
+
+/// Turns off each of [`START_OFF`] that `workspace` has no switch for.
+pub async fn start_off(connection: &mut PgConnection, workspace: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO module_installs (id, workspace_id, module_key, state) \
+         SELECT gen_random_uuid(), $1, module, 'off' FROM unnest($2::text[]) module \
+         ON CONFLICT (workspace_id, module_key) WHERE space_id IS NULL DO NOTHING",
+    )
+    .bind(workspace)
+    .bind(START_OFF.as_slice())
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 /// Write one switch: on or off, in the workspace or a space. Returns
 /// whether it changed. The caller checks who may and audits.
 pub async fn write_switch(

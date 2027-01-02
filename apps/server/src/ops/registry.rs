@@ -35,6 +35,8 @@ pub struct OpMeta {
     pub preview: bool,
     pub destructive: bool,
     pub automation: bool,
+    /// `Operation::PRIVATE`.
+    pub private: bool,
     pub title: &'static str,
     pub description: &'static str,
     pub emits: &'static [&'static str],
@@ -55,12 +57,14 @@ pub struct OpMeta {
 impl OpMeta {
     /// Whether a rule may run it (W1.42): marked for automations, a write,
     /// not an automation's own, not one that needs the version of what it
-    /// changes (a rule can't know it when it fires), and not one that takes a
-    /// secret or answers with one shown once: a rule's actions and runs are
-    /// stored and listed as written, and nobody is there to be shown it.
+    /// changes (a rule can't know it when it fires), not a private one, and
+    /// not one that takes a secret or answers with one shown once: a rule's
+    /// actions and runs are stored and listed as written, and nobody is there
+    /// to be shown it.
     pub fn runs_in_rules(&self) -> bool {
         let schema = (self.input_schema)();
         self.automation
+            && !self.private
             && !["query", "describe"].contains(&self.kind.key())
             && !self.name.starts_with("automation_")
             && !needs_version(&schema)
@@ -298,6 +302,7 @@ pub fn entry<O: Operation>() -> OpEntry {
             preview: O::PREVIEW,
             destructive: O::DESTRUCTIVE,
             automation: O::AUTOMATION,
+            private: O::PRIVATE,
             title: O::TITLE,
             description: O::DESCRIPTION,
             emits: O::EMITS,

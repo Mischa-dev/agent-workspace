@@ -1812,6 +1812,8 @@ async fn fill(
     sqlx::query("SELECT set_config('aw.importing', '', true)")
         .execute(&mut *connection)
         .await?;
+    // And one from before a module that starts off doesn't say it is off.
+    crate::modules::state::start_off(&mut connection, workspace).await?;
     lifecycle::finish_import(&mut connection, workspace).await?;
     sqlx::query(
         "UPDATE workspace_transfers SET state = 'succeeded', counts = $2, finished_at = now(), \

@@ -208,7 +208,7 @@ async fn asked_in(
 
 /// Whether any role `account` holds in `workspace` acts only within its
 /// requester (K1.25).
-async fn within_requester_held(
+pub(crate) async fn within_requester_held(
     connection: &mut PgConnection,
     account: Uuid,
     workspace: Uuid,

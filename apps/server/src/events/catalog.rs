@@ -1147,8 +1147,9 @@ pub static DOC_TREE_CHANGED: EventType = signal(
 
 /// Someone's private notes changed (a note saved or forgotten, or who reads
 /// them). Heard by the account they are about and each account it let in,
-/// one by one; it carries ids only, never a note's words.
-pub static KNOWLEDGE_CHANGED: EventType = addressed(
+/// one by one; it carries ids only, never a note's words. A signal: it is
+/// there so their open screens read the list again, and is no history.
+pub static KNOWLEDGE_CHANGED: EventType = signal(
     "knowledge.changed",
     "knowledge",
     None,
