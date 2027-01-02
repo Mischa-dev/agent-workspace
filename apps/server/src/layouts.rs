@@ -1928,17 +1928,42 @@ mod tests {
         }
     }
 
+    /// The parts nobody sees until a layout turns them on.
+    fn off_by_default() -> Vec<&'static str> {
+        registry()
+            .parts
+            .iter()
+            .filter(|part| !part.default)
+            .map(|part| part.id.as_str())
+            .collect()
+    }
+
     #[test]
-    fn software_team_shows_everything_and_nothing_chosen_does_too() {
+    fn software_team_shows_everything_on_by_default_and_nothing_chosen_does_too() {
         let everything = Shape::everything();
-        assert_eq!(everything.visible.len(), registry().parts.len());
+        let on = registry().parts.len() - off_by_default().len();
+        assert_eq!(everything.visible.len(), on);
         let software = builtin("software_team")
             .map(Shape::builtin)
             .expect("software_team");
         assert_eq!(software.visible, everything.visible);
         let effective = effective(&inputs(&[], &[]));
         assert_eq!(effective.source, LayoutSource::Default);
-        assert!(effective.hidden.is_empty() && effective.preset.is_none());
+        assert_eq!(effective.hidden, off_by_default());
+        assert!(effective.preset.is_none());
+    }
+
+    #[test]
+    fn a_part_that_is_off_by_default_shows_once_a_layout_turns_it_on() {
+        for preset in &registry().presets {
+            let shape = Shape::builtin(preset);
+            assert!(!shape.visible.contains("home.brief"), "{}", preset.id);
+        }
+        let mut layout = Layout::preset("software_team".to_owned());
+        layout.changes.insert("home.brief".to_owned(), true);
+        let mut chosen = inputs(&[], &[]);
+        chosen.project = Some(&layout);
+        assert!(effective(&chosen).hidden.is_empty());
     }
 
     /// The layout new workspaces start with hides details, never a module's
@@ -2073,11 +2098,11 @@ mod tests {
         assert_eq!(effective.words["page"].one, "note");
         let preset = effective.preset.expect("preset");
         assert!(!preset.built_in && preset.removed && preset.name == "Chores");
-        // Another workspace's preset isn't among `saved`: everything shows.
+        // Another workspace's preset isn't among `saved`, so it isn't used.
         let elsewhere = Layout::preset(Uuid::now_v7().to_string());
         let mut chosen = inputs(&[], &[]);
         chosen.project = Some(&elsewhere);
-        assert!(super::effective(&chosen).hidden.is_empty());
+        assert_eq!(super::effective(&chosen).hidden, off_by_default());
     }
 
     #[test]

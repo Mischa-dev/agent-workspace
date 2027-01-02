@@ -2556,6 +2556,187 @@
         ],
         "type": "object"
       },
+      "BriefAccount": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "BriefLine": {
+        "properties": {
+          "at": {
+            "description": "When somebody did it. A task has none: its reason says its dates.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefAccount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who it is about, when somebody did it."
+          },
+          "href": {
+            "description": "Where it opens in the web app.",
+            "type": "string"
+          },
+          "notificationId": {
+            "description": "The notification it came from, when it came from your inbox:\nnotification_update marks it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notificationKind": {
+            "description": "The notification's kind, such as mention or request_raised.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why it matters today, in a few words, or what somebody wrote.",
+            "type": "string"
+          },
+          "space": {
+            "description": "The space it is in, or \"Messages\" for a DM or group.",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "The task, when it is one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "What it is: a task's title, a question, or what happened.",
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/BriefWhy"
+          }
+        },
+        "required": [
+          "why",
+          "title",
+          "reason",
+          "space",
+          "href"
+        ],
+        "type": "object"
+      },
+      "BriefSources": {
+        "description": "How much the brief read, so \"nothing today\" can be told from \"nothing to\nread\".",
+        "properties": {
+          "notifications": {
+            "description": "What needs you in your inbox: unread, or a question not answered yet.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "spaces": {
+            "description": "The spaces it looked in.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tasks": {
+            "description": "Your open tasks.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tasks",
+          "notifications",
+          "spaces"
+        ],
+        "type": "object"
+      },
+      "BriefWhy": {
+        "description": "Why a line is in the brief, most pressing first: the order here is the\norder they are said in.",
+        "oneOf": [
+          {
+            "enum": [
+              "due_today",
+              "due_tomorrow"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "waiting",
+            "description": "Somebody can't go on until you answer.",
+            "type": "string"
+          },
+          {
+            "const": "failed",
+            "description": "Something broke and needs looking at.",
+            "type": "string"
+          },
+          {
+            "const": "overdue",
+            "description": "Past its due date.",
+            "type": "string"
+          },
+          {
+            "const": "holds_up",
+            "description": "Other open work can't start before it.",
+            "type": "string"
+          },
+          {
+            "const": "review",
+            "description": "In review, and yours.",
+            "type": "string"
+          },
+          {
+            "const": "message",
+            "description": "Somebody wrote to you.",
+            "type": "string"
+          },
+          {
+            "const": "assigned",
+            "description": "Given to you, and not looked at yet.",
+            "type": "string"
+          },
+          {
+            "const": "started",
+            "description": "You are in the middle of it.",
+            "type": "string"
+          },
+          {
+            "const": "stuck",
+            "description": "Due, but something else has to happen first.",
+            "type": "string"
+          }
+        ]
+      },
       "BrowsedChannel": {
         "description": "A channel as `channel_list` lists it.",
         "properties": {
@@ -7340,6 +7521,43 @@
             "type": "string"
           }
         ]
+      },
+      "FinishedTask": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/BriefAccount",
+            "description": "Who finished it."
+          },
+          "href": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          },
+          "taskKey": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "taskKey",
+          "title",
+          "by",
+          "space",
+          "at",
+          "href"
+        ],
+        "type": "object"
       },
       "FirstLookView": {
         "description": "Who looks at a new problem before the operators are told.",
@@ -79628,6 +79846,425 @@
           "tasks"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/daily_brief_get": {
+      "post": {
+        "description": "The few things that matter to you today, most pressing first, each with why (who waits on you, what broke, what is late or due, what holds other work up) and where it opens, and what others finished for you since yesterday. Worked out from your open tasks and what needs you in your inbox; from says how many it read. For telling a person about their day; to decide your own next step, call briefing_get.",
+        "operationId": "daily_brief_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "description": "The most lines to return (default 5, at most 20).",
+                    "format": "uint8",
+                    "maximum": 255,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "Only this space: its id, link or key. Leave it out for everything of\nyours in the workspace.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "timeZone": {
+                    "description": "Whose day it is, as an IANA time zone such as \"America/Denver\". Left\nout, the one on your profile, or UTC.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "DailyBriefGetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "date": {
+                              "description": "The day it is for, in your time zone.",
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "finished": {
+                              "description": "Your work that others finished since the start of yesterday, newest\nfirst.",
+                              "items": {
+                                "$ref": "#/components/schemas/FinishedTask"
+                              },
+                              "type": "array"
+                            },
+                            "finishedTotal": {
+                              "description": "All of it, the named ones included.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "from": {
+                              "$ref": "#/components/schemas/BriefSources",
+                              "description": "What this was worked out from."
+                            },
+                            "lines": {
+                              "description": "What matters today, most pressing first: the first is the one to\nstart with.",
+                              "items": {
+                                "$ref": "#/components/schemas/BriefLine"
+                              },
+                              "type": "array"
+                            },
+                            "more": {
+                              "description": "How many more things had a reason to be here.",
+                              "format": "uint",
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "date",
+                            "lines",
+                            "more",
+                            "finished",
+                            "finishedTotal",
+                            "from"
+                          ],
+                          "title": "DailyBrief",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "date": {
+                              "description": "The day it is for, in your time zone.",
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "finished": {
+                              "description": "Your work that others finished since the start of yesterday, newest\nfirst.",
+                              "items": {
+                                "$ref": "#/components/schemas/FinishedTask"
+                              },
+                              "type": "array"
+                            },
+                            "finishedTotal": {
+                              "description": "All of it, the named ones included.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "from": {
+                              "$ref": "#/components/schemas/BriefSources",
+                              "description": "What this was worked out from."
+                            },
+                            "lines": {
+                              "description": "What matters today, most pressing first: the first is the one to\nstart with.",
+                              "items": {
+                                "$ref": "#/components/schemas/BriefLine"
+                              },
+                              "type": "array"
+                            },
+                            "more": {
+                              "description": "How many more things had a reason to be here.",
+                              "format": "uint",
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "date",
+                            "lines",
+                            "more",
+                            "finished",
+                            "finishedTotal",
+                            "from"
+                          ],
+                          "title": "DailyBrief",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Daily brief",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "describe"
       }
     },
     "/api/v2/w/{workspace}/ops/dashboard_create": {

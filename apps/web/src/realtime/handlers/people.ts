@@ -1,6 +1,6 @@
 import { agentKeys } from '../../agents/keys'
 import { queryKeys } from '../../api/queryKeys'
-import { direct, inbox, opAnswers, opAnswersIn, payloadId, rail, type Handler } from './touches'
+import { dailyBrief, direct, inbox, opAnswers, opAnswersIn, payloadId, rail, type Handler } from './touches'
 
 // Membership, notifications and account managers.
 
@@ -17,8 +17,8 @@ const membershipUpdated: Handler = (event) => [
   direct,
 ]
 
-/** The viewer's notifications changed: the inbox and the rail's attention counts. */
-const notificationsUpdated: Handler = () => [inbox, rail]
+/** The viewer's notifications changed: the inbox, the daily brief and the rail's attention counts. */
+const notificationsUpdated: Handler = () => [inbox, dailyBrief, rail]
 
 /** Who manages an agent or app account changed: the workspace's settings and the space's agents. */
 const managersChanged: Handler = (event) => {

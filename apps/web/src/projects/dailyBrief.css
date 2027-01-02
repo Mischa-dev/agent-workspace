@@ -1,0 +1,139 @@
+/* The daily brief on Home. Loads with it. */
+
+.aw-brief {
+  margin-bottom: var(--space-4);
+}
+
+.aw-brief .aw-pagesection {
+  border: 0;
+  padding-top: 0;
+}
+
+.aw-brief__body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.aw-brief__body[aria-busy] {
+  opacity: 0.6;
+}
+
+.aw-brief__lines {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-brief__lines > li + li {
+  border-top: 1px solid var(--content-border);
+}
+
+.aw-brief__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius-md);
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+.aw-brief__row:hover {
+  background: var(--content-hover);
+}
+
+.aw-brief__row:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-brief__icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--content-fg-muted);
+}
+
+.aw-brief__icon.is-wrong,
+.aw-brief__words > .is-wrong {
+  color: var(--danger);
+}
+
+.aw-brief__words {
+  display: grid;
+  gap: var(--space-half);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aw-brief__words > strong {
+  font: var(--t-ui-strong);
+  text-wrap: pretty;
+}
+
+.aw-brief__words > span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-brief__words b {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-brief__space {
+  overflow: hidden;
+  max-width: 160px;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  line-height: calc(20px * var(--text-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-brief__title {
+  margin: var(--space-3) 0 0;
+  font: var(--t-ui-strong);
+}
+
+.aw-brief__from {
+  margin: 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-brief__words > .is-under {
+  display: none;
+}
+
+/* A phone has no room beside the words: where it is goes under them. */
+@media (max-width: 860px) {
+  .aw-home__queue > .aw-brief {
+    padding-inline: var(--space-1);
+  }
+
+  .aw-brief__row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .aw-brief__row > .aw-brief__space {
+    display: none;
+  }
+
+  .aw-brief__words > .is-under {
+    display: block;
+    max-width: none;
+  }
+}

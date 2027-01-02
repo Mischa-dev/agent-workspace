@@ -20,6 +20,7 @@ pub mod automations;
 pub mod backup;
 pub mod billing;
 pub mod bootstrap;
+pub mod brief;
 pub mod budgets;
 pub mod bug_reports;
 pub mod change_sets;

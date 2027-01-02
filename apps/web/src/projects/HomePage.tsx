@@ -29,6 +29,8 @@ import '../styles/pages.css'
 const ChatHome = lazy(() => import('./ChatHome'))
 // One question at a time, for the looks that choose it.
 const HomeDeck = lazyPart(() => import('./HomeDeck'))
+// Off unless the layout turns it on.
+const DailyBrief = lazyPart(() => import('./DailyBrief'))
 
 /**
  * Home: what needs you, who is working and what came back, each opened and
@@ -57,10 +59,16 @@ export function HomePage() {
   // With projects and tasks off, Home is the conversation list (C2.40).
   const chatOnly = experience.moduleOn('messages') && !experience.moduleOn('projects') && !experience.moduleOn('tasks')
   // On a wide screen the first thing that needs you is already open; a phone shows the list first.
+  // With the daily brief on, your day is open instead, because the brief already says where to start.
   const { watching } = queue
-  const item = queue.open ?? (queue.untouched && !phone && !firstVisit ? (queue.needs[0] ?? null) : null)
+  const brief = experience.shows('home.brief') && !chatOnly
+  const item = queue.open ?? (queue.untouched && !phone && !firstVisit && !brief ? (queue.needs[0] ?? null) : null)
 
   useShellPage({ mainClassName: deck ? 'aw-main--page' : 'aw-main--page aw-main--home' })
+
+  const dayBrief = brief ? <DailyBrief queue={queue} waiting={<ListSkeleton label="Loading your daily brief" rows={5} />} /> : null
+  // On a phone the list comes before your day, and the brief before both.
+  const briefFirst = phone && !deck
 
   const today = (
     <>
@@ -75,6 +83,7 @@ export function HomePage() {
           <ChatHome />
         </Suspense>
       ) : null}
+      {briefFirst ? null : dayBrief}
       {experience.shows('workspace.my_work') ? <YourTasks /> : null}
       {homeOn('recent') ? <HomeProjects /> : null}
       {experience.shows('home.capacity') ? <Capacity /> : null}
@@ -102,6 +111,7 @@ export function HomePage() {
       {item || watching || phone ? <h1 className="visually-hidden">{greeting}</h1> : null}
       <div className="aw-home__queue">
         {handover}
+        {briefFirst ? dayBrief : null}
         <HomeQueueList
           openId={item?.id ?? null}
           queue={queue}

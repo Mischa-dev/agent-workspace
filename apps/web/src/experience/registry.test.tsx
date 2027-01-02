@@ -14,7 +14,7 @@ import { PlaceTabs } from '../shell/PlaceTabs'
 import { ProjectPlaces } from '../shell/ProjectPlaces'
 import { MemoryTabs, WorkTabs } from '../shell/ProjectTabs'
 import { authenticatedSession, organization } from '../test/appHarness'
-import { OWN_WORDS, layoutKeys, normalizeEffective, type EffectiveLayout } from './layout'
+import { OFF_BY_DEFAULT, OWN_WORDS, experienceFrom, layoutKeys, normalizeEffective, type EffectiveLayout } from './layout'
 import { NOUN_IDS, PART_IDS } from './parts'
 import { REGISTRY, keepModuleChanges, layoutFrom, layoutShowsModule, modulePart, moduleSwitches, presetShape, withModuleSwitches, type SavedPreset } from './registry'
 
@@ -113,6 +113,15 @@ afterEach(() => {
 })
 
 describe('layout registry', () => {
+  it('keeps what is off by default away until a layout turns it on', () => {
+    expect(REGISTRY.parts.filter((part) => !part.default).map((part) => part.id)).toEqual([...OFF_BY_DEFAULT])
+    for (const part of OFF_BY_DEFAULT) {
+      expect(experienceFrom(null).shows(part)).toBe(false)
+      expect(experienceFrom(layout([]).effective).shows(part)).toBe(true)
+    }
+    expect(experienceFrom(null).shows('home.handover')).toBe(true)
+  })
+
   it('names the same parts and nouns as the code', () => {
     expect(REGISTRY.parts.map((part) => part.id)).toEqual([...PART_IDS])
     expect(REGISTRY.nouns.map((noun) => noun.id)).toEqual([...NOUN_IDS])

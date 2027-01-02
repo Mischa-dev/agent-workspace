@@ -75,7 +75,12 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
     // Nothing chosen: everything shows, and members can't change it.
     let fresh = get(app, &rook_browser, &project_layout).await;
     assert_eq!(fresh["effective"]["source"], "default", "{fresh}");
-    assert!(strings(&fresh["effective"]["hidden"]).is_empty(), "{fresh}");
+    // Everything shows but what is off until somebody turns it on.
+    assert_eq!(
+        strings(&fresh["effective"]["hidden"]),
+        ["home.brief"],
+        "{fresh}"
+    );
     assert_eq!(fresh["capabilities"]["manage"], false);
     for (name, input) in [
         (

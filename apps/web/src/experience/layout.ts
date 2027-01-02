@@ -97,9 +97,16 @@ export function normalizeEffective(value: unknown): EffectiveLayout {
   }
 }
 
+/**
+ * The parts registry.json has off until a layout turns them on, held to it by
+ * a test. They stay away while the layout loads, so none shows for a moment
+ * to somebody whose workspace never asked for it.
+ */
+export const OFF_BY_DEFAULT: readonly PartId[] = ['home.brief']
+
 /** What the person sees, with helpers for pages to ask. */
 export type Experience = {
-  /** Whether the person sees this part. Everything shows while the layout loads, or if it can't. */
+  /** Whether the person sees this part. While the layout loads, or if it can't, everything shows but what is off by default. */
   shows: (part: PartId) => boolean
   /** Whether a module (`tasks`, `pages`, ...) is on for the person. All are while the layout loads. */
   moduleOn: (module: string) => boolean
@@ -131,7 +138,7 @@ export function experienceFrom(
   effective: EffectiveLayout | null | undefined,
   modules: ModuleSettings = 'known',
 ): Experience {
-  const hidden = new Set(effective?.hidden ?? [])
+  const hidden = new Set<string>(effective?.hidden ?? OFF_BY_DEFAULT)
   const off = new Set(effective?.modulesOff ?? [])
   const word = (noun: NounId, form: 'one' | 'many' = 'one') => (effective?.words[noun] ?? OWN_WORDS[noun])[form]
   return {

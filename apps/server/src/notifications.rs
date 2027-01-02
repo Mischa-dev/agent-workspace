@@ -2248,6 +2248,34 @@ pub async fn get_many(
         .collect())
 }
 
+/// Questions put to the viewer that they have read and nobody has answered:
+/// what [`View::Unread`] no longer says though somebody still waits. Newest
+/// first, at most a page of them.
+pub async fn read_and_unanswered(
+    pool: &PgPool,
+    addresses: Addresses,
+    viewer: Uuid,
+    within: &[Uuid],
+) -> Result<Vec<NotificationView>, AppError> {
+    let sql = list_sql(
+        &format!("{} AND n.read_at IS NOT NULL", View::Inbox.condition()),
+        "AND request.status = 'open' ORDER BY n.surfaced_at DESC, n.id DESC LIMIT $5",
+    );
+    let rows = sqlx::query_as::<_, NotificationRow>(&sql)
+        .bind(viewer)
+        .bind(vec![kind::REQUEST_RAISED.to_owned()])
+        .bind(None::<Uuid>)
+        .bind(within)
+        .bind(MAX_PAGE_SIZE)
+        .fetch_all(crate::db::scoped(pool))
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| !hidden_by_limit(viewer, row))
+        .map(|row| view(addresses, row))
+        .collect())
+}
+
 /// The plan PostgreSQL makes for [`get_many`], as `EXPLAIN (FORMAT JSON)`
 /// gives it: for the guard that a page of notifications looks up what each
 /// one is about by index (`read_plans`).
