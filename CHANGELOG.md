@@ -24,6 +24,11 @@ an open source licence.
   Settings › Features › Add-ons can add tabs to each project's sidebar, cards
   to Home and its own settings in its menu there. Tabs and cards are off until
   someone turns on "Show tabs and cards from connected apps", beside the apps.
+- **A request that ends early can't break later ones.** When a caller went
+  away while its database transaction was starting, the connection could go
+  back to the pool inside that transaction, and requests that got it failed
+  until a restart. The server now closes such a connection instead, and counts
+  it in `aw_database_connections_discarded_total`.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
