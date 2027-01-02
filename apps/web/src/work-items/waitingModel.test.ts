@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import { waitingWords, type WaitingTask } from './waitingModel'
+import { lookWords, teamWords, waitingWords, type TeamLook, type WaitingTask } from './waitingModel'
 
-const task = (change: Partial<WaitingTask>): WaitingTask => ({ taskId: 't', since: '2026-12-18T10:00:00Z', openSubtasks: 0, openCriteria: 0, waitingOn: null, person: null, pullRequest: null, live: null, ...change })
+const task = (change: Partial<WaitingTask>): WaitingTask => ({ taskId: 't', since: '2026-12-18T10:00:00Z', openSubtasks: 0, openCriteria: 0, waitingOn: null, person: null, pullRequest: null, live: null, team: null, ...change })
 
 describe('waitingWords', () => {
   it('says “Needs you” only to the person it waits on', () => {
@@ -26,5 +26,34 @@ describe('waitingWords', () => {
   it('says nothing for a task that waits on nothing, or whose block its card already shows', () => {
     expect(waitingWords(task({}), 'me')).toBeNull()
     expect(waitingWords(task({ waitingOn: 'blocked' }), 'me')).toBeNull()
+  })
+})
+
+describe('teamWords', () => {
+  const team = (wantedFor: TeamLook['wantedFor'], ...states: Array<TeamLook['agents'][number]['state']>): TeamLook => ({
+    wantedFor,
+    since: '2027-01-02T10:00:00Z',
+    agents: states.map((state, index) => ({ id: String(index), name: ['Ada', 'Bo', 'Cy', 'Di'][index], state })),
+  })
+
+  it('says who is on it before who was told', () => {
+    expect(teamWords(team('check', 'told', 'looking')).sentence).toBe('Bo is taking a second look')
+    expect(teamWords(team('check', 'told', 'told')).sentence).toBe('Waiting for a second look, 2 agents were told')
+    expect(teamWords(team('check', 'told', 'answered', 'left_it')).sentence).toBe('Bo took a second look')
+    expect(teamWords(team('work', 'looking', 'looking', 'looking')).sentence).toBe('Ada, Bo and 1 more are looking at this')
+  })
+
+  it('offers to tell them again only once nobody is still deciding', () => {
+    expect(teamWords(team('work', 'told', 'left_it'))).toMatchObject({ sentence: 'Nobody has this yet, 2 agents were told', open: true })
+    expect(teamWords(team('work', 'missed', 'left_it'))).toMatchObject({ sentence: 'Nobody took this, 2 agents were told', open: false })
+  })
+
+  it('speaks for a review nobody was asked to do by name', () => {
+    expect(waitingWords(task({ waitingOn: 'nobody', team: team('check', 'looking') }), 'me')?.label).toBe('Ada is checking')
+    expect(waitingWords(task({ waitingOn: 'person', person: { id: 'me', name: 'Me' }, team: team('check', 'looking') }), 'me')?.label).toBe('Needs you')
+  })
+
+  it('gives an agent’s own reason for leaving it', () => {
+    expect(lookWords({ id: 'a', name: 'Ada', state: 'left_it', words: 'Not my field' })).toBe('left it to others: “Not my field”')
   })
 })

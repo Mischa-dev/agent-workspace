@@ -749,7 +749,6 @@ async fn sender(
                 mcp_credential: None,
                 via_grant_id: via,
                 run_id: None,
-                spoken_for: false,
             }))
         }
         "external_agent" => {
@@ -784,7 +783,6 @@ async fn sender(
                     }),
                     via_grant_id: None,
                     run_id: None,
-                    spoken_for: false,
                 }),
                 None => Err("The agent's connection can no longer send messages."),
             })

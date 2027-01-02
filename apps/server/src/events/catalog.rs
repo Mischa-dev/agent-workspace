@@ -320,6 +320,12 @@ pub static TASK_PROPOSALS_CHANGED: EventType = fact(
     Some("task"),
     "A change to a task was proposed, or a proposal on it decided",
 );
+pub static TASK_TEAM_CHANGED: EventType = signal(
+    "task.team_changed",
+    "tasks",
+    Some("task"),
+    "Which agents were told about a task, or where they are with it, changed",
+);
 pub static TASK_TRIAGED: EventType = fact(
     "task.triaged",
     "tasks",
@@ -1199,6 +1205,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &TASK_ASSIGNED,
         &TASK_DELEGATED,
         &TASK_PROPOSALS_CHANGED,
+        &TASK_TEAM_CHANGED,
         &TASK_TRIAGED,
         &TASK_SNOOZE_ENDED,
         &TRIAGE_RULES_CHANGED,

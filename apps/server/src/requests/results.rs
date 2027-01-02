@@ -491,7 +491,6 @@ async fn say(
             mcp_credential: None,
             via_grant_id: None,
             run_id: None,
-            spoken_for: false,
         },
         conversation,
         None,

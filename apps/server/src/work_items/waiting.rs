@@ -17,6 +17,7 @@ use crate::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::IdRef,
     },
+    team::tasks::TeamLook,
 };
 
 pub fn register_ops(registry: &mut Registry) {
@@ -91,6 +92,9 @@ pub struct WaitingTask {
     pub open_criteria: i64,
     /// Set when its work is live.
     pub live: Option<LiveWork>,
+    /// What the agents here were last told about it, while that holds: it is
+    /// ready and nobody has it, or it could do with a second look.
+    pub team: Option<TeamLook>,
 }
 
 pub struct TaskWaitingList;
@@ -232,7 +236,9 @@ impl Operation for TaskWaitingList {
         asked to look; pull_request, blocked, subtasks and criteria are what they say; release \
         means it merged and isn't live yet; nobody means nothing holds it and nobody was asked, \
         so close it with task_update or give it to whoever should look. live says which version \
-        its work went live in. Tasks whose work goes live close by themselves (release_report).";
+        its work went live in. team says which agents were told that the task is ready and \
+        nobody has it, or that it could do with a second look, and where each is with it. \
+        Tasks whose work goes live close by themselves (release_report).";
 
     type Input = TaskWaitingListInput;
     type Output = TaskWaitingListOutput;
@@ -277,6 +283,8 @@ impl Operation for TaskWaitingList {
             .into_iter()
             .map(|row| (row.task_id, row))
             .collect::<std::collections::HashMap<_, _>>();
+        let ids = tasks.iter().map(|task| task.id).collect::<Vec<_>>();
+        let mut looks = crate::team::tasks::looks(tx, &ids, viewer).await?;
         let tasks = tasks
             .into_iter()
             .filter_map(|task| {
@@ -317,6 +325,7 @@ impl Operation for TaskWaitingList {
                         commit: row.live_commit,
                         name: row.live_name,
                     }),
+                    team: looks.remove(&task.id),
                 })
             })
             .collect();

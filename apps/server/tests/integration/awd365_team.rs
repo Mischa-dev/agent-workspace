@@ -152,7 +152,51 @@ fn handle(world: &Workspace, account: Uuid) -> String {
         .expect("an agent of this world")
 }
 
-/// The notes the server wrote about a task, oldest first, with why it asked.
+/// What is said on a task, as an agent and as a person read it.
+async fn comments(world: &Workspace, task: Uuid) -> Vec<String> {
+    let agent = world.agents.values().next().expect("an agent");
+    let read = does(world, agent, "task_get", json!({ "taskId": task })).await;
+    let seen = read["comments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|comment| comment["text"].as_str().unwrap_or_default().to_owned())
+        .collect::<Vec<_>>();
+    let shown = sqlx::query_scalar::<_, String>(
+        "SELECT comment.plain_text FROM work_item_timeline_entries entry \
+         JOIN messages comment ON comment.id = entry.message_id \
+         WHERE entry.work_item_id = $1 ORDER BY entry.sequence",
+    )
+    .bind(task)
+    .fetch_all(world.pool())
+    .await
+    .expect("timeline");
+    assert_eq!(seen, shown, "both read the same");
+    seen
+}
+
+/// What the task's page says of the agents told about it.
+async fn team(world: &Workspace, task: Uuid) -> Value {
+    let waiting = owner_does(world, "task_waiting_list", json!({ "task": task })).await;
+    waiting["tasks"][0]["team"].clone()
+}
+
+/// Each of them by name, with where it is.
+fn states(team: &Value) -> Vec<(String, String)> {
+    team["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|agent| {
+            (
+                agent["name"].as_str().unwrap_or_default().to_lowercase(),
+                agent["state"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// What the server told about a task, oldest first, with why it asked.
 async fn told(world: &Workspace, task: Uuid) -> Vec<(Uuid, String)> {
     sqlx::query_as::<_, (Uuid, String)>(
         "SELECT request.message_id, min(request.asked_because) FROM reply_requests request \
@@ -652,6 +696,48 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
         names(&["jay", "rook", "wren"])
     );
 
+    // It is the task that says so, not someone in its comments.
+    assert_eq!(comments(&world, work).await, Vec::<String>::new());
+    let input = json!({ "spaceId": world.project(SPACE) });
+    let found = owner_does(&world, "message_list", input).await;
+    assert!(!found.to_string().contains("nobody has it"), "{found}");
+    let input = json!({ "query": "nobody has it", "spaceId": world.project(SPACE) });
+    let found = does(&world, &world.agents["rook"], "workspace_search", input).await;
+    assert_eq!(found["results"], json!([]), "{found}");
+    let line = team(&world, work).await;
+    assert_eq!(line["wantedFor"], "work", "{line}");
+    assert_eq!(states(&line).len(), 3, "{line}");
+    assert!(states(&line).iter().all(|(_, state)| state == "told"));
+    // An open task page is told to read that line again.
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+    let heard = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT audience FROM events WHERE type = 'task.team_changed' AND thing_id = $1",
+    )
+    .bind(work)
+    .fetch_all(world.pool())
+    .await
+    .expect("events");
+    assert_eq!(heard, ["space"]);
+    // An agent asked about it reads what was said, in the words its own
+    // instructions may go by, and can leave it without a sound.
+    let claimed = claim(&world, *note, "jay").await;
+    assert_eq!(
+        claimed["recentMessages"][0]["text"], "This is ready to start, and nobody has it.",
+        "{claimed}"
+    );
+    assert_eq!(claimed["recentMessages"][0]["id"], note.to_string());
+    assert!(states(&team(&world, work).await).contains(&("jay".into(), "looking".into())));
+    does(
+        &world,
+        &world.agents["jay"],
+        "reply_pass",
+        json!({ "requestId": claimed["request"]["requestId"], "reason": "Not my field." }),
+    )
+    .await;
+    assert!(states(&team(&world, work).await).contains(&("jay".into(), "left_it".into())));
+
     // Two reach for it: one has it, and nobody is asked any more.
     let input = json!({ "taskId": work });
     let (rook, wren) = tokio::join!(
@@ -684,6 +770,7 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
         "{:?}",
         asked(&world, *note).await
     );
+    assert_eq!(team(&world, work).await, Value::Null, "someone has it");
 
     // Let go, the others hear of it; not whoever let it go.
     does(
@@ -715,6 +802,13 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
     let mut rest = vec![doer, "jay"];
     rest.sort_unstable();
     assert_eq!(hearers(&world, check).await, names(&rest));
+    let line = team(&world, work).await;
+    assert_eq!(line["wantedFor"], "check", "{line}");
+    let said = comments(&world, work).await;
+    assert!(
+        said.iter().all(|text| !text.contains("second look")),
+        "{said:?}"
+    );
 
     // Sent back, the check has done its job.
     let version = version(&world, work).await;
@@ -731,6 +825,46 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
             .iter()
             .all(|(_, status)| status == "superseded")
     );
+    world.finish().await;
+}
+
+/// What an agent writes to stay quiet is never something anyone reads.
+#[tokio::test]
+async fn the_word_for_staying_quiet_is_never_posted() {
+    let Some(world) = world("team_quiet_word", &["rook"]).await else {
+        return;
+    };
+    let place = channel(&world).await;
+    let work = task(&world, SPACE, "Fix the export").await;
+    let rook = &world.agents["rook"];
+    for (name, input) in [
+        (
+            "message_send",
+            json!({ "conversationId": place, "text": "NOTHING_TO_ADD" }),
+        ),
+        (
+            "task_comment_create",
+            json!({ "taskId": work, "text": "`NOTHING_TO_ADD`" }),
+        ),
+    ] {
+        let answer = tool(&world.app, &rook.token, &rook.session, name, input).await;
+        assert_ne!(answer["outcome"], "ok", "{name}: {answer}");
+    }
+    // Named, it lets go of it, and whoever asked sees that.
+    let message = owner_says(&world, place, &["rook"], "can you look?").await;
+    let claimed = claim(&world, message, "rook").await;
+    answers(&world, "rook", &claimed, "NOTHING_TO_ADD").await;
+    assert_eq!(
+        asked(&world, message).await,
+        BTreeSet::from([("rook".to_owned(), "released".to_owned())])
+    );
+    let said = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM messages WHERE plain_text LIKE '%NOTHING_TO_ADD%'",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("messages");
+    assert_eq!(said, 0);
     world.finish().await;
 }
 

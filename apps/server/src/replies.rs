@@ -38,7 +38,10 @@ use crate::{
     AppState,
     conversations::{ActorView, enqueue_event, lock_seen_conversation_for},
     error::AppError,
-    events::notice::{Notice, ReplyRequestsUpdatedPayload},
+    events::{
+        self, NewEvent, catalog,
+        notice::{Notice, ReplyRequestsUpdatedPayload},
+    },
     policy::Action,
 };
 
@@ -1275,15 +1278,25 @@ pub(crate) async fn notify(
 ) -> Result<(), AppError> {
     // The conversation's own place: a DM's is the direct scope, whatever
     // space the caller acts from.
-    let place = sqlx::query_scalar::<_, Uuid>(
-        "SELECT COALESCE(project_id, direct_scope_id()) FROM conversations \
+    let (place, task) = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+        "SELECT COALESCE(project_id, direct_scope_id()), \
+                CASE WHEN kind = 'comments' AND subject_kind = 'task' THEN subject_id END \
+         FROM conversations \
          -- visibility: the place of an event, which carries no content\n \
          WHERE id = $1",
     )
     .bind(conversation_id)
     .fetch_optional(&mut **transaction)
     .await?
-    .unwrap_or(project_id);
+    .unwrap_or((project_id, None));
+    // What agents were told of a task shows on the task.
+    if let Some(task) = task {
+        events::emit(
+            transaction,
+            NewEvent::thing(&catalog::TASK_TEAM_CHANGED, place, "task", task),
+        )
+        .await?;
+    }
     enqueue_event(
         transaction,
         place,

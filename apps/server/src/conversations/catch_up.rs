@@ -371,6 +371,8 @@ impl Operation for MessageList {
                        OR conversation.id = $5 OR conversation.parent_channel_id = $5)
                   AND ($6::uuid IS NULL
                        OR COALESCE(parent.subject_id, conversation.subject_id) = $6)
+                  -- How a task stands shows on the task; nobody said it.
+                  AND message.register <> 'status'
                   AND ($7 OR message.register <> 'note')
                 WINDOW ordered AS (ORDER BY message.written_in, message.created_at, message.id),
                        earlier AS (ORDER BY message.written_in, message.created_at, message.id

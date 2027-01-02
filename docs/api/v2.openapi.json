@@ -10969,6 +10969,63 @@
         ],
         "type": "object"
       },
+      "Look": {
+        "description": "An agent the team's news of a task reached.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LookState"
+          },
+          "words": {
+            "description": "What it says it is doing, or why it left it, in its own words.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "LookState": {
+        "description": "Where one agent is with a task it was told about.",
+        "oneOf": [
+          {
+            "const": "told",
+            "description": "It was told and hasn't looked yet.",
+            "type": "string"
+          },
+          {
+            "const": "looking",
+            "description": "It is on it: reading, or at work.",
+            "type": "string"
+          },
+          {
+            "const": "answered",
+            "description": "It said something about it on the task.",
+            "type": "string"
+          },
+          {
+            "const": "left_it",
+            "description": "It looked and leaves it to others.",
+            "type": "string"
+          },
+          {
+            "const": "missed",
+            "description": "It didn't look in time.",
+            "type": "string"
+          }
+        ]
+      },
       "MadeTask": {
         "properties": {
           "elementId": {
@@ -21092,6 +21149,32 @@
         ],
         "type": "object"
       },
+      "TeamLook": {
+        "description": "What the team was last told about a task, while it still holds.",
+        "properties": {
+          "agents": {
+            "description": "Who was told, by name.",
+            "items": {
+              "$ref": "#/components/schemas/Look"
+            },
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "wantedFor": {
+            "$ref": "#/components/schemas/OfferFor",
+            "description": "work: someone is wanted to do it. check: someone is wanted to look at\nwhat was done."
+          }
+        },
+        "required": [
+          "wantedFor",
+          "since",
+          "agents"
+        ],
+        "type": "object"
+      },
       "Teammate": {
         "additionalProperties": false,
         "description": "One ready-made teammate, as its file says it.",
@@ -23485,6 +23568,17 @@
           },
           "taskId": {
             "type": "string"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamLook"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the agents here were last told about it, while that holds: it is\nready and nobody has it, or it could do with a second look."
           },
           "waitingOn": {
             "anyOf": [
@@ -228240,7 +228334,7 @@
     },
     "/api/v2/w/{workspace}/ops/task_waiting_list": {
       "post": {
-        "description": "For each task of a space in review or verification, or for one task: what it waits on, and since when. person is an assignee someone else asked to look; pull_request, blocked, subtasks and criteria are what they say; release means it merged and isn't live yet; nobody means nothing holds it and nobody was asked, so close it with task_update or give it to whoever should look. live says which version its work went live in. Tasks whose work goes live close by themselves (release_report). Needs \"See tasks\" where it acts.",
+        "description": "For each task of a space in review or verification, or for one task: what it waits on, and since when. person is an assignee someone else asked to look; pull_request, blocked, subtasks and criteria are what they say; release means it merged and isn't live yet; nobody means nothing holds it and nobody was asked, so close it with task_update or give it to whoever should look. live says which version its work went live in. team says which agents were told that the task is ready and nobody has it, or that it could do with a second look, and where each is with it. Tasks whose work goes live close by themselves (release_report). Needs \"See tasks\" where it acts.",
         "operationId": "task_waiting_list",
         "parameters": [
           {

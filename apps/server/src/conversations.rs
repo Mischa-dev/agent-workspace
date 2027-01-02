@@ -1499,11 +1499,6 @@ pub(crate) struct MessageCommandActor {
     /// Sent as a run's agent, in the run's space (`runs::say`): the run is
     /// the proof, and a worker gets message sending delegated for it.
     pub(crate) run_id: Option<Uuid>,
-    /// The server says it in the account's name because of something the
-    /// account did (`team::tasks`): nobody signed in for it, whatever kind
-    /// of account it is. What its role lets it post still holds. Never set
-    /// from a call.
-    pub(crate) spoken_for: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1771,6 +1766,14 @@ pub(crate) async fn append_message_command_with(
         !attachments.is_empty() || !extras.links.is_empty(),
     )
     .await?;
+    // What an agent writes to stay quiet is for its harness to read. Written
+    // by any other way than an answer, it still isn't something to say.
+    if crate::team::words::says_nothing(&plain_text) {
+        return Err(AppError::Refused {
+            field: "text",
+            message: "NOTHING_TO_ADD means there is nothing to post, so nothing was posted.",
+        });
+    }
     let reply_to = match extras.reply_to_message_id {
         Some(reply_to_message_id) => Some(
             crate::forwarding::quote_for_reply(
@@ -1823,32 +1826,25 @@ pub(crate) async fn append_message_command_with(
     .await?;
     let notify_everyone =
         may_notify_everyone(&mut *transaction, actor.actor_id, conversation.place()).await?;
-    sqlx::query(
-        r#"
-        INSERT INTO messages (
-            id, project_id, conversation_id, author_actor_id,
-            content_version, content, plain_text, via_oauth_grant_id, forwarded_message_id,
-            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated,
-            interim
-        )
-        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-        "#,
+    insert_message(
+        &mut transaction,
+        MessageRow {
+            id: message_id,
+            project_id: conversation.project_id,
+            conversation_id: conversation.id,
+            author_actor_id: actor.actor_id,
+            content: &content_json,
+            plain_text: &plain_text,
+            via_grant_id: actor.via_grant_id,
+            forwarded_message_id: extras.forwarded_message_id,
+            reply_to_message_id: extras.reply_to_message_id,
+            may_notify_everyone: notify_everyone,
+            agent_run_id: extras.agent_run_id,
+            register: if note { "note" } else { "message" },
+            automated: actor.automated,
+            interim: reply.as_ref().is_some_and(|reply| !reply.final_reply),
+        },
     )
-    .bind(message_id)
-    .bind(conversation.project_id)
-    .bind(conversation.id)
-    .bind(actor.actor_id)
-    .bind(&content_json)
-    .bind(&plain_text)
-    .bind(actor.via_grant_id)
-    .bind(extras.forwarded_message_id)
-    .bind(extras.reply_to_message_id)
-    .bind(notify_everyone)
-    .bind(extras.agent_run_id)
-    .bind(if note { "note" } else { "message" })
-    .bind(actor.automated)
-    .bind(reply.as_ref().is_some_and(|reply| !reply.final_reply))
-    .execute(&mut *transaction)
     .await?;
     if let Some(copy) = &extras.forward_copy {
         sqlx::query(
@@ -2170,6 +2166,102 @@ pub(crate) async fn append_message_command_with(
     })
 }
 
+/// A message's own row, as the send pipeline and `record_status` write it.
+struct MessageRow<'a> {
+    id: Uuid,
+    project_id: Option<Uuid>,
+    conversation_id: Uuid,
+    author_actor_id: Uuid,
+    content: &'a serde_json::Value,
+    plain_text: &'a str,
+    via_grant_id: Option<Uuid>,
+    forwarded_message_id: Option<Uuid>,
+    reply_to_message_id: Option<Uuid>,
+    may_notify_everyone: bool,
+    agent_run_id: Option<Uuid>,
+    register: &'static str,
+    automated: bool,
+    interim: bool,
+}
+
+/// Writes it. False when a message with its id is there already, which only
+/// an id that was chosen before (`record_status`) can find.
+async fn insert_message(
+    transaction: &mut Transaction<'_, Postgres>,
+    row: MessageRow<'_>,
+) -> Result<bool, AppError> {
+    let written = sqlx::query(
+        r#"
+        INSERT INTO messages (
+            id, project_id, conversation_id, author_actor_id,
+            content_version, content, plain_text, via_oauth_grant_id, forwarded_message_id,
+            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated,
+            interim
+        )
+        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        ON CONFLICT (id) DO NOTHING
+        "#,
+    )
+    .bind(row.id)
+    .bind(row.project_id)
+    .bind(row.conversation_id)
+    .bind(row.author_actor_id)
+    .bind(row.content)
+    .bind(row.plain_text)
+    .bind(row.via_grant_id)
+    .bind(row.forwarded_message_id)
+    .bind(row.reply_to_message_id)
+    .bind(row.may_notify_everyone)
+    .bind(row.agent_run_id)
+    .bind(row.register)
+    .bind(row.automated)
+    .bind(row.interim)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(written.rows_affected() == 1)
+}
+
+/// Writes down how a thing stands, for agents to be asked about (AWD-400).
+/// They are asked about a message, and this is one; but nobody said it, so
+/// it has no place in the conversation: no entry in its timeline, no event,
+/// nothing unread and nobody notified. What people see of it is the thing's
+/// own status. Safe to run again with the same `id`: false when it was
+/// written before.
+pub(crate) async fn record_status(
+    transaction: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    space_id: Uuid,
+    conversation_id: Uuid,
+    about: Uuid,
+    text: &str,
+) -> Result<bool, AppError> {
+    let (content, plain_text, _) = MessageContent::from_plain_text(text)
+        .map_err(message_content_error)?
+        .into_parts();
+    let content =
+        serde_json::to_value(&content).map_err(|_| AppError::Internal("serialize a status"))?;
+    insert_message(
+        transaction,
+        MessageRow {
+            id,
+            project_id: Some(space_id),
+            conversation_id,
+            author_actor_id: about,
+            content: &content,
+            plain_text: &plain_text,
+            via_grant_id: None,
+            forwarded_message_id: None,
+            reply_to_message_id: None,
+            may_notify_everyone: false,
+            agent_run_id: None,
+            register: "status",
+            automated: true,
+            interim: false,
+        },
+    )
+    .await
+}
+
 /// Validated message content with what it mentions and references, resolved
 /// against the project. Send and edit share it, so both apply the same limits
 /// and checks.
@@ -2411,7 +2503,7 @@ pub(crate) async fn lock_message_conversation(
         ),
         None => (None, None),
     };
-    let access_from = if actor.run_id.is_some() || actor.spoken_for {
+    let access_from = if actor.run_id.is_some() {
         let relaxed = ACCESS_FROM.replace(
             "OR (organization_membership.actor_id IS NOT NULL",
             "OR ((organization_membership.actor_id IS NOT NULL OR NOT EXISTS (\n\
@@ -2448,9 +2540,6 @@ pub(crate) async fn lock_message_conversation(
                     ($4::boolean IS NULL AND $6::uuid IS NOT NULL
                      AND conversation.project_id IS NULL
                      AND $6 IN (conversation.id, conversation.parent_channel_id))
-                    OR
-                    -- The server says it for the account (`spoken_for`).
-                    ($4::boolean IS NULL AND $7)
                 ))
         FOR UPDATE OF conversation
         "#,
@@ -2461,7 +2550,6 @@ pub(crate) async fn lock_message_conversation(
     .bind(mcp_checked)
     .bind(run_space)
     .bind(run_direct)
-    .bind(actor.spoken_for)
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
