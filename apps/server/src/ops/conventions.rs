@@ -98,6 +98,8 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
             "upgrade",
             // A group's agents take more turns (K2.8).
             "continue",
+            // A task is put to whoever could take it, one at a time (AWD-365).
+            "offer",
             // An agent passes on, or a person stops, a reply request (K2.9).
             "pass",
             "stop",

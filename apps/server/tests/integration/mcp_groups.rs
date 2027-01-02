@@ -694,7 +694,7 @@ async fn continue_follows_the_role_and_asks_each_agent_once() {
         )
         .await;
     assert_eq!(continued["outcome"], "ok", "{continued}");
-    assert_eq!(continued["value"]["agentTurnsRemaining"], 6);
+    assert_eq!(continued["value"]["agentTurnsRemaining"], 40);
     assert_eq!(handles(&continued["value"]["asked"]), ["rook"]);
     assert_eq!(continued["value"]["latestMessageId"], maras.to_string());
 

@@ -465,6 +465,7 @@ async fn may_tell(
         reply_to_message_id: None,
         asker: Some(asker),
         while_working: None,
+        hand_off: false,
         by_hand: false,
     };
     let shape = wakes::Message {
@@ -477,6 +478,10 @@ async fn may_tell(
         author_answers: false,
         asker_answers: author_answers(transaction, asker).await?,
         names_anyone: named,
+        by_hand: true,
+        just_answered: false,
+        everyone_hears: true,
+        on_a_taken_task: false,
     };
     Ok(candidates(transaction, &message, shape.place, &[account])
         .await?
@@ -1075,8 +1080,8 @@ impl Operation for ConversationRoomSet {
         if conversation.kind != "group" {
             return Err(OpError::invalid(
                 "conversation",
-                "Only a group can be a casual room. In a channel, ambient mode invites an \
-                 agent to join in (conversation_agent_settings_set).",
+                "Only a group can be a casual room. In a channel the agents hear what is \
+                 said and decide for themselves (conversation_agent_settings_set narrows that).",
             ));
         }
         let room = load(tx, conversation_id).await?;

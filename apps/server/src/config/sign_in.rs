@@ -669,6 +669,12 @@ fn check_provider(
             value: rule.value,
         });
     }
+    let claims_named = raw.claims.username.is_some()
+        || raw.claims.name.is_some()
+        || raw.claims.email.is_some()
+        || raw.claims.email_verified.is_some()
+        || raw.claims.picture.is_some()
+        || raw.claims.groups.is_some();
     let defaults = ClaimMap::default();
     let claim = |given: Option<String>, default: String| -> Result<String, ConfigError> {
         match given {
@@ -813,6 +819,24 @@ fn check_provider(
             {
                 return Err(bad(
                     "WorkOS's credentials come from AGENT_WORKSPACE_WORKOS_*, not this list",
+                ));
+            }
+            // A WorkOS sign-in hands over its user alone (sub, email,
+            // email_verified, name), so a rule on any other claim, or a
+            // join by group, could never be met: refused here, not at
+            // every sign-in (AWD-336 review).
+            if claims_named
+                || require.iter().any(|rule| {
+                    !matches!(
+                        rule.claim.as_str(),
+                        "sub" | "email" | "email_verified" | "name"
+                    )
+                })
+                || joins.iter().any(|join| join.group.is_some())
+            {
+                return Err(bad(
+                    "WorkOS hands over sub, email, email_verified and name only: require \
+                     those, join by email_domain, and leave claims unset",
                 ));
             }
             (workos_issuer(&workos.client_id), ProviderKind::WorkOs)
@@ -960,6 +984,34 @@ mod tests {
             config.workos().map(|p| p.issuer.as_str()),
             Some("workos:client_123")
         );
+    }
+
+    #[test]
+    fn workos_refuses_claim_rules_it_can_never_meet() {
+        let scratch = Scratch::new();
+        let workos = workos();
+        let listed = |rest: &str| format!("[[providers]]\nid = \"w\"\nkind = \"workos\"\n{rest}");
+        for rest in [
+            "require = [{ claim = \"role\", value = \"member\" }]",
+            "[providers.claims]\ngroups = \"roles\"",
+            "[[providers.join]]\nworkspace = \"acme\"\nrole = \"member\"\ngroup = \"admins\"",
+        ] {
+            let error = scratch
+                .read(&[(PROVIDERS, &listed(rest))], Some(&workos))
+                .expect_err(rest);
+            assert!(reason(error).contains("WorkOS hands over"), "{rest}");
+        }
+        // What WorkOS does hand over can still be required.
+        let config = scratch
+            .read(
+                &[(
+                    PROVIDERS,
+                    &listed("require = [{ claim = \"email_verified\", value = \"true\" }]"),
+                )],
+                Some(&workos),
+            )
+            .expect("email_verified");
+        assert_eq!(config.provider("w").expect("w").require.len(), 1);
     }
 
     #[test]

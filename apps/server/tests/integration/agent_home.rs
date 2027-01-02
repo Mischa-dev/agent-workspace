@@ -381,17 +381,27 @@ async fn a_shared_agent_shows_its_requester_only_what_they_may_see() {
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
+    // Lena asks it something there, so it owes a reply in that DM.
+    let (status, asked) = op(
+        &world,
+        &world.people["lena"],
+        "message_send",
+        json!({"conversationId": dm, "text": "And for March?", "clientRequestId": "home-ask"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
     drain_events(&world.state).await;
-    let in_dm = |body: &Value| {
-        body["value"]["entries"]
+    let in_dm = |body: &Value, list: &str| {
+        body["value"][list]
             .as_array()
-            .expect("entries")
+            .unwrap_or_else(|| panic!("{list}: {body}"))
             .iter()
             .any(|entry| entry["conversationId"] == dm.as_str())
     };
     let own = call(json!({})).await;
     assert_eq!(own["outcome"], "ok", "{own}");
-    assert!(in_dm(&own), "rook sees its own DM: {own}");
+    assert!(in_dm(&own, "entries"), "rook sees its own DM: {own}");
+    assert!(in_dm(&own, "replies"), "and the reply it owes there: {own}");
 
     // Held to its requester and acting for Vic, who isn't in that DM, rook
     // shows what Vic could see and nothing more.
@@ -426,9 +436,10 @@ async fn a_shared_agent_shows_its_requester_only_what_they_may_see() {
     let for_vic = call(json!({"context": {"runId": run_id}})).await;
     assert_eq!(for_vic["outcome"], "ok", "{for_vic}");
     assert!(
-        !in_dm(&for_vic),
+        !in_dm(&for_vic, "entries") && !in_dm(&for_vic, "replies"),
         "Lena's DM stays out of Vic's view: {for_vic}"
     );
+    assert!(!mentions(&for_vic, &dm), "anywhere: {for_vic}");
     assert!(!mentions(&for_vic, "Lena's numbers"), "{for_vic}");
     assert!(
         mentions(&for_vic, "Shared work"),

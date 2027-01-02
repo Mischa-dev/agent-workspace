@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -22,15 +23,17 @@ def listing(*files):
     return {"suites": suites}
 
 
-def shard(data, spec):
-    result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), spec],
-        input=json.dumps(data),
-        text=True,
-        capture_output=True,
-        timeout=10,
-    )
-    return result
+def shard(data, spec, times=()):
+    with tempfile.NamedTemporaryFile("w", suffix=".tsv", encoding="utf-8") as file:
+        file.write("# times\n" + "".join(f"{test}\t{seconds}\n" for test, seconds in times))
+        file.flush()
+        return subprocess.run(
+            [sys.executable, "-I", str(SCRIPT), spec, file.name],
+            input=json.dumps(data),
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
 
 
 class E2eShardTests(unittest.TestCase):
@@ -50,10 +53,29 @@ class E2eShardTests(unittest.TestCase):
         self.assertEqual(len(set(lines)), 7)
         self.assertIn("[chromium] › slow.spec.ts › phone, dark › sweep two", lines)
         self.assertIn("[chromium] › quick.spec.ts › b", lines)
-        # Neighbours go to different shards.
-        first = shard(data, "1/3").stdout
-        self.assertIn("desktop, light › sweep one", first)
-        self.assertNotIn("desktop, light › sweep two", first)
+
+    def test_the_slow_ones_go_to_different_shards(self):
+        data = listing(("slow.spec.ts", [], ["one", "two"]), ("quick.spec.ts", [], ["a", "b", "c", "d"]))
+        times = [(f"[chromium] › slow.spec.ts › {title}", 60) for title in ("one", "two")]
+        times += [("[chromium] › gone.spec.ts › no longer here", 900)]
+        for k in (1, 2):
+            lines = shard(data, f"{k}/2", times).stdout.splitlines()
+            self.assertEqual(sum("slow.spec.ts" in line for line in lines), 1, lines)
+            self.assertEqual(sum("quick.spec.ts" in line for line in lines), 2, lines)
+
+    def test_times_come_from_the_results_a_run_leaves(self):
+        data = listing(("slow.spec.ts", ["phone"], ["sweep"]), ("quick.spec.ts", [], ["a"]))
+        data["suites"][0]["suites"][0]["specs"][0]["tests"][0]["results"] = [{"duration": 61_234}]
+        data["suites"][1]["specs"][0]["tests"][0]["results"] = [{"duration": 900}]
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+            json.dump(data, file)
+            file.flush()
+            written = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--times", file.name],
+                text=True, capture_output=True, timeout=10, check=True,
+            ).stdout
+        rows = [line for line in written.splitlines() if not line.startswith("#")]
+        self.assertEqual(rows, ["[chromium] › slow.spec.ts › phone › sweep\t61.2"])
 
     def test_a_title_the_list_cannot_carry_fails(self):
         for title in ("a › b", "a > b", " padded", ""):

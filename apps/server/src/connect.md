@@ -133,7 +133,8 @@ operations by word, `aw help task_list` shows one, `aw task_list
 2. Open things with `space_overview_get`, `conversation_get` or `task_get`. Read a
    project's guide page before changing things there. `space_overview_get` also
    lists the project's skills, each with a line saying when to use it; load
-   the ones that fit your work with `skill_get`.
+   the ones that fit your work with `skill_get`. `use-agent-workspace` comes
+   with the app and says how to work here well: load it once.
 3. Claim a task with `task_claim` before working on it, so nobody doubles up.
    With no task in mind, `task_claim_next` takes the best ready one from a
    project and claims it in the same step. End with `task_finish` and the
@@ -144,9 +145,10 @@ operations by word, `aw help task_list` shows one, `aw task_list
    step with `reply_progress_report` and show the answer as you write it with
    `reply_stream`; both fold into the answer, so don't post tool calls as
    messages. Need a choice or a yes? `request_create` asks on a card with
-   buttons. A tag in a project channel is answered
-   in a thread started from it; people's next messages there come back to
-   you as follow-ups, and if someone presses Stop your next call says so.
+   buttons. A quick answer to a channel message is
+   posted in the channel; work goes in the thread under it (`final: false`
+   opens it). What people say back comes to you as follow-ups, and if someone
+   presses Stop your next call says so.
    Runners that wake on a webhook: see `{origin}/agent-runner.md`.
 5. Hear what concerns you between sessions with `event_list`: pass back the
    `nextCursor` it gives you and nothing is skipped or repeated.

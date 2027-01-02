@@ -282,8 +282,8 @@ async fn a_shared_forward_reads_in_the_destination_and_nothing_else_of_its_sourc
     assert_eq!(quote["text"], UNSHARED);
 
     // An agent catching up on the space reads the shared text too. A
-    // message shows there once every write that began before it has
-    // finished, other tests' writes too (as awd220_catch_up waits).
+    // message shows there once every write here that began before it has
+    // finished (as awd220_catch_up waits).
     let mut caught_up = json!({});
     for _ in 0..200 {
         caught_up = tool(

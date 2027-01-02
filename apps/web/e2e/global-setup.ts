@@ -206,6 +206,14 @@ async function seed(password: string, databaseUrl: string) {
         what,
       )
     }
+    // `bootstrap-admin` starts a workspace with the few things everyone uses;
+    // the specs cover all of the app.
+    await write(`/api/v2/w/${organizationId}/ops/workspace_update`, { projectId: 'workspace', preset: 'everything' }, 'turn every module on')
+    await write(
+      `/api/v2/w/${organizationId}/ops/layout_update`,
+      { projectId: 'workspace', wholeWorkspace: true },
+      'show every part of the app',
+    )
     const project = (
       await write(
         `/api/v2/w/${organizationId}/ops/space_create`,
@@ -221,6 +229,11 @@ async function seed(password: string, databaseUrl: string) {
       { conversationId: channelId, content: { version: 1, nodes: [{ type: 'text', text: 'Hello from the smoke tests.' }] } },
       'post a message',
     )
+    // Many specs share this project, each with agents of its own: what one
+    // writes must not be put to another's agent.
+    for (const key of ['team.messages', 'team.tasks', 'team.checks']) {
+      await write(`/api/v2/w/${organizationId}/ops/setting_update`, { key, spaceId: project.id, value: false }, `turn off ${key}`)
+    }
     // So the list and board screenshots show a card, whichever spec runs first.
     await write(
       '/api/v2/ops/task_create',

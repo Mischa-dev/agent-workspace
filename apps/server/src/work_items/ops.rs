@@ -223,9 +223,34 @@ impl Operation for TaskCreate {
             ))?),
         };
         let written = task_commands::create(call.state, call.ctx, space, &input).await?;
+        if let Some(task) = written.task_id() {
+            // The task stands either way: a link that fails is only logged.
+            let made_from = input.from_message_id.map(IdRef::id);
+            let account = call.ctx.caller.account_id;
+            if (made_from.is_some() || crate::access::acting::current().answering.is_some())
+                && let Err(error) = attach_where_asked(call.state, task, account, made_from).await
+            {
+                tracing::warn!(
+                    category = error.log_category(),
+                    "a task's thread wasn't attached"
+                );
+            }
+        }
         settled(call, &written);
         Ok(written)
     }
+}
+
+async fn attach_where_asked(
+    state: &crate::AppState,
+    task: uuid::Uuid,
+    account: uuid::Uuid,
+    made_from: Option<uuid::Uuid>,
+) -> Result<(), crate::error::AppError> {
+    let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    crate::team::tasks::attach_where_asked(&mut transaction, task, account, made_from).await?;
+    transaction.commit().await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1956,9 +1981,16 @@ pub struct ProjectStatusSetInput {
     /// YYYY-MM-DD; "" clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_date: Option<String>,
-    /// "me", a member's ID or handle; "none" clears it.
+    /// "me", a member's ID or handle; "none" clears it. An agent that leads
+    /// a space manages it: it sees messages that name nobody first, hears
+    /// what is stuck, and is asked to look the space over every weekday
+    /// morning (a standing job that comes and goes with the lead).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<String>,
+    /// With lead: whose morning that is, as an IANA time zone such as
+    /// Europe/London. Left out, the one in your profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// The status's version you last read (space_status_get); a change
     /// since is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1993,6 +2025,7 @@ impl Operation for ProjectStatusSet {
         let space = call.ctx.space_id.ok_or(OpError::Unavailable)?;
         let workspace = call.ctx.workspace_id;
         let actor = call.account_id();
+        let (caller, _) = crate::automations::ops::caller_and_space(call);
         let mut change = StatusChange::default();
         if let Some(health) = input.health.as_deref() {
             change.health = Some(if health.trim().is_empty() {
@@ -2033,6 +2066,7 @@ impl Operation for ProjectStatusSet {
                 "Change something: health, targetDate or lead.",
             ));
         }
+        let before = crate::team::manager::before_change(tx, space).await?;
         match status::set(tx, workspace, space, actor, &change, input.expected_version).await? {
             Ok(_) => {}
             Err(StatusRefusal::VersionConflict { current_version }) => {
@@ -2046,6 +2080,8 @@ impl Operation for ProjectStatusSet {
                 });
             }
         }
+        crate::team::manager::lead_changed(tx, &caller, space, before, input.time_zone.as_deref())
+            .await?;
         emit_status_changed(tx, space, actor).await?;
         call.audit_target("space", space, json!({"status": true}));
         let tx = call.tx().await?;

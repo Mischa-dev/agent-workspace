@@ -11,8 +11,8 @@ describe('how long an artifact lasts', () => {
   it('says nothing for a kept one and names the others', () => {
     expect(lifeLine(base, now)).toBeNull()
     expect(lifeLine({ ...base, retention: 'pinned' }, now)).toBe('Pinned')
-    expect(lifeLine({ ...base, retention: 'scratch' }, now)).toBe('Scratch')
-    expect(lifeLine({ ...base, retention: 'scratch', expiresAt: '2026-12-27T12:00:00Z' }, now)).toMatch(/^Scratch, archived /)
+    expect(lifeLine({ ...base, retention: 'scratch' }, now)).toBe('Temporary')
+    expect(lifeLine({ ...base, retention: 'scratch', expiresAt: '2026-12-27T12:00:00Z' }, now)).toMatch(/^Temporary, archived /)
   })
 
   it('tells an expired one from an archived one, and until when it can come back', () => {

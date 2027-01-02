@@ -249,7 +249,7 @@ function Docs({ projectId }: { projectId: string }) {
       )}
       {entries.length || indexed ? (
         <div className="aw-docs__tools">
-          <TextField aria-label="Find in Docs" type="search" placeholder="Find by title, folder or kind" prefix={<Icon name="search" />}
+          <TextField compact aria-label="Find in Docs" type="search" placeholder="Find by title, folder or kind" prefix={<Icon name="search" />}
             value={find} onChange={(event) => browse(event.target.value, recent)} />
           <SegmentedControl label="Browse documents" options={[{ label: 'Folders', value: 'tree' }, { label: 'Recent', value: 'recent' }]}
             value={recent ? 'recent' : 'tree'} onChange={(value) => browse(find, value === 'recent')} />

@@ -5136,15 +5136,15 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
                 json!({"kind": "task", "id": b.task}),
             ],
         ),
-        // A2.9: ambient mode in A's channel for an account there; B's
+        // A2.9: what an agent hears in A's channel for an account there; B's
         // channel isn't found, and B's agent isn't one A can ask.
         mcp_case(
             "conversation_agent_settings_set",
-            json!({"conversation": a.channel, "account": a.agent, "ambient": false}),
-            vec![json!({"conversation": b.channel, "account": a.agent, "ambient": true})],
+            json!({"conversation": a.channel, "account": a.agent, "hearsEverything": false}),
+            vec![json!({"conversation": b.channel, "account": a.agent, "hearsEverything": true})],
         )
         .rejecting(vec![
-            json!({"conversation": a.channel, "account": b.agent, "ambient": true}),
+            json!({"conversation": a.channel, "account": b.agent, "hearsEverything": true}),
         ]),
         // A2.15: consent is given in A's own DM; B's DM and channel aren't
         // found from A.

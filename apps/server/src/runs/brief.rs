@@ -8,7 +8,7 @@
 //! a run in a project, `actor_can_access_project` for the caller's
 //! connection.
 
-use sqlx::{FromRow, PgExecutor, Postgres, Transaction};
+use sqlx::{FromRow, PgConnection, PgExecutor, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::state::RunState;
@@ -123,13 +123,17 @@ pub struct ListFilter {
 
 /// Runs the viewer may see, newest first.
 pub async fn list(
-    executor: impl PgExecutor<'_>,
+    connected: &mut PgConnection,
     viewer: Uuid,
     connection: Option<Uuid>,
     filter: &ListFilter,
 ) -> Result<Vec<BriefRow>, AppError> {
+    // An agent held to its requester lists the runs they could open too.
+    let requester = super::store::requester_bound(&mut *connected, viewer).await?;
+    let for_requester = super::store::visible_to_requester("run.id", 9);
     Ok(sqlx::query_as::<_, BriefRow>(&format!(
         r#"{SELECT}
+          AND {for_requester}
           AND ($3::uuid IS NULL OR run.space_id = $3)
           AND NOT COALESCE(run.space_id = ANY($7), false)
           AND (cardinality($4::text[]) = 0 OR run.state = ANY($4))
@@ -145,7 +149,8 @@ pub async fn list(
     .bind(filter.limit.clamp(1, 101))
     .bind(&filter.without_projects)
     .bind(filter.offset.max(0))
-    .fetch_all(executor)
+    .bind(requester)
+    .fetch_all(&mut *connected)
     .await?)
 }
 

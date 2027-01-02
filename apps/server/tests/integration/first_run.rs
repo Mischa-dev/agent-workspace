@@ -1,10 +1,17 @@
 //! H1.14: first run in the browser. The silent, costly failures: a setup
 //! code that works twice, or after someone has an account; a code that
 //! anyone can read; a refused attempt that leaves an account or workspace
-//! behind; and an import's upload taken from someone other than the
-//! person who made the first account for it.
+//! behind; an import's upload taken from someone other than the person who
+//! made the first account for it; and a new workspace that starts with
+//! everything on, or with approvals off, because one way of making it
+//! skipped the shape (AWD-382).
 
-use agent_workspace_server::{export::transfer, setup};
+use agent_workspace_server::{
+    bootstrap::{BootstrapCommand, bootstrap_admin_in_shape},
+    export::transfer,
+    packages::first::default_shape,
+    setup,
+};
 use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
@@ -15,8 +22,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::support::{
-    app::{Browser, app, send},
+    app::{Browser, app, create_agent, initialize, send, tool},
     db::db,
+    run_due_jobs,
 };
 
 const ORIGIN: &str = "http://127.0.0.1:3100";
@@ -130,15 +138,26 @@ async fn the_first_person_sets_up_once_and_imports_only_for_themselves() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(shown["needed"], true, "{shown}");
-    assert!(
-        shown["shapes"]
-            .as_array()
-            .is_some_and(|shapes| shapes.iter().any(|shape| shape["id"] == "small_team")),
-        "{shown}"
+    let shapes = shown["shapes"]
+        .as_array()
+        .expect("shapes")
+        .iter()
+        .map(|shape| shape["id"].as_str().expect("id"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        shapes,
+        [
+            "shapes.team",
+            "shapes.friends",
+            "shapes.just_me",
+            "shapes.documents",
+            "shapes.blank"
+        ],
+        "the page sends the first one unless someone picks another"
     );
 
     // A wrong code makes nothing.
-    let workspace = json!({ "name": "First Place", "shape": "small_team" });
+    let workspace = json!({ "name": "First Place", "shape": "shapes.friends" });
     let (status, refused, _) = post_setup(
         &router,
         json!({ "code": "abcd-efgh", "person": person("first"), "workspace": workspace }),
@@ -174,7 +193,8 @@ async fn the_first_person_sets_up_once_and_imports_only_for_themselves() {
     .fetch_one(pool)
     .await
     .expect("its shape");
-    assert_eq!(shape, "small_team");
+    assert_eq!(shape, "shapes.friends");
+    assert_eq!(modules_on(pool, workspace_id).await, ["inbox", "messages"]);
     assert!(!path.exists(), "the code's file goes");
     assert_eq!(count(pool, "server_setup").await, 0);
 
@@ -325,6 +345,223 @@ async fn the_first_person_sets_up_once_and_imports_only_for_themselves() {
 
     first.finish().await;
     second.finish().await;
+}
+
+/// The switchable modules a workspace has on, by id.
+async fn modules_on(pool: &PgPool, workspace: Uuid) -> Vec<String> {
+    let mut connection = pool.acquire().await.expect("connection");
+    let on = agent_workspace_server::modules::state::workspace(&mut connection, workspace)
+        .await
+        .expect("modules");
+    let mut on = agent_workspace_server::modules::manifest::core()
+        .iter()
+        .filter(|module| module.switchable && on.contains(&module.id))
+        .map(|module| module.id.clone())
+        .collect::<Vec<_>>();
+    on.sort();
+    on
+}
+
+/// What every new workspace starts with unless someone picks another shape.
+const SIMPLE_START: [&str; 9] = [
+    "agents",
+    "artifacts",
+    "channels",
+    "inbox",
+    "messages",
+    "pages",
+    "projects",
+    "suggestions",
+    "tasks",
+];
+
+/// The workspace has the simple start: its modules, its layout, and the
+/// project with the page that says where the rest is.
+async fn assert_simple_start(pool: &PgPool, workspace: Uuid) {
+    assert_eq!(modules_on(pool, workspace).await, SIMPLE_START);
+    let preset = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT value->>'preset' FROM settings \
+         WHERE organization_id = $1 AND scope = 'workspace' AND key = 'layout.default'",
+    )
+    .bind(workspace)
+    .fetch_one(pool)
+    .await
+    .expect("layout");
+    assert_eq!(preset.as_deref(), Some("essentials"));
+    let pages = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM project_pages page JOIN projects space ON space.id = page.project_id \
+         WHERE space.organization_id = $1 AND page.title = 'Start here'",
+    )
+    .bind(workspace)
+    .fetch_one(pool)
+    .await
+    .expect("starter page");
+    assert_eq!(pages, 1);
+}
+
+#[tokio::test]
+async fn a_new_server_starts_simple_and_agents_can_still_ask() {
+    let Some(test) = db("awd382_setup").await else {
+        return;
+    };
+    let data = tempfile::tempdir().expect("data root");
+    let (router, state) = app(&test)
+        .with(
+            "AGENT_WORKSPACE_DATA_ROOT",
+            data.path().to_string_lossy().into_owned(),
+        )
+        .build();
+    let pool = &test.pool;
+    setup::prepare(pool, &state.config).await.expect("prepare");
+    let code = std::fs::read_to_string(setup::code_path(&state.config)).expect("code");
+    // No shape named: the same as the page's first choice.
+    let (status, session, browser) = post_setup(
+        &router,
+        json!({ "code": code, "person": person("first"), "workspace": { "name": "First Place" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{session}");
+    let browser = browser.expect("signed in");
+    let (workspace, owner) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT membership.organization_id, membership.actor_id \
+         FROM organization_memberships membership \
+         JOIN users person ON person.actor_id = membership.actor_id \
+         WHERE person.login_name = 'first'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("workspace");
+    assert_simple_start(pool, workspace).await;
+
+    // An agent asks, and the person answers, with Runs off.
+    let space = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM projects WHERE organization_id = $1 AND project_key = 'TEAM'",
+    )
+    .bind(workspace)
+    .fetch_one(pool)
+    .await
+    .expect("the starter project")
+    .to_string();
+    let (_, token) = create_agent(&router, &browser, &space, "Rook", "rook").await;
+    let mcp = initialize(&router, &token).await.expect("Rook's session");
+    let asked = tool(
+        &router,
+        &token,
+        &mcp,
+        "request_create",
+        json!({"spaceId": space, "title": "Publish it?",
+               "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}],
+               "audience": {"accounts": [owner]}, "clientRequestId": "ask-1"}),
+    )
+    .await;
+    assert_eq!(asked["outcome"], "ok", "{asked}");
+    let request = asked["value"]["id"].as_str().expect("request").to_owned();
+    run_due_jobs(&state).await;
+    let (status, page) = send(
+        &router,
+        browser.request("GET", "/api/v1/inbox", None, Value::Null),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(
+        page["notifications"]
+            .as_array()
+            .expect("notifications")
+            .iter()
+            .any(|card| card["kind"] == "request_raised" && card["subject"]["id"] == request),
+        "the question is in the person's inbox: {page}"
+    );
+    let (status, answered) = browser
+        .op_in(
+            &router,
+            workspace,
+            "request_respond",
+            json!({"requestId": request, "optionId": "yes"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answered}");
+    let heard = tool(
+        &router,
+        &token,
+        &mcp,
+        "request_get",
+        json!({"requestId": request}),
+    )
+    .await;
+    assert_eq!(heard["outcome"], "ok", "{heard}");
+    assert_eq!(heard["value"]["request"]["status"], "answered", "{heard}");
+
+    // Work handed in shows its card: the person approves it.
+    let (status, dm) = browser
+        .op_in(
+            &router,
+            workspace,
+            "conversation_start",
+            json!({"people": ["@rook"], "text": "Draw me a cover"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{dm}");
+    let open = tool(&router, &token, &mcp, "inbox_list", json!({})).await;
+    let reply = open["value"]["requests"][0]["requestId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no reply request: {open}"))
+        .to_owned();
+    let claimed = tool(
+        &router,
+        &token,
+        &mcp,
+        "reply_claim",
+        json!({"requestId": reply}),
+    )
+    .await;
+    assert_eq!(claimed["outcome"], "ok", "{claimed}");
+    let sent = tool(
+        &router,
+        &token,
+        &mcp,
+        "reply_send",
+        json!({"requestId": reply, "text": "Here is the cover.",
+               "review": {"changes": ["A new cover"]}}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    let card = sent["value"]["reviewRequestId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no Approve / Send back card: {sent}"));
+    let (status, approved) = browser
+        .op_in(
+            &router,
+            workspace,
+            "request_respond",
+            json!({"requestId": card, "optionId": "approve"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    test.finish().await;
+}
+
+#[tokio::test]
+async fn bootstrap_admin_starts_the_same_way_as_the_setup_page() {
+    let Some(test) = db("awd382_bootstrap").await else {
+        return;
+    };
+    let made = bootstrap_admin_in_shape(
+        &test.pool,
+        BootstrapCommand {
+            login_name: "first".to_owned(),
+            display_name: "First Person".to_owned(),
+            organization_name: Some("First Place".to_owned()),
+            organization_slug: None,
+            adopt_actor_id: None,
+            organization_id: None,
+        },
+        "a long first-run password".to_owned(),
+        Some(default_shape().expect("default shape")),
+    )
+    .await
+    .expect("bootstrap");
+    assert_simple_start(&test.pool, made.organization_id).await;
+    test.finish().await;
 }
 
 async fn started_slug(pool: &PgPool, workspace: Uuid) -> String {

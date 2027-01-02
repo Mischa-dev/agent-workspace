@@ -138,6 +138,7 @@ export default function AllDocsPage() {
       />
       <div className="aw-alldocs__tools">
         <TextField
+          compact
           aria-label="Find a doc by title"
           onChange={(event) => setFind(event.target.value)}
           placeholder="Find by title"
@@ -145,7 +146,7 @@ export default function AllDocsPage() {
           type="search"
           value={find}
         />
-        <SelectField aria-label="Kind" onChange={(event) => setKind(event.target.value as MadeKind | '')} value={kind}>
+        <SelectField compact aria-label="Kind" onChange={(event) => setKind(event.target.value as MadeKind | '')} value={kind}>
           <option value="">Every kind</option>
           {kinds.map((one) => (
             <option key={one} value={one}>
@@ -154,7 +155,7 @@ export default function AllDocsPage() {
           ))}
         </SelectField>
         {places.length > 1 ? (
-          <SelectField aria-label="Where" onChange={(event) => setSpace(event.target.value)} value={space}>
+          <SelectField compact aria-label="Where" onChange={(event) => setSpace(event.target.value)} value={space}>
             <option value="">Everywhere</option>
             {places.map(({ id, name }) => (
               <option key={id} value={id}>

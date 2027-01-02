@@ -12,7 +12,7 @@ import { useMessageActions } from '../conversations/MessageActions'
 import { useReplyTarget } from '../conversations/replyTarget'
 import { OriginMessage } from '../conversations/OriginMessage'
 import { RevealInThread } from '../conversations/quotedMessage'
-import { ReplyStatusList } from '../conversations/ReplyStatus'
+import { HeardBy } from '../conversations/ReplyStatus'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { ThreadStatusButton } from '../conversations/threadBoard'
 import { useRefreshThreads } from '../conversations/threadModel'
@@ -34,7 +34,8 @@ import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
 import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
-import { runAgent } from './runAgent'
+import { ThreadTasks } from './ThreadTasks'
+import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import { useRevealInThread } from './useRevealInThread'
@@ -184,6 +185,7 @@ export function ThreadPanel({
     send: sender.send,
     showsAnswers: tools.experience.shows('talk.live_answers'),
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
   const retryAgent = (requestId: string) => retryReplyRequest(requestId).then(() => thread.timeline.refetch())
   const stopAgent = timeline?.capabilities.sendMessage
@@ -246,6 +248,15 @@ export function ThreadPanel({
         <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} ref={closeButton} size="sm" />
       </div>
       {conversation?.threadOutcome ? <p className="aw-threadpanel__outcome">{conversation.threadOutcome}</p> : null}
+      {timeline && searchWorkItems && tools.experience.shows('talk.thread_tasks') ? (
+        <ThreadTasks
+          canAttach={canPost}
+          onChanged={() => void thread.timeline.refetch()}
+          projectId={projectId}
+          tasks={timeline.linkedWorkItems}
+          threadId={threadId}
+        />
+      ) : null}
       <ConversationTimeline
         busy={thread.timeline.isPending || older.loading}
         followLinks={false}
@@ -286,7 +297,7 @@ export function ThreadPanel({
         <RevealInThread.Provider value={revealInThread}>
           <TimelineEntries
             activeRunId={activeRun?.id ?? null}
-            agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
+            agentName={(runId) => runAgentName([activeRun, latestTerminalRun].find((run) => run?.id === runId))}
             conversationId={threadId}
             entries={entries}
             foldWork={workFolded}
@@ -297,7 +308,7 @@ export function ThreadPanel({
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+                <HeardBy conversationId={threadId} heard={agents.seen?.messageId === entry.message.id ? agents.seen.agents : []} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
               ) : null
             }
             renderReactions={messageActions.reactionsFor}
@@ -332,12 +343,13 @@ export function ThreadPanel({
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
           onSubmit={agents.submit}
-          toolbar={agents.toolbar}
+          modes={agents.modes}
           whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder="Reply in thread"
           searchActors={searchMembers}
           searchWorkItems={searchWorkItems}
+          spaceId={projectId}
           attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}

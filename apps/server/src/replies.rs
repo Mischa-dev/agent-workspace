@@ -18,7 +18,9 @@ pub mod agents;
 pub mod asker;
 pub(crate) mod live;
 pub mod ops;
+pub(crate) mod place;
 pub mod reach;
+pub mod ready;
 pub(crate) mod room;
 pub(crate) mod working;
 
@@ -43,7 +45,7 @@ use crate::{
 /// Replies allowed in a conversation, after a message that starts a chain,
 /// before someone has to say Continue; the `replies.turn_allowance` setting
 /// changes it per workspace or space (A2.8).
-pub(crate) const TURN_ALLOWANCE: i32 = 6;
+pub(crate) const TURN_ALLOWANCE: i32 = 40;
 pub(crate) const LEASE_MINUTES: i32 = 15;
 const WORKER_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -96,6 +98,8 @@ pub(crate) struct NewMessage<'a> {
     pub asker: Option<Uuid>,
     /// What the sender wants of an agent that is at work here already.
     pub while_working: Option<WhileWorking>,
+    /// A launch's own message to its runner: it never starts a launch.
+    pub hand_off: bool,
 }
 
 /// What a message sent while an agent works is for (AWD-350). Left out, the
@@ -180,8 +184,9 @@ async fn chain_depth(
 ///
 /// Who is asked is decided once, by `kernel::wakes::decide`, for every
 /// account the message could ask: the members of a DM or group, the
-/// accounts it names, those working in a thread, and those who join in on
-/// a channel. The reason is stored on each request. Loops end by depth and
+/// accounts it names, and in a channel or thread everyone who works in the
+/// space. Nobody is picked over another: each that hears a message judges
+/// for itself (`crate::team`). The reason is stored on each request. Loops end by depth and
 /// turns, never by who wrote it: a message that answers an ask is one
 /// deeper than it, nothing past `replies.max_chain_depth` asks anyone,
 /// every message past the start of a chain uses up a turn, and a fresh
@@ -207,16 +212,7 @@ pub(crate) async fn ask_for_replies(
     } else {
         take_turn(transaction, &message).await?
     };
-    let answers = author_answers(transaction, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh: depth == 0,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: !message.mentioned_actor_ids.is_empty(),
-    };
+    let shape = shape_of(transaction, &message, place, depth == 0, within_limits).await?;
     let asked = decide_and_ask(transaction, &message, shape, depth).await?;
     // A run of its own would start now what was sent to wait its turn.
     let asked = if message.while_working == Some(WhileWorking::Queue) {
@@ -231,6 +227,77 @@ pub(crate) async fn ask_for_replies(
     launch_asked(transaction, &message, &asked, depth).await?;
     notify(transaction, message.project_id, message.conversation_id).await
 }
+
+/// What the decision reads about the message.
+async fn shape_of(
+    connection: &mut PgConnection,
+    message: &NewMessage<'_>,
+    place: wakes::Place,
+    fresh: bool,
+    within_limits: bool,
+) -> Result<wakes::Message, AppError> {
+    let answers = author_answers(&mut *connection, message.author_actor_id).await?;
+    let in_the_open = matches!(place, wakes::Place::Channel | wakes::Place::Thread)
+        && message.project_id != crate::spaces::DIRECT;
+    let names_anyone = !message.mentioned_actor_ids.is_empty();
+    // Only what may be said to everyone asks for the rest.
+    let (everyone_hears, just_answered, on_a_taken_task) =
+        if in_the_open && fresh && !names_anyone && !message.note {
+            let (just_answered, on_a_taken_task) = sqlx::query_as::<_, (bool, bool)>(
+                r#"
+                -- visibility: about the conversation the author just posted in; no text
+                SELECT EXISTS (
+                    SELECT 1 FROM reply_requests answered
+                    WHERE answered.agent_actor_id = $2
+                      AND (answered.conversation_id = $1 OR answered.thread_id = $1)
+                      AND answered.status IN ('replied', 'passed')
+                      AND answered.updated_at > now() - make_interval(mins => $3)
+                ), EXISTS (
+                    SELECT 1 FROM conversations place
+                    LEFT JOIN conversations parent
+                      ON parent.id = place.parent_channel_id AND parent.kind = 'comments'
+                    JOIN task_rows task ON task.id = COALESCE(parent.subject_id, place.subject_id)
+                    LEFT JOIN work_item_claims claim
+                      ON claim.work_item_id = task.id AND claim.expires_at > now()
+                    WHERE place.id = $1
+                      AND COALESCE(parent.subject_kind, place.subject_kind) = 'task'
+                      AND (task.assignee_actor_id <> $2 OR task.delegate_actor_id <> $2
+                           OR claim.actor_id <> $2)
+                )
+                "#,
+            )
+            .bind(message.conversation_id)
+            .bind(message.author_actor_id)
+            .bind(STILL_ANSWERING_MINUTES)
+            .fetch_one(&mut *connection)
+            .await?;
+            (
+                crate::settings::space_flag(connection, message.project_id, "team.messages")
+                    .await?,
+                just_answered,
+                on_a_taken_task,
+            )
+        } else {
+            (in_the_open, false, false)
+        };
+    Ok(wakes::Message {
+        place,
+        note: message.note,
+        fresh,
+        within_limits,
+        author_answers: answers,
+        asker_answers: answers,
+        names_anyone,
+        by_hand: message.by_hand,
+        just_answered,
+        everyone_hears,
+        on_a_taken_task,
+    })
+}
+
+/// How long after an agent answered somewhere what it posts there still
+/// carries that on, rather than starting something everyone hears.
+const STILL_ANSWERING_MINUTES: i32 = 10;
 
 /// The accounts a message waits for: asked, and to be told once what they
 /// do here now is done.
@@ -293,7 +360,10 @@ async fn take_turn(
 
 /// Whether the author takes reply requests itself: an answerer's message
 /// asks fewer accounts than a person's (`kernel::wakes`).
-async fn author_answers(connection: &mut PgConnection, author: Uuid) -> Result<bool, AppError> {
+pub(crate) async fn author_answers(
+    connection: &mut PgConnection,
+    author: Uuid,
+) -> Result<bool, AppError> {
     Ok(
         sqlx::query_scalar::<_, bool>("SELECT accepts_reply_requests FROM actors WHERE id = $1")
             .bind(author)
@@ -312,6 +382,8 @@ pub(crate) struct Considered {
     /// a host runs answers by a run, not by claiming a request, so whether
     /// it takes requests doesn't stop a run.
     pub starts: wakes::Outcome,
+    /// This channel or thread was set to have it hear everything here.
+    listed: bool,
 }
 
 impl Considered {
@@ -326,13 +398,14 @@ impl Considered {
                     ..*candidate
                 },
             ),
+            listed: candidate.joins_in_here == Some(true),
         }
     }
 }
 
 /// The accounts a message could ask, before any rule: the members of a DM
-/// or group, or in a channel or thread those it names, those working in the
-/// thread, and those who join in here. A note looks at those it names and
+/// or group, or in a channel or thread everyone who works in the space (only
+/// those it names, when it names someone). A note looks at those it names and
 /// the author of the message it answers.
 async fn candidate_accounts(
     transaction: &mut Transaction<'_, Postgres>,
@@ -365,45 +438,24 @@ async fn candidate_accounts(
             .fetch_all(&mut **transaction)
             .await?,
         );
-    } else {
+    } else if message.mentioned_actor_ids.is_empty() {
         accounts.extend(
             sqlx::query_scalar::<_, Uuid>(
                 r#"
-                -- visibility: only candidates; each is checked with
-                -- conversation_visible_to in `candidates` before it is asked.
-                -- Those working in the thread: an open request here, or one
-                -- of its latest messages.
-                SELECT request.agent_actor_id FROM reply_requests request
-                WHERE $3 AND (request.conversation_id = $1 OR request.thread_id = $1)
-                  AND request.status IN ('pending', 'claimed')
-                UNION
-                SELECT recent.author_actor_id FROM (
-                    SELECT message.author_actor_id
-                    FROM conversation_entries entry
-                    JOIN messages message ON message.id = entry.message_id
-                    WHERE $3 AND entry.conversation_id = $1
-                      AND message.id <> $2 AND message.removed_at IS NULL
-                    ORDER BY entry.sequence DESC
-                    LIMIT $4
-                ) recent
-                UNION
-                -- Those this channel lists as joining in.
-                SELECT setting.account_id FROM conversation_agent_settings setting
-                WHERE setting.conversation_id = $1 AND setting.ambient
-                UNION
-                -- Those whose own setting joins in across their spaces.
                 SELECT membership.actor_id
                 FROM project_memberships membership
                 JOIN actors actor ON actor.id = membership.actor_id
-                WHERE membership.project_id = $5 AND membership.enabled
-                  AND actor.speaks_up = 'joins_in'
+                WHERE membership.project_id = $1 AND membership.enabled
+                  AND actor.status = 'active'
+                  AND (actor.accepts_reply_requests
+                       -- One only a host starts, where this place lists it.
+                       OR EXISTS (SELECT 1 FROM conversation_agent_settings setting
+                                  WHERE setting.conversation_id = $2 AND setting.joins_in
+                                    AND setting.account_id = actor.id))
                 "#,
             )
-            .bind(message.conversation_id)
-            .bind(message.message_id)
-            .bind(place == wakes::Place::Thread)
-            .bind(FOLLOW_UP_WINDOW)
             .bind(message.project_id)
+            .bind(message.conversation_id)
             .fetch_all(&mut **transaction)
             .await?,
         );
@@ -422,8 +474,9 @@ struct CandidateRow {
     works_here: bool,
     answers_its_message: bool,
     working_in_thread: bool,
-    joins_in_here: bool,
-    cooling_down: bool,
+    has_the_task: bool,
+    stepped_out: bool,
+    joins_in_here: Option<bool>,
     speaks_up: String,
     who_can_ask: String,
     sender_manages_it: bool,
@@ -458,7 +511,32 @@ pub(crate) async fn candidates(
                    SELECT 1 FROM messages answered
                    WHERE answered.id = $7 AND answered.conversation_id = $2
                      AND answered.author_actor_id = actor.id AND answered.removed_at IS NULL
-               ) AS answers_its_message,
+               ) OR (NOT $11 AND EXISTS (
+                   -- The answer to what it asked, here or from the channel.
+                   -- In a channel an answer quotes what it answers.
+                   SELECT 1 FROM reply_requests request
+                   JOIN messages asked ON asked.id = request.message_id
+                   WHERE request.reply_message_id = $9
+                     AND asked.author_actor_id = actor.id
+               )) OR ($11 AND $7 IS NULL AND EXISTS (
+                   -- In a channel, what someone writes right after it
+                   -- answered them there: it carries that on.
+                   SELECT 1 FROM messages said
+                   CROSS JOIN LATERAL (
+                       SELECT entry.message_id FROM conversation_entries entry
+                       WHERE entry.conversation_id = $2 AND entry.message_id <> $9
+                         AND entry.sequence < (SELECT this.sequence FROM conversation_entries this
+                                               WHERE this.message_id = $9)
+                       ORDER BY entry.sequence DESC LIMIT 1
+                   ) before
+                   JOIN reply_requests request ON request.reply_message_id = before.message_id
+                   JOIN messages answer ON answer.id = before.message_id
+                   JOIN messages asked ON asked.id = request.message_id
+                   WHERE said.id = $9 AND request.agent_actor_id = actor.id
+                     AND asked.author_actor_id = said.author_actor_id
+                     AND answer.removed_at IS NULL
+                     AND answer.created_at > said.created_at - make_interval(mins => $12)
+               )) AS answers_its_message,
                $8 AND (
                    EXISTS (
                        SELECT 1 FROM reply_requests request
@@ -476,16 +554,28 @@ pub(crate) async fn candidates(
                            LIMIT $10
                        ) recent)
                ) AS working_in_thread,
-               COALESCE(setting.ambient, false) AS joins_in_here,
-               EXISTS (
-                   SELECT 1 FROM reply_requests request
-                   WHERE request.agent_actor_id = actor.id
-                     AND (request.conversation_id = $2 OR request.thread_id = $2)
-                     AND (request.status IN ('pending', 'claimed')
-                          OR (request.status IN ('replied', 'passed')
-                              AND request.updated_at > now() - make_interval(
-                                  secs => COALESCE(setting.reply_cooldown_seconds, $11))))
-               ) AS cooling_down,
+               $8 AND EXISTS (
+                   SELECT 1 FROM conversations place
+                   LEFT JOIN conversations parent
+                     ON parent.id = place.parent_channel_id AND parent.kind = 'comments'
+                   JOIN task_rows task ON task.id = COALESCE(parent.subject_id, place.subject_id)
+                   LEFT JOIN work_item_claims claim
+                     ON claim.work_item_id = task.id AND claim.expires_at > now()
+                   WHERE place.id = $2
+                     AND COALESCE(parent.subject_kind, place.subject_kind) = 'task'
+                     AND actor.id IN (task.assignee_actor_id, task.delegate_actor_id,
+                                      claim.actor_id)
+               ) AS has_the_task,
+               -- The last thing it did about this thread was to step out of
+               -- it; being named and answering brings it back.
+               $8 AND COALESCE((
+                   SELECT latest.stepped_out FROM reply_requests latest
+                   WHERE latest.agent_actor_id = actor.id
+                     AND (latest.conversation_id = $2 OR latest.thread_id = $2
+                          OR latest.message_id = (SELECT place.origin_message_id
+                                                  FROM conversations place WHERE place.id = $2))
+                   ORDER BY latest.created_at DESC LIMIT 1), false) AS stepped_out,
+               setting.joins_in AS joins_in_here,
                actor.speaks_up,
                actor.who_can_ask,
                -- Who manages it, as `access::may_manage_account` says: its
@@ -525,11 +615,18 @@ pub(crate) async fn candidates(
     .bind(matches!(place, wakes::Place::Dm | wakes::Place::Group))
     .bind(message.project_id)
     .bind(message.asker.unwrap_or(message.author_actor_id))
-    .bind(message.reply_to_message_id.filter(|_| message.note))
+    // A quote says who it is for where nobody else would: in a note, and in
+    // a channel.
+    .bind(
+        message
+            .reply_to_message_id
+            .filter(|_| message.note || place == wakes::Place::Channel),
+    )
     .bind(place == wakes::Place::Thread)
     .bind(message.message_id)
     .bind(FOLLOW_UP_WINDOW)
-    .bind(crate::follows::ambient::DEFAULT_COOLDOWN_SECONDS)
+    .bind(place == wakes::Place::Channel)
+    .bind(CARRIES_ON_MINUTES)
     .fetch_all(connection)
     .await?;
     Ok(rows
@@ -546,8 +643,9 @@ pub(crate) async fn candidates(
                     named: message.mentioned_actor_ids.contains(&row.id),
                     answers_its_message: row.answers_its_message,
                     working_in_thread: row.working_in_thread,
+                    has_the_task: row.has_the_task,
+                    stepped_out: row.stepped_out,
                     joins_in_here: row.joins_in_here,
-                    cooling_down: row.cooling_down,
                     speaks_up: wakes::SpeaksUp::parse(&row.speaks_up).unwrap_or_default(),
                     who_can_ask: wakes::WhoCanAsk::parse(&row.who_can_ask).unwrap_or_default(),
                     sender_manages_it: row.sender_manages_it,
@@ -618,16 +716,7 @@ pub(crate) async fn explain(
             .is_none_or(|remaining| remaining > 0);
         (depth == 0, turns_left && depth < limits.max_chain_depth)
     };
-    let answers = author_answers(&mut *connection, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: !message.mentioned_actor_ids.is_empty(),
-    };
+    let shape = shape_of(&mut *connection, message, place, fresh, within_limits).await?;
     Ok(candidates(connection, message, place, &[account])
         .await?
         .first()
@@ -635,8 +724,10 @@ pub(crate) async fn explain(
 }
 
 /// Start the agents a host runs that the message asked directly (a DM, a
-/// name, a note, or joining in), as a tag does (A8, A1.25). Only a fresh
-/// message starts runs. A built-in worker is started only by a name in a
+/// name, a note), as a tag does (A8, A1.25), or that this place was set to
+/// have hear everything. A run is work on someone's machine, so what names
+/// nobody starts none by itself: agents that are connected hear it, and can
+/// name one that needs a run. Only a fresh message starts runs. A built-in worker is started only by a name in a
 /// channel or thread.
 async fn launch_asked(
     transaction: &mut Transaction<'_, Postgres>,
@@ -644,7 +735,7 @@ async fn launch_asked(
     considered: &[Considered],
     depth: i32,
 ) -> Result<(), AppError> {
-    if depth != 0 {
+    if depth != 0 || message.hand_off {
         return Ok(());
     }
     let in_channel = matches!(message.conversation_kind, "channel" | "thread");
@@ -656,11 +747,11 @@ async fn launch_asked(
         };
         match because {
             wakes::Because::Named if in_channel && !message.note => named.push(entry.account),
-            wakes::Because::Direct
-            | wakes::Because::Named
-            | wakes::Because::Note
-            | wakes::Because::JoinsIn => hosts_only.push(entry.account),
-            wakes::Because::Group | wakes::Because::FollowUp => {}
+            wakes::Because::Direct | wakes::Because::Named | wakes::Because::Note => {
+                hosts_only.push(entry.account)
+            }
+            wakes::Because::JoinsIn if entry.listed => hosts_only.push(entry.account),
+            _ => {}
         }
     }
     for (accounts, only_hosts) in [(named, false), (hosts_only, true)] {
@@ -710,16 +801,7 @@ pub(crate) async fn ask_after_edit(
         let depth = chain_depth(transaction, &message).await?;
         (depth, depth < limits.max_chain_depth)
     };
-    let answers = author_answers(transaction, message.author_actor_id).await?;
-    let shape = wakes::Message {
-        place,
-        note: message.note,
-        fresh: depth == 0,
-        within_limits,
-        author_answers: answers,
-        asker_answers: answers,
-        names_anyone: true,
-    };
+    let shape = shape_of(transaction, &message, place, depth == 0, within_limits).await?;
     let considered = candidates(transaction, &message, place, message.mentioned_actor_ids)
         .await?
         .into_iter()
@@ -738,6 +820,9 @@ pub(crate) async fn ask_after_edit(
 /// How many of a thread's latest messages count when deciding which agents are
 /// still part of it.
 const FOLLOW_UP_WINDOW: i64 = 20;
+/// How long after an agent answered in a channel the next thing its asker
+/// writes there is still about that.
+const CARRIES_ON_MINUTES: i32 = 30;
 
 /// Make a request for each account the decision asked, waking it, and give
 /// how many were made. An account already asked about this message keeps
@@ -749,7 +834,9 @@ const FOLLOW_UP_WINDOW: i64 = 20;
 /// timeline (where each tag gets its own thread), when the account already
 /// has a request open here, the new one says which it follows, and it is
 /// woken again only when it is working on that one or this one asks more of
-/// it, so a busy group doesn't start it once per message.
+/// it, so a busy group doesn't start it once per message. In a channel's own
+/// timeline the same holds for what names nobody, until the first is picked
+/// up: whoever claims it reads what was said since with it.
 async fn insert_requests(
     transaction: &mut Transaction<'_, Postgres>,
     message: &NewMessage<'_>,
@@ -780,9 +867,13 @@ async fn insert_requests(
             r#"
             WITH open AS (
                 SELECT open.id, open.status, open.required FROM reply_requests open
-                WHERE $11 AND open.agent_actor_id = $5
-                  AND (open.conversation_id = $3 OR open.thread_id = $3)
-                  AND open.status IN ('pending', 'claimed')
+                WHERE open.agent_actor_id = $5
+                  AND CASE WHEN $11
+                           THEN (open.conversation_id = $3 OR open.thread_id = $3)
+                                AND open.status IN ('pending', 'claimed')
+                           ELSE $10 = 'joins_in' AND open.asked_because = 'joins_in'
+                                AND open.conversation_id = $3 AND open.status = 'pending'
+                      END
                   AND open.message_id <> $4
                 ORDER BY (open.status = 'claimed') DESC, open.created_at DESC
                 LIMIT 1
@@ -1020,7 +1111,7 @@ impl Wakeup {
 
 /// Tells the agent what happened to a reply request: one event heard by
 /// that agent alone, which its connections read or are pushed (A2.5).
-async fn wake(
+pub(crate) async fn wake(
     transaction: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
     conversation_id: Uuid,
@@ -1233,7 +1324,7 @@ pub(crate) async fn complete_with_reply(
         SET status = 'replied', reply_message_id = $5, lease_expires_at = NULL,
             updated_at = now()
         WHERE id = $1 AND generation = $2 AND agent_actor_id = $3
-          AND COALESCE(thread_id, conversation_id) = $4 AND status = 'claimed'
+          AND $4 IN (thread_id, conversation_id) AND status = 'claimed'
           AND lease_expires_at > clock_timestamp()
         RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, thread_id
         "#,
@@ -1281,7 +1372,7 @@ pub(crate) async fn complete_also_answered(
         SET status = 'replied', reply_message_id = $4, lease_expires_at = NULL,
             updated_at = now()
         WHERE id = ANY($1) AND agent_actor_id = $2
-          AND COALESCE(thread_id, conversation_id) = $3
+          AND $3 IN (thread_id, conversation_id)
           AND (status = 'pending'
                OR (status = 'claimed' AND lease_expires_at > clock_timestamp())
                -- Closed a moment ago by this same reply (`close_answered`).
@@ -1315,13 +1406,14 @@ pub(crate) async fn renew_claim(
     agent_actor_id: Uuid,
     conversation_id: Uuid,
 ) -> Result<(), AppError> {
-    let updated = sqlx::query(
+    let updated = sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>)>(
         r#"
         UPDATE reply_requests
         SET lease_expires_at = now() + make_interval(mins => $5), updated_at = now()
         WHERE id = $1 AND generation = $2 AND agent_actor_id = $3
-          AND COALESCE(thread_id, conversation_id) = $4 AND status = 'claimed'
+          AND $4 IN (thread_id, conversation_id) AND status = 'claimed'
           AND lease_expires_at > clock_timestamp()
+        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, thread_id
         "#,
     )
     .bind(request_id)
@@ -1329,10 +1421,11 @@ pub(crate) async fn renew_claim(
     .bind(agent_actor_id)
     .bind(conversation_id)
     .bind(LEASE_MINUTES)
-    .execute(&mut **transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
-    if updated.rows_affected() == 1 {
-        Ok(())
+    if let Some((project_id, request_conversation_id, thread_id)) = updated {
+        // What puts a thread in use moves the work there from the channel.
+        notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
             "reply request",
@@ -1349,6 +1442,8 @@ pub struct ReplyRequestView {
     pub agent: ActorView,
     pub required: bool,
     pub mentioned: bool,
+    /// Why it was asked (`wakes::Because`).
+    pub because: Option<String>,
     pub status: String,
     pub reason: Option<String>,
     /// What the agent says it is doing, while it holds the claim.
@@ -1357,9 +1452,14 @@ pub struct ReplyRequestView {
     pub updated_at: String,
     /// When the agent last used any of its connections.
     pub agent_last_seen_at: Option<String>,
+    /// While it waits: whether the agent can pick it up at all (`reach`).
+    pub agent_reach: Option<reach::Reach>,
     /// Where the agent answers a channel tag: the thread started from the
     /// message, once the agent picked it up.
     pub thread_id: Option<Uuid>,
+    /// Where its work shows and its answer goes, as things stand
+    /// (`replies::place`).
+    pub answers_in: Uuid,
     /// Set on a follow-up queued behind a request the agent is working on.
     pub follows_request_id: Option<Uuid>,
     /// When a required request still waiting to be picked up passed the
@@ -1394,6 +1494,7 @@ struct ReplyRequestRow {
     agent_handle: String,
     required: bool,
     mentioned: bool,
+    because: Option<String>,
     status: String,
     reason: Option<String>,
     progress_text: Option<String>,
@@ -1401,6 +1502,7 @@ struct ReplyRequestRow {
     updated_at: String,
     agent_last_seen_at: Option<String>,
     thread_id: Option<Uuid>,
+    answers_in: Uuid,
     follows_request_id: Option<Uuid>,
     unresponsive_at: Option<String>,
     while_working: Option<String>,
@@ -1424,12 +1526,13 @@ pub(crate) async fn timeline_requests(
     conversation_id: Uuid,
     viewer_actor_id: Uuid,
 ) -> Result<(Vec<ReplyRequestView>, i32), AppError> {
-    let rows = sqlx::query_as::<_, ReplyRequestRow>(
+    let rows = sqlx::query_as::<_, ReplyRequestRow>(&format!(
         r#"
         SELECT request.id, request.message_id, request.agent_actor_id,
                agent_name.display_name AS agent_name,
                agent_name.handle AS agent_handle,
-               request.required, request.mentioned, request.status, request.reason,
+               request.required, request.mentioned, request.asked_because AS because,
+               request.status, request.reason,
                -- A status describes work in progress, so only a live claim shows one.
                CASE WHEN request.status = 'claimed' THEN request.progress_text END
                    AS progress_text,
@@ -1442,7 +1545,7 @@ pub(crate) async fn timeline_requests(
                    WHERE agent_connection_can_reach(connection.id, request.project_id)
                      AND connection.actor_id = request.agent_actor_id
                ) AS agent_last_seen_at,
-               request.thread_id,
+               request.thread_id, {answers_in} AS answers_in,
                -- Behind an ask that is still open; one that ended is past.
                (SELECT followed.id FROM reply_requests followed
                 WHERE followed.id = request.follows_request_id
@@ -1472,11 +1575,20 @@ pub(crate) async fn timeline_requests(
         CROSS JOIN LATERAL place_profile(request.project_id, request.agent_actor_id) agent_name
         WHERE (request.conversation_id = $1 OR request.thread_id = $1)
           AND request.status <> 'superseded'
+          -- What everyone heard shows once somebody does something about it:
+          -- reading is nobody's news, and who stayed quiet is `team`'s.
+          AND (request.asked_because IS NULL
+               OR request.asked_because NOT IN ('joins_in', 'ready', 'check', 'notice')
+               OR request.status IN ('replied', 'released', 'cancelled')
+               OR (request.status = 'claimed'
+                   AND (request.progress_text IS NOT NULL OR COALESCE(draft.body, '') <> ''
+                        OR COALESCE(work.step_count, 0) > 0)))
           AND conversation_visible_to($1, $2)
         ORDER BY request.created_at DESC, request.id
         LIMIT 60
         "#,
-    )
+        answers_in = place::ANSWERS_IN,
+    ))
     .bind(conversation_id)
     .bind(viewer_actor_id)
     .fetch_all(crate::db::scoped(pool))
@@ -1489,7 +1601,7 @@ pub(crate) async fn timeline_requests(
     .fetch_optional(crate::db::scoped(pool))
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
-    let views = rows
+    let mut views: Vec<ReplyRequestView> = rows
         .into_iter()
         .map(|row| ReplyRequestView {
             id: row.id,
@@ -1503,13 +1615,16 @@ pub(crate) async fn timeline_requests(
             },
             required: row.required,
             mentioned: row.mentioned,
+            because: row.because,
             status: row.status,
             reason: row.reason,
             progress: row.progress_text,
             progress_at: row.progress_at,
             updated_at: row.updated_at,
             agent_last_seen_at: row.agent_last_seen_at,
+            agent_reach: None,
             thread_id: row.thread_id,
+            answers_in: row.answers_in,
             follows_request_id: row.follows_request_id,
             unresponsive_at: row.unresponsive_at,
             while_working: row.while_working,
@@ -1523,7 +1638,136 @@ pub(crate) async fn timeline_requests(
             steps: row.steps,
         })
         .collect();
+    add_reach(pool, conversation_id, &mut views).await?;
+    views.extend(unstarted(pool, conversation_id, viewer_actor_id).await?);
     Ok((views, remaining))
+}
+
+/// Say on each request still waiting whether its agent can pick it up.
+async fn add_reach(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    views: &mut [ReplyRequestView],
+) -> Result<(), AppError> {
+    let mut waiting: Vec<Uuid> = views
+        .iter()
+        .filter(|view| view.status == "pending")
+        .map(|view| view.agent.id)
+        .collect();
+    waiting.sort_unstable();
+    waiting.dedup();
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let (workspace, reached) = crate::db::scoped_one(pool, async |connection| {
+        // `None` for a DM or group kept in no workspace.
+        let workspace = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT NULLIF(workspace_id, direct_scope_id()) FROM conversations \
+             -- visibility: where the conversation just read for the viewer is kept\n \
+             WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten();
+        Ok::<_, AppError>((
+            workspace,
+            reach::reach_of(connection, workspace, &waiting).await?,
+        ))
+    })
+    .await?;
+    for view in views.iter_mut().filter(|view| view.status == "pending") {
+        view.agent_reach = reached
+            .iter()
+            .find(|(account, _)| *account == view.agent.id)
+            .map(|(_, reached)| reached.reach)
+            // Outside any workspace, only some of its connections are seen
+            // from here: none of them having been in touch proves nothing.
+            .filter(|reach| workspace.is_some() || *reach != reach::Reach::NeverConnected);
+    }
+    Ok(())
+}
+
+#[derive(FromRow)]
+struct UnstartedRow {
+    id: Uuid,
+    message_id: Uuid,
+    agent_id: Uuid,
+    agent_name: String,
+    agent_handle: String,
+    reason: Option<String>,
+    updated_at: String,
+    thread_id: Option<Uuid>,
+}
+
+/// Runs a tag here asked for that never started, each shown like a request
+/// with the status `not_started` and the reason: a tag is never met with
+/// silence (AWD-363).
+async fn unstarted(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    viewer_actor_id: Uuid,
+) -> Result<Vec<ReplyRequestView>, AppError> {
+    let rows = sqlx::query_as::<_, UnstartedRow>(
+        r#"
+        SELECT launch.id, tagged.id AS message_id, agent.id AS agent_id,
+               named.display_name AS agent_name, named.handle AS agent_handle,
+               launch.status_reason AS reason, launch.updated_at::text AS updated_at,
+               NULLIF(launch.conversation_id, tagged.conversation_id) AS thread_id
+        FROM launches launch
+        JOIN messages tagged ON tagged.id = launch.source_message_id
+        LEFT JOIN agent_profiles profile ON profile.id = launch.agent_profile_id
+        JOIN actors agent ON agent.id = COALESCE(launch.agent_account_id, profile.actor_id)
+        CROSS JOIN LATERAL place_profile(tagged.project_id, agent.id) named
+        WHERE launch.source = 'tag' AND launch.state IN ('failed', 'cancelled')
+          AND (tagged.conversation_id = $1 OR launch.conversation_id = $1)
+          AND tagged.removed_at IS NULL
+          AND conversation_visible_to($1, $2)
+        ORDER BY launch.created_at DESC, launch.id
+        LIMIT 20
+        "#,
+    )
+    .bind(conversation_id)
+    .bind(viewer_actor_id)
+    .fetch_all(crate::db::scoped(pool))
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ReplyRequestView {
+            id: row.id,
+            message_id: row.message_id,
+            agent: ActorView {
+                id: row.agent_id,
+                kind: "execution_worker".to_owned(),
+                display_name: row.agent_name,
+                handle: row.agent_handle,
+                avatar_url: None,
+            },
+            required: true,
+            mentioned: true,
+            because: None,
+            status: "not_started".to_owned(),
+            reason: row.reason,
+            progress: None,
+            progress_at: None,
+            settled_at: Some(row.updated_at.clone()),
+            updated_at: row.updated_at,
+            agent_last_seen_at: None,
+            agent_reach: None,
+            answers_in: row.thread_id.unwrap_or(conversation_id),
+            thread_id: row.thread_id,
+            follows_request_id: None,
+            unresponsive_at: None,
+            while_working: None,
+            queued: false,
+            generation: 0,
+            claimed_at: None,
+            reply_message_id: None,
+            draft: None,
+            step_count: 0,
+            steps: serde_json::json!([]),
+        })
+        .collect())
 }
 
 /// What `continue_conversation_in` did.
@@ -1604,6 +1848,7 @@ pub(crate) async fn continue_conversation_in(
             reply_to_message_id: None,
             asker: Some(actor_id),
             while_working: None,
+            hand_off: false,
             by_hand: false,
         };
         let shape = wakes::Message {
@@ -1616,6 +1861,10 @@ pub(crate) async fn continue_conversation_in(
             author_answers: false,
             asker_answers: author_answers(transaction, actor_id).await?,
             names_anyone: false,
+            by_hand: true,
+            just_answered: false,
+            everyone_hears: true,
+            on_a_taken_task: false,
         };
         decide_and_ask(transaction, &message, shape, 0).await?;
     }
@@ -2101,7 +2350,7 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 /// One pass: expire lapsed claims. A failure is logged; the next pass
 /// tries again.
 /// The name the reply sweep is alerted under.
-const SWEEP: &str = "replies.sweep";
+pub(crate) const SWEEP: &str = "replies.sweep";
 
 pub async fn round(state: &AppState) {
     if let Err(error) = expire_leases(&state.pool).await {
@@ -2119,6 +2368,14 @@ pub async fn round(state: &AppState) {
         };
         crate::tenancy::system(SWEEP, crate::server_problems::report(&state.pool, problem)).await;
     }
+    if let Err(error) = crate::tenancy::system(
+        SWEEP,
+        Box::pin(crate::team::tasks::sweep_lapsed(&state.pool)),
+    )
+    .await
+    {
+        tracing::warn!(category = error.log_category(), "lapsed claim sweep failed");
+    }
     // Casual rooms in every workspace whose timer is due (AWD-269).
     if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
     {
@@ -2135,17 +2392,20 @@ pub async fn expire_leases(pool: &PgPool) -> Result<(), AppError> {
 
 async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
-        r#"
+    let mut expired = crate::team::said_their_piece(&mut transaction).await?;
+    expired.extend(
+        sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
+            r#"
         UPDATE reply_requests
         SET status = 'expired', lease_expires_at = NULL, updated_at = now(),
             reason = 'The agent stopped checking in before replying.'
         WHERE status = 'claimed' AND lease_expires_at < now()
         RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, id, agent_actor_id
         "#,
-    )
-    .fetch_all(&mut *transaction)
-    .await?;
+        )
+        .fetch_all(&mut *transaction)
+        .await?,
+    );
     // Nobody picked these up: a required one waits a day, any other an
     // hour, and then it lapses, so nothing waits on it forever. A person
     // can still retry it.

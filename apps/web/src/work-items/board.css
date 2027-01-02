@@ -276,10 +276,12 @@
 
 /* Keep selection inside the card and away from the neighbouring column. */
 .aw-tcard .aw-tasks__check {
-  flex: none;
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
   width: 28px;
   height: 28px;
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) auto;
+  margin: 0;
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-out);
 }
@@ -301,6 +303,10 @@
   }
 
   .aw-tcard .aw-tasks__check {
+    position: relative;
+    top: 0;
+    right: 0;
+    flex: none;
     width: var(--size-control-lg);
     height: var(--size-control-lg);
     margin: 0 0 0 auto;
@@ -337,6 +343,29 @@
   margin-inline-start: 0;
 }
 
+.aw-tcard__top {
+  min-height: 20px;
+}
+
+/* With a mouse the date sits at the edge, and makes way for the box when it shows. */
+@media (hover: hover) and (pointer: fine) {
+  .aw-tcard:is(:hover, :focus-within) .aw-due,
+  .aw-tboard.has-selection .aw-tcard .aw-due {
+    margin-inline-end: var(--space-5);
+  }
+}
+
+/* The priority mark, not its button's edge, lines up with the title. */
+.aw-tcard__meta > .aw-tasks__cellbtn:first-child {
+  margin-inline-start: calc(-1 * var(--space-1-5));
+}
+
+@media (pointer: coarse) {
+  .aw-tcard__meta > .aw-tasks__cellbtn:first-child {
+    margin-inline-start: -15px;
+  }
+}
+
 .aw-tcard__title {
   display: -webkit-box;
   overflow: hidden;
@@ -346,6 +375,14 @@
   font: var(--t-ui);
   overflow-wrap: anywhere;
   text-decoration: none;
+}
+
+/* A sentence for a title is cut after three lines; the task has all of it. */
+.aw-tcard__title .aw-rowlabel__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .aw-tcard__meta .aw-taskmeta {

@@ -163,8 +163,8 @@ var(--shadow-focus)`. Never remove an outline without drawing one of these.
 ## Layout
 
 One sidebar (264px, or 72px narrowed to its icons) on every page. At its top
-are the five places everything belongs to: Home, Chats, Tasks, Docs and Agents
-(`shell/places.ts`). Then your projects by name, each unfolding to its tasks,
+are the five places everything belongs to: Home, Chats, All my tasks, All docs
+and Agents (`shell/places.ts`). Then your projects by name, each unfolding to its tasks,
 docs and channels, and the people and agents you talk to. Where a place holds
 more than one page, they are tabs over the page (`PlaceTabs`), not more rows.
 Whatever has no row of its own is in the project's menu, so nothing is out of
@@ -278,6 +278,7 @@ The core set, with what each one is for. Their variants and states are all on
 | `ActivityRow` | summary, time, optional evidence | quiet, agent, success, warning, failure | Use in the timeline and runs. Let the result lead and keep command output behind a disclosure. |
 | `Decision` | context, title, evidence, actions | waiting, actionable, settled | Use for questions, approvals and suggested edits. Mark attention only when the reader can act. Show the change and its reason before the buttons. |
 | `Banner`, `EmptyState`, `ErrorState`, skeletons | banner tones info, success, warning, danger, agent, offline | — | Loading is a skeleton shaped like the page; empty names the next step; errors say the cause and offer Try again. |
+| `CommandMenu` | a command (one line) or a result (`line`: two) | active, busy, empty | A result leads with its name, then where it is and the words that matched, with its age at the end. A person or DM shows their face. Results stand in one list, whatever their kind; `MarkedText` marks the words. |
 | `Dialog`, `ConfirmDialog`, `Menu`, `Popover`, `Tooltip`, toasts | `Dialog detail` for reviewing a linked item | open, focus trapped and restored | Escape closes one layer. A detail supplies a pinned bar and returns to the initiating link without moving the timeline. |
 
 In `src/ui/`: `Icon` (Lucide), `Button`, `IconButton` (with tooltip),

@@ -10,6 +10,12 @@ export function harnessLabel(kind: string) {
     .join(' ')
 }
 
+/** The name of the agent behind a run, or nothing when the run doesn't say. */
+export function runAgentName(run: Run | null | undefined) {
+  const harness = runSettingsFrom(run?.config)?.harness
+  return harness ? harnessLabel(harness) : undefined
+}
+
 /**
  * Who a run is, from the harness frozen on it: the name to show and a stable
  * avatar seed. Runs from before settings were frozen read as "Agent".

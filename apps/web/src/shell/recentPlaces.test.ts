@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isRememberedPlace, placeIcon, readRecentPlaces, rememberPlace, withPlace } from './recentPlaces'
+import { isRememberedPlace, placeIcon, readRecentPlaces, rememberPlace, usedWeight, withPlace } from './recentPlaces'
 import { nextSidebarIndex } from './sidebarMove'
 import { unreadInSidebar } from './markAllRead'
 import { pauseChoices, pausedUntilLabel } from './notificationPause'
@@ -20,14 +20,27 @@ describe('recent places', () => {
     places = withPlace(places, { path: '/b', title: 'B', at: 2 })
     places = withPlace(places, { path: '/a', title: 'A again', at: 3 })
     expect(places.map((place) => place.title)).toEqual(['A again', 'B'])
-    for (let index = 0; index < 20; index += 1) places = withPlace(places, { path: `/p${index}`, title: 'x', at: index })
-    expect(places).toHaveLength(12)
+    for (let index = 0; index < 80; index += 1) places = withPlace(places, { path: `/p${index}`, title: 'x', at: index })
+    expect(places).toHaveLength(60)
+  })
+
+  it('counts how much a place is used, less so as time passes', () => {
+    const day = 86_400_000
+    let places = withPlace([], { path: '/a', title: 'A', at: 0 })
+    // Its title changing while you are there is the same visit.
+    places = withPlace(places, { path: '/a', title: 'A (1)', at: 1_000 })
+    expect(usedWeight(places[0], 1_000)).toBe(1)
+    places = withPlace(places, { path: '/a', title: 'A', at: 1_000 + 14 * day })
+    expect(usedWeight(places[0], 1_000 + 14 * day)).toBeCloseTo(1.5)
+    expect(usedWeight(places[0], 1_000 + 28 * day)).toBeCloseTo(0.75)
+    // Kept before visits were counted: once.
+    expect(usedWeight({ path: '/b', title: 'B', at: 0 }, 0)).toBe(1)
   })
 
   it('keeps each person’s places apart and ignores junk in storage', () => {
     window.localStorage.clear()
     rememberPlace('me', { path: '/messages/1', title: 'Sam', at: 1 })
-    expect(readRecentPlaces('me')).toEqual([{ path: '/messages/1', title: 'Sam', at: 1 }])
+    expect(readRecentPlaces('me')).toEqual([{ path: '/messages/1', title: 'Sam', at: 1, weight: 1 }])
     expect(readRecentPlaces('someone-else')).toEqual([])
     window.localStorage.setItem('aw.recent-places.me', JSON.stringify([{ path: 'https://evil.example', title: 'x', at: 1 }, 'nope']))
     expect(readRecentPlaces('me')).toEqual([])

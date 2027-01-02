@@ -9,12 +9,6 @@ LANGUAGE plpgsql STABLE
 AS $function$#variable_conflict use_column
 BEGIN
     RETURN (
-    SELECT EXISTS (
-        SELECT 1 FROM project_memberships membership
-        WHERE membership.project_id = space
-          AND membership.actor_id = viewer
-          AND membership.enabled
-          AND role_allows(membership.role, membership.role_id, 'tasks.view')
-    )
+    SELECT space_seat_allows(viewer, space, 'tasks.view')
     );
 END$function$;

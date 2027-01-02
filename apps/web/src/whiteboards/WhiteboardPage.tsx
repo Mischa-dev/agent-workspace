@@ -314,7 +314,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
         </h1>
         <span className="aw-wb__place">
           <StatusChip icon={whiteboard.projectId ? 'lock' : 'users'} tone="muted">
-            {whiteboard.projectName ?? whiteboard.organizationName}
+            <span className="aw-chip__text">{whiteboard.projectName ?? whiteboard.organizationName}</span>
           </StatusChip>
         </span>
         <span aria-live="polite" className="aw-wb__save" data-state={saveState}>
@@ -353,7 +353,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
         {showComments && phone ? (
           <IconButton icon="messages" label="Comments" onClick={() => setPanel(panel === 'comments' ? null : 'comments')} />
         ) : showComments ? (
-          <Button icon="messages" onClick={() => setPanel(panel === 'comments' ? null : 'comments')} size="sm">
+          <Button icon="messages" onClick={() => setPanel(panel === 'comments' ? null : 'comments')} size="sm" variant="ghost">
             Comments
           </Button>
         ) : null}
@@ -371,14 +371,14 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           />
         ) : null}
         {!phone && showsFrames ? (
-          <Button icon="layers" onClick={() => setPanel(panel === 'frames' ? null : 'frames')} size="sm">
+          <Button icon="layers" onClick={() => setPanel(panel === 'frames' ? null : 'frames')} size="sm" variant="ghost">
             {frames?.length ? `Frames (${frames.length})` : 'Frames'}
           </Button>
         ) : null}
         {phone ? (
           <IconButton icon="link" label={links.length ? `Linked (${links.length})` : 'Link'} onClick={() => setPanel('links')} />
         ) : (
-          <Button icon="link" onClick={() => setPanel('links')} size="sm">
+          <Button icon="link" onClick={() => setPanel('links')} size="sm" variant="ghost">
             {links.length ? `Linked (${links.length})` : 'Link'}
           </Button>
         )}

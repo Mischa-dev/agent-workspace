@@ -653,6 +653,8 @@ struct TimelineResponse {
     requests: Vec<crate::requests::RequestForReader>,
     capabilities: ConversationCapabilities,
     reply_requests: Vec<ReplyRequestView>,
+    /// Who read the latest messages that name nobody and had nothing to add.
+    heard: Vec<crate::team::HeardView>,
     agent_turns_remaining: Option<i32>,
 }
 
@@ -1222,7 +1224,7 @@ pub(crate) async fn thread_summaries(
     include_archived: bool,
     limit: i64,
 ) -> Result<Vec<ThreadSummaryView>, AppError> {
-    Ok(sqlx::query_as::<_, ThreadSummaryView>(
+    Ok(sqlx::query_as::<_, ThreadSummaryView>(&format!(
         r#"
         SELECT thread.id, thread.name, thread.thread_status AS status,
                thread.thread_outcome AS outcome, thread.origin_message_id,
@@ -1273,10 +1275,12 @@ pub(crate) async fn thread_summaries(
           AND conversation_visible_to(thread.id, $2)
           AND ($3::text IS NULL OR lower(thread.thread_status) = lower($3))
           AND ($4 OR thread.archived_at IS NULL)
+          AND {something_said}
         ORDER BY COALESCE(last_entry.created_at, thread.created_at) DESC, thread.id
         LIMIT $5
         "#,
-    )
+        something_said = crate::replies::place::SOMETHING_SAID,
+    ))
     .bind(parent_id)
     .bind(viewer_actor_id)
     .bind(status)
@@ -1495,6 +1499,11 @@ pub(crate) struct MessageCommandActor {
     /// Sent as a run's agent, in the run's space (`runs::say`): the run is
     /// the proof, and a worker gets message sending delegated for it.
     pub(crate) run_id: Option<Uuid>,
+    /// The server says it in the account's name because of something the
+    /// account did (`team::tasks`): nobody signed in for it, whatever kind
+    /// of account it is. What its role lets it post still holds. Never set
+    /// from a call.
+    pub(crate) spoken_for: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1512,6 +1521,10 @@ pub(crate) struct ReplyCompletion {
     /// renewed) so the agent can keep working and reply again.
     pub(crate) final_reply: bool,
 }
+
+/// The conflict of an answer that was to be posted only if nobody had
+/// spoken since its agent last read, when someone has.
+pub(crate) const SPOKEN_SINCE: &str = "spoken_since";
 
 pub(crate) struct MessageAppendOutcome {
     pub(crate) body: MessageAppendResponse,
@@ -1566,6 +1579,14 @@ pub(crate) struct AppendExtras {
     pub(crate) links: Vec<crate::link_attachments::CleanLink>,
     /// What it is for where an agent is at work already (AWD-350).
     pub(crate) while_working: Option<replies::WhileWorking>,
+    /// A launch wrote it to hand its task to a runner: it asks the runner,
+    /// and starts no launch itself, or the two would go round for ever.
+    pub(crate) hand_off: bool,
+    /// An answer to be posted only if nobody has spoken since its agent last
+    /// read; else the send is a `SPOKEN_SINCE` conflict. Looked at under the
+    /// conversation's lock, so of two answers sent at once the second sees
+    /// the first.
+    pub(crate) if_nobody_spoke: bool,
 }
 
 /// `append_message_command` with files the sender uploaded to this
@@ -1716,6 +1737,16 @@ pub(crate) async fn append_message_command_with(
         }
         IdempotencyOutcome::Reserved(reservation) => reservation,
     };
+    if let (true, Some(reply)) = (extras.if_nobody_spoke, reply)
+        && !crate::team::said_since(&mut transaction, reply.request_id, actor.actor_id)
+            .await?
+            .is_empty()
+    {
+        return Err(AppError::Conflict(
+            SPOKEN_SINCE,
+            "Someone spoke since you last read.",
+        ));
+    }
     // C2.39: blocks, a shared workspace, and message requests (after the
     // replay, so a retried first message isn't refused as waiting).
     // A thread under a DM follows the DM's rules.
@@ -2028,7 +2059,10 @@ pub(crate) async fn append_message_command_with(
     // claim ends: that is when what was sent to be answered next has its
     // turn, and this message is no answer to it.
     let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
-    if !note && !interim {
+    // An answer in a channel is to the one message it quotes: what else was
+    // asked there still waits.
+    let to_one = reply.is_some() && conversation.kind == "channel";
+    if !note && !interim && !to_one {
         replies::close_answered(
             &mut transaction,
             actor.actor_id,
@@ -2088,6 +2122,7 @@ pub(crate) async fn append_message_command_with(
                 && actor.run_id.is_none(),
             asker: None,
             while_working: extras.while_working,
+            hand_off: extras.hand_off,
         },
     ))
     .await?;
@@ -2376,7 +2411,7 @@ pub(crate) async fn lock_message_conversation(
         ),
         None => (None, None),
     };
-    let access_from = if actor.run_id.is_some() {
+    let access_from = if actor.run_id.is_some() || actor.spoken_for {
         let relaxed = ACCESS_FROM.replace(
             "OR (organization_membership.actor_id IS NOT NULL",
             "OR ((organization_membership.actor_id IS NOT NULL OR NOT EXISTS (\n\
@@ -2413,6 +2448,9 @@ pub(crate) async fn lock_message_conversation(
                     ($4::boolean IS NULL AND $6::uuid IS NOT NULL
                      AND conversation.project_id IS NULL
                      AND $6 IN (conversation.id, conversation.parent_channel_id))
+                    OR
+                    -- The server says it for the account (`spoken_for`).
+                    ($4::boolean IS NULL AND $7)
                 ))
         FOR UPDATE OF conversation
         "#,
@@ -2423,6 +2461,7 @@ pub(crate) async fn lock_message_conversation(
     .bind(mcp_checked)
     .bind(run_space)
     .bind(run_direct)
+    .bind(actor.spoken_for)
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
@@ -2797,6 +2836,7 @@ async fn conversation_timeline(
     let capabilities = conversation_capabilities(&principal, &conversation)?;
     let (reply_requests, remaining) =
         replies::timeline_requests(&state.pool, conversation.id, principal.actor_id).await?;
+    let heard = crate::team::heard(&state.pool, conversation.id, principal.actor_id).await?;
     // Only groups (and threads under them) have turns.
     let agent_turns_remaining =
         matches!(conversation.effective_kind(), "dm" | "group").then_some(remaining);
@@ -2812,6 +2852,7 @@ async fn conversation_timeline(
         requests,
         capabilities,
         reply_requests,
+        heard,
         agent_turns_remaining,
     }))
 }
@@ -3145,7 +3186,7 @@ async fn search_mentionable_actors(
                   WHERE connection.actor_id = actor.id AND connection.status = 'active'
               )
               OR (
-                  role_allows(membership.role, membership.role_id, 'channels.post')
+                  space_seat_allows(actor.id, $1, 'channels.post')
                   AND EXISTS (
                       SELECT 1 FROM external_agent_connections connection
                       WHERE connection.actor_id = actor.id
@@ -3324,6 +3365,7 @@ async fn project_conversation_sidebar(
         ) latest_run ON true
         WHERE thread.project_id = $1
           AND thread.kind = 'thread'
+          AND {something_said}
           AND ($3 OR (thread.archived_at IS NULL AND parent.archived_at IS NULL))
           AND conversation_visible_to(thread.id, $2)
         ORDER BY latest_activity_sequence DESC, thread.id DESC
@@ -3331,6 +3373,7 @@ async fn project_conversation_sidebar(
         "#,
         last_entry = crate::runs::sql::last_entry_sequence("run.id"),
         newest_run = crate::runs::sql::newest_in("thread.id"),
+        something_said = crate::replies::place::SOMETHING_SAID,
     ))
     .bind(project_id)
     .bind(principal.actor_id)
@@ -3964,11 +4007,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -3995,11 +4034,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -4064,11 +4099,7 @@ where
     }
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT EXISTS (
-            SELECT 1 FROM project_memberships
-            WHERE project_id = $1 AND actor_id = $2 AND enabled
-              AND role_allows(role, role_id, $3)
-        )
+        SELECT space_seat_allows($2, $1, $3)
         "#,
     )
     .bind(project_id)
@@ -4134,7 +4165,10 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
             )?;
             let attachments =
                 serde_json::from_value::<Vec<crate::files::FileView>>(row.attachments)
-                    .map_err(|_| AppError::Internal("decode timeline Message files"))?;
+                    .map_err(|_| AppError::Internal("decode timeline Message files"))?
+                    .into_iter()
+                    .map(crate::files::FileView::with_media)
+                    .collect();
             let links =
                 serde_json::from_value::<Vec<crate::link_attachments::LinkAttachment>>(row.links)
                     .map_err(|_| AppError::Internal("decode timeline Message links"))?;

@@ -77,6 +77,52 @@
   white-space: nowrap;
 }
 
+/* A result: its name, and under it where it is and the words that matched. */
+.aw-cmdk__item--two {
+  min-height: 52px;
+}
+
+.aw-cmdk__lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-width: 0;
+}
+
+.aw-cmdk__line {
+  /* Holds its place while the words are still being found. */
+  display: flex;
+  gap: var(--space-1);
+  min-height: 1lh;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  white-space: nowrap;
+}
+
+/* A long place name leaves room for the words that were found. */
+.aw-cmdk__about:not(:only-child) {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
+.aw-cmdk__about,
+.aw-cmdk__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aw-cmdk__line mark {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-cmdk__item.is-active .aw-cmdk__line mark {
+  background: none;
+}
+
 /* Keep short identifiers visible when a title is longer than the menu. */
 .aw-cmdk__hint {
   flex: none;
@@ -113,5 +159,9 @@
 @media (pointer: coarse), (max-width: 640px) {
   .aw-cmdk__item {
     min-height: var(--size-control-lg);
+  }
+
+  .aw-cmdk__item--two {
+    min-height: 56px;
   }
 }

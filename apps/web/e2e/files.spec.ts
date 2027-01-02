@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { expect, test } from '@playwright/test'
@@ -146,6 +147,60 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(address)
   })
 })
+
+/** One second of VP9 in an MP4 (160 by 90), which every browser engine here plays. */
+const CLIP = path.join(import.meta.dirname, 'fixtures', 'clip-vp9.mp4')
+
+// An MP4 sent in a channel plays where it was sent, at a desk and on a phone,
+// seeks by byte ranges, and can still be downloaded.
+for (const device of [
+  { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
+  { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+]) {
+  test.describe(`video on ${device.name}`, () => {
+    test.use(device.use)
+
+    test('plays an attached MP4 in place and keeps its download', async ({ page }) => {
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      const ranges: number[] = []
+      page.on('response', (response) => {
+        if (/\/api\/v1\/files\/[^/]+\/content$/.test(new URL(response.url()).pathname)) ranges.push(response.status())
+      })
+      const channel = `/projects/${seededValue('E2E_PROJECT_ID')}/channels/${seededValue('E2E_CHANNEL_ID')}`
+      await page.goto(channel)
+      const box = page.getByRole('combobox', { name: /Message/ })
+      await expect(box).toBeVisible()
+      const name = `clip-${device.name}.mp4`
+      await page.locator('.aw-composer input[type="file"]').setInputFiles([
+        { name, mimeType: 'video/mp4', buffer: await readFile(CLIP) },
+      ])
+      await expect(page.getByRole('list', { name: 'Attached files' }).locator('.aw-upload.is-done')).toHaveCount(1)
+      await box.fill(`A clip from the ${device.name}`)
+      if (device.name === 'phone') await page.getByRole('button', { name: 'Send message', exact: true }).tap()
+      else await box.press('Enter')
+
+      const message = page.locator('.aw-msg:not(.is-pending)', { hasText: `A clip from the ${device.name}` }).last()
+      const video = message.getByLabel(name, { exact: true })
+      await expect(video).toBeVisible()
+      await expect(video).toHaveAttribute('controls', '')
+      await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.readyState)).toBeGreaterThanOrEqual(1)
+      expect(await video.evaluate((element: HTMLVideoElement) => [element.videoWidth, element.videoHeight])).toEqual([160, 90])
+      await video.evaluate((element: HTMLVideoElement) => {
+        element.muted = true
+        return element.play()
+      })
+      await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0)
+      // The player asked for its bytes in ranges.
+      expect(ranges).toContain(206)
+      await expect(message.getByRole('link', { name: `Download ${name}` })).toHaveAttribute('href', /content\?download=1$/)
+      await message.scrollIntoViewIfNeeded()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      await look(page, `video-${device.name}`)
+      expect(errors, 'uncaught errors on the page').toEqual([])
+    })
+  })
+}
 
 // A task (issue) gets files when it's made, from its Files section, and on a
 // comment; all of them show on the task, at a desk and on a phone.

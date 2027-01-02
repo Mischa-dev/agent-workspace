@@ -33,8 +33,8 @@ export type DirectConversation = {
   label?: string
 }
 
-/** Whether an agent can answer right now (`replies/reach.rs`). */
-export type AgentPresence = { reach: OpOutput<'agent_settings_get'>['reach']; lastSeenAt?: string }
+/** Whether an agent can answer right now (`replies/reach.rs`), and what it is for. */
+export type AgentPresence = { reach: OpOutput<'agent_settings_get'>['reach']; lastSeenAt?: string; about?: string }
 
 export type DirectOverview = {
   projectId: string

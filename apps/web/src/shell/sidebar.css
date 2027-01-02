@@ -167,10 +167,15 @@ button.aw-sidebar__title[aria-expanded="true"] {
   color: var(--on-accent);
 }
 
+.aw-rail .aw-item.is-active .aw-item__lead {
+  color: inherit;
+}
+
+/* Off the icon's corner, so the count never hides what it counts. */
 .aw-rail .aw-item__trail {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: calc(-1 * var(--space-half));
+  left: 54%;
   max-width: none;
 }
 
@@ -343,7 +348,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 .aw-tree__places .aw-item--nested {
-  padding-left: var(--space-8);
+  padding-left: calc(var(--space-10) + var(--space-half));
 }
 
 .aw-tree__places .aw-item--nested::before {
@@ -460,7 +465,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 .aw-item--nested {
   position: relative;
   height: 28px;
-  padding-left: 38px;
+  padding-left: var(--space-12);
   font-size: calc(13px * var(--text-scale));
 }
 
@@ -469,7 +474,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   position: absolute;
   left: 19px;
   top: 3px;
-  width: 10px;
+  width: 14px;
   height: 11px;
   border-left: 1.5px solid var(--sidebar-fg-muted);
   border-bottom: 1.5px solid var(--sidebar-fg-muted);

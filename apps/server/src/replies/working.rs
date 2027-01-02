@@ -199,7 +199,8 @@ impl Operation for WorkingList {
         let tx = call.tx().await?;
         let bound = super::asker::read_bound(tx, viewer).await?;
         let rows = sqlx::query_as::<_, AnswerRow>(
-            r#"
+            &format!(
+        r#"
             SELECT request.id AS request_id, request.generation,
                    agent.id AS agent_id, named.display_name AS agent_name,
                    named.handle AS agent_handle, agent.kind AS agent_kind,
@@ -222,7 +223,7 @@ impl Operation for WorkingList {
                    COALESCE(request.claimed_at, request.updated_at) AS claimed_at
             FROM reply_requests request
             JOIN conversations place
-              ON place.id = COALESCE(request.thread_id, request.conversation_id)
+              ON place.id = {answers_in}
             JOIN actors agent ON agent.id = request.agent_actor_id
             CROSS JOIN LATERAL place_profile(place.project_id, agent.id) named
             JOIN messages asked ON asked.id = request.message_id
@@ -246,6 +247,8 @@ impl Operation for WorkingList {
             ORDER BY claimed_at DESC, request.id DESC
             LIMIT $9
             "#,
+            answers_in = super::place::ANSWERS_IN,
+        ),
         )
         .bind(viewer)
         .bind(workspace)

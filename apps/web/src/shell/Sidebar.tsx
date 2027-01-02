@@ -13,7 +13,7 @@ import { IconButton } from '../ui'
 import { openCommandMenu, useCommandState } from './commandStore'
 import { useNeedsYouBadge } from './homeSpace'
 import { loadShellLazy } from './loadShellLazy'
-import { placeOf, placesFor } from './places'
+import { placeLabel, placeOf, placesFor } from './places'
 import { ProjectTree } from './ProjectTree'
 import { SidebarAccount } from './SidebarAccount'
 import { SidebarLink } from './SidebarParts'
@@ -148,7 +148,7 @@ export function Sidebar({
               badgeLabel={`${needsYou} ${needsYou === 1 ? 'needs' : 'need'} you`}
               icon={place.icon}
               key={place.id}
-              label={place.id === 'tasks' ? experience.label('task', 'many') : place.label}
+              label={placeLabel(place, experience)}
               onNavigate={onNavigate}
               to={here(place.path)}
               unread={place.id === 'chats' && unreadChats}

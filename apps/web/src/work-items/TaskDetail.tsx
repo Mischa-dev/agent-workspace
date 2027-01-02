@@ -64,6 +64,7 @@ const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ def
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
 const TaskWaitingLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskWaitingLine })))
+const TaskTeamLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskTeamLine })))
 const TaskWork = lazy(() => import('./TaskWork').then((module) => ({ default: module.TaskWork })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
@@ -276,6 +277,7 @@ function TaskDetailBody({
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
+  const free = item.status.semanticCategory === 'unstarted' && !item.assignee && !item.delegate && !item.claim && !item.blocked
   const canLink = shown.threadLinks || shown.codeLinks
   const hasLinks =
     (shown.threadLinks && item.linkedThreads.length > 0) ||
@@ -585,6 +587,11 @@ function TaskDetailBody({
             {shown.waiting ? (
               <Suspense fallback={null}>
                 <TaskWaitingLine taskId={item.id} />
+              </Suspense>
+            ) : null}
+            {free && !disabled && experience.shows('task.waiting') && !item.archivedAt ? (
+              <Suspense fallback={null}>
+                <TaskTeamLine taskId={item.id} />
               </Suspense>
             ) : null}
             {wide ? null : properties}

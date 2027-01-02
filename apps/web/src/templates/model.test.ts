@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { leftOutLine, libraryAudience, libraryHeading, matchesWords, templateHref, templateSummary, templateTitle } from './model'
+import { leftOutLine, libraryAudience, libraryHeading, matchesWords, templateAbout, templateHref, templateSummary, templateTitle } from './model'
 
 describe('the template library’s words', () => {
   it('says what a copy left behind, and nothing when all of it came', () => {
@@ -23,6 +23,12 @@ describe('the template library’s words', () => {
     expect(templateTitle('{{project}} brief')).toBe('Brief')
     expect(templateSummary('# Kickoff for {{project}} Written by **{{author}}**. [Costs](/s/1 "embed") ## Agenda 1. Goals')).toBe('Kickoff for … Written by …. Costs · Agenda 1. Goals')
     expect(templateSummary('Tabs: Plan, Costs')).toBe('Tabs: Plan, Costs')
+  })
+
+  it('names a built-in page’s headings, and keeps a saved page’s own words', () => {
+    const summary = '# Meeting notes {{date}} **Date:** {{date}} ## Attendees - … ## Agenda 1. … ## Not in scope ## Context What is the situation? ## Action items - [ ] …'
+    expect(templateAbout({ kind: 'page', library: 'built_in', summary })).toBe('Attendees, Agenda, Not in scope, Context, Action items')
+    expect(templateAbout({ kind: 'page', library: 'space', summary: 'Costs ## Launch Plan' })).toBe('Costs · Launch Plan')
   })
 
   it('finds a template by every word, in its title or its summary', () => {

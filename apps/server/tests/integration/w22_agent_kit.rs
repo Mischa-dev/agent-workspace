@@ -71,7 +71,21 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     let listed = call("skill_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     let skills = listed["value"]["skills"].as_array().expect("skills");
-    assert_eq!(skills.len(), 1, "{listed}");
+    // The space's own first; the others come with the app, on no page.
+    assert!(
+        skills[1..]
+            .iter()
+            .all(|skill| skill["pageId"].is_null() && skill["name"].is_string()),
+        "{listed}"
+    );
+    assert!(
+        skills
+            .iter()
+            .any(|skill| skill["name"] == "use-agent-workspace"),
+        "{listed}"
+    );
+    let basics = call("skill_get", json!({"name": "use-agent-workspace"})).await;
+    assert_eq!(basics["outcome"], "ok", "{basics}");
     assert_eq!(skills[0]["name"], "deploying-the-web-app");
     assert_eq!(skills[0]["description"], "Use when deploying the web app.");
 
@@ -140,7 +154,14 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     )
     .await;
     let listed = call("skill_list", json!({"spaceId": "WORK"})).await;
-    assert_eq!(listed["value"]["skills"], json!([]), "{listed}");
+    assert!(
+        listed["value"]["skills"]
+            .as_array()
+            .expect("skills")
+            .iter()
+            .all(|skill| skill["pageId"].is_null()),
+        "only the app's own are left: {listed}"
+    );
     let missing = call(
         "skill_get",
         json!({"spaceId": "WORK", "name": "deploying-the-web-app"}),

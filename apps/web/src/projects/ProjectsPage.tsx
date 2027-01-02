@@ -104,6 +104,7 @@ export function ProjectsPage() {
         ) : null}
         {shown === 'active' && (total > 8 || wanted) ? (
           <TextField
+            compact
             aria-label="Find a project"
             className="aw-projects__search"
             onChange={(event) => setQuery(event.target.value)}
@@ -144,14 +145,15 @@ export function ProjectsPage() {
             {projects.map((project) => (
               <Row
                 actions={
-                  project.attentionCount > 0 ? (
-                    <span className="aw-home__waiting">
-                      <Badge count={project.attentionCount} />
-                      {project.attentionCount === 1 ? 'needs you' : 'need you'}
-                    </span>
-                  ) : (
+                  <>
+                    {project.attentionCount > 0 ? (
+                      <span className="aw-home__waiting">
+                        <Badge count={project.attentionCount} />
+                        {project.attentionCount === 1 ? 'needs you' : 'need you'}
+                      </span>
+                    ) : null}
                     <Icon className="aw-row__chev" name="chevron-right" />
-                  )
+                  </>
                 }
                 className="aw-row--link"
                 key={project.id}

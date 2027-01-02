@@ -597,6 +597,7 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
         .project("WORK")
         .agent("fixer", "member")
         .agent("runner", "member")
+        .agent("hosted", "member")
         .connected_app("laptop")
         .build("a1_one_launch_path")
         .await
@@ -608,6 +609,7 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
     let laptop = &world.apps["laptop"];
     let fixer = world.agents["fixer"].actor;
     let runner = world.agents["runner"].actor;
+    let hosted = world.agents["hosted"].actor;
     let call = |name: &'static str, arguments: Value| async move {
         let (_, body) = laptop.call(app, Call::Tool { name, arguments }).await;
         body
@@ -624,37 +626,45 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
     .await;
     host.describe(
         json!({"start": true, "cancel": true, "idempotentStart": true}),
-        json!([{"hostAgentRef": "fixer", "name": "Fixer"}]),
+        json!([{"hostAgentRef": "fixer", "name": "Fixer"},
+               {"hostAgentRef": "hosted", "name": "Hosted"}]),
     )
     .await;
-    let (status, bound) = host_op(
-        app,
-        &world.owner.browser,
-        world.organization,
-        "host_agent_bind",
-        json!({"hostId": host.id, "accountId": fixer, "hostAgentRef": "fixer"}),
-    )
-    .await;
-    assert!(status.is_success(), "{bound}");
-    // Runner connects by itself, for a harness of its own.
-    let (status, registered) = send(
-        app,
-        world.owner.browser.request(
-            "POST",
-            &format!("/api/v1/organizations/{}/harnesses", world.organization),
-            Some("register-runner"),
-            json!({"name": "Night runner", "transport": "runner", "runnerActorId": runner,
-                   "manifest": {"description": "Runs at night"}}),
-        ),
-    )
-    .await;
-    assert!(status.is_success(), "{status}: {registered}");
-    let runner_kind =
-        sqlx::query_scalar::<_, String>("SELECT kind FROM custom_harnesses WHERE name = $1")
-            .bind("Night runner")
-            .fetch_one(pool)
-            .await
-            .expect("harness kind");
+    for (account, reference) in [(fixer, "fixer"), (hosted, "hosted")] {
+        let (status, bound) = host_op(
+            app,
+            &world.owner.browser,
+            world.organization,
+            "host_agent_bind",
+            json!({"hostId": host.id, "accountId": account, "hostAgentRef": reference}),
+        )
+        .await;
+        assert!(status.is_success(), "{bound}");
+    }
+    // Runner connects by itself, for a harness of its own. Hosted takes a
+    // harness's launches too, and the host runs it.
+    let mut kinds = Vec::new();
+    for (name, account) in [("Night runner", runner), ("Hosted runner", hosted)] {
+        let (status, registered) = send(
+            app,
+            world.owner.browser.request(
+                "POST",
+                &format!("/api/v1/organizations/{}/harnesses", world.organization),
+                Some(&format!("register-{account}")),
+                json!({"name": name, "transport": "runner", "runnerActorId": account,
+                       "manifest": {"description": "Runs at night"}}),
+            ),
+        )
+        .await;
+        assert!(status.is_success(), "{status}: {registered}");
+        kinds.push(
+            sqlx::query_scalar::<_, String>("SELECT kind FROM custom_harnesses WHERE name = $1")
+                .bind(name)
+                .fetch_one(pool)
+                .await
+                .expect("harness kind"),
+        );
+    }
 
     let channel = call(
         "channel_create",
@@ -666,7 +676,8 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
     let mut runs = Vec::new();
     for (route, extra) in [
         ("host", json!({"agentAccountId": fixer})),
-        ("runner", json!({"harness": runner_kind})),
+        ("runner", json!({"harness": kinds[0]})),
+        ("hosted-runner", json!({"harness": kinds[1]})),
     ] {
         let made = call(
             "task_create",
@@ -728,9 +739,23 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
         match *route {
             "host" => assert_eq!(account, fixer),
             "runner" => assert_eq!(account, runner),
+            "hosted-runner" => assert_eq!(account, hosted),
             _ => {}
         }
     }
+    // Its host starts the hosted runner's run; no message asks for it again.
+    assert_eq!(
+        super::a1_host_protocol::run_state(pool, runs[2].3).await,
+        "starting"
+    );
+    let asked = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM reply_requests WHERE agent_actor_id = $1",
+    )
+    .bind(hosted)
+    .fetch_one(pool)
+    .await
+    .expect("count");
+    assert_eq!(asked, 0);
     // The host is asked to start Fixer's run, with the prompt.
     let host_run = runs[0].3;
     assert_eq!(

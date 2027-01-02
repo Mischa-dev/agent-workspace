@@ -9,10 +9,12 @@ import {
   parseMessageContent,
 } from './messageContentModel'
 import type {
+  AgentReachKey,
   AnswerWork,
   ConversationActor,
   ConversationKind,
   ConversationRequest,
+  HeardAgent,
   ReplyRequest,
   ReplyRequestStatus,
   ConversationMessage,
@@ -306,6 +308,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
         ? (conversation.parentKind as ConversationKind)
         : null,
       workingNotes: conversation.workingNotes === true,
+      private: conversation.private === true,
     },
     linkedWorkItems: Array.isArray(root.linkedWorkItems)
       ? root.linkedWorkItems
@@ -337,6 +340,7 @@ export function normalizeTimelinePage(value: unknown): ConversationTimelinePage 
           .map(normalizeReplyRequest)
           .filter((request): request is ReplyRequest => request !== null)
       : [],
+    heard: Array.isArray(root.heard) ? root.heard.map(normalizeHeardAgent).filter((agent): agent is HeardAgent => agent !== null) : [],
     requests: normalizeRequests(root.requests),
     agentTurnsRemaining: Number.isSafeInteger(root.agentTurnsRemaining)
       ? (root.agentTurnsRemaining as number)
@@ -352,7 +356,16 @@ const replyStatuses: ReplyRequestStatus[] = [
   'released',
   'expired',
   'cancelled',
+  'not_started',
 ]
+
+const reaches: AgentReachKey[] = ['online', 'asleep', 'offline', 'never_connected', 'off']
+
+function normalizeHeardAgent(value: unknown): HeardAgent | null {
+  const record = asRecord(value)
+  if (typeof record.messageId !== 'string' || typeof record.agentId !== 'string' || typeof record.name !== 'string') return null
+  return { messageId: record.messageId, agentId: record.agentId, name: record.name, state: record.state === 'reading' ? 'reading' : 'quiet', reason: nullableString(record.reason) }
+}
 
 function normalizeReplyRequest(value: unknown): ReplyRequest | null {
   const record = asRecord(value)
@@ -370,13 +383,16 @@ function normalizeReplyRequest(value: unknown): ReplyRequest | null {
     messageId: record.messageId,
     agent,
     required: record.required === true,
+    because: nullableString(record.because),
     status: record.status as ReplyRequestStatus,
     reason: nullableString(record.reason),
     progress: nullableString(record.progress),
     progressAt: nullableString(record.progressAt),
     updatedAt: string(record.updatedAt),
     agentLastSeenAt: nullableString(record.agentLastSeenAt),
+    agentReach: reaches.find((reach) => reach === record.agentReach) ?? null,
     threadId: nullableString(record.threadId),
+    answersIn: nullableString(record.answersIn),
     followsRequestId: nullableString(record.followsRequestId),
     whileWorking: record.whileWorking === 'steer' || record.whileWorking === 'queue' ? record.whileWorking : null,
     queued: record.queued === true,

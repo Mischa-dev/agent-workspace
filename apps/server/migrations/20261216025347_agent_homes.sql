@@ -37,3 +37,11 @@ CREATE TABLE agent_home_views (
 
 CREATE INDEX agent_home_views_by_agent ON agent_home_views (agent_id);
 SELECT tenancy_protect('agent_home_views', 'workspace_id');
+
+-- Off until someone turns it on in Settings, Features: a switch that was
+-- never set counts as on, so every workspace there is gets one set to off.
+-- New workspaces start from a shape, and the shapes leave it off.
+INSERT INTO module_installs (id, workspace_id, module_key, state)
+SELECT gen_random_uuid(), workspace.id, 'agent_home', 'off'
+FROM organizations workspace
+ON CONFLICT DO NOTHING;

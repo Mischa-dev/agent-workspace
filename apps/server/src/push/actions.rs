@@ -452,6 +452,7 @@ async fn act(state: &AppState, request: ActRequest) -> Result<ActResponse, AppEr
                             mcp_credential: None,
                             via_grant_id: None,
                             run_id: None,
+                            spoken_for: false,
                         },
                         conversation_id,
                         None,

@@ -127,6 +127,16 @@ pub static SEARCH_ANSWER: Prompt = Prompt::new(
     1_200,
 );
 
+/// AWD-348: other words for what a question asks about, to search by.
+pub static SEARCH_WORDS: Prompt = Prompt::new(
+    "search_words",
+    1,
+    include_str!("prompts/search_words.v1.md"),
+    include_str!("prompts/search_words.v1.schema.json"),
+    include_str!("prompts/fixtures/search_words.v1.json"),
+    400,
+);
+
 /// AWD-231: a task drafted from someone's rough words, for them to edit
 /// before they create it.
 pub static TASK_DRAFT: Prompt = Prompt::new(
@@ -139,7 +149,7 @@ pub static TASK_DRAFT: Prompt = Prompt::new(
 );
 
 /// Every prompt, for the tests and the fake provider.
-pub fn all() -> [&'static Prompt; 9] {
+pub fn all() -> [&'static Prompt; 10] {
     [
         &PING,
         &DEPENDENCY_JUDGE,
@@ -149,6 +159,7 @@ pub fn all() -> [&'static Prompt; 9] {
         &CRITERIA,
         &SUMMARY,
         &SEARCH_ANSWER,
+        &SEARCH_WORDS,
         &TASK_DRAFT,
     ]
 }

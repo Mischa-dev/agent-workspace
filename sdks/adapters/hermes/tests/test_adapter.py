@@ -6,8 +6,8 @@ the delivery fixtures' envelope, as the stream carries it.
 """
 
 import asyncio
-import dataclasses
 import copy
+import dataclasses
 import enum
 import importlib.util
 import json
@@ -256,6 +256,8 @@ class FakeWorkspace:
         self.me = ME
         # The ids of the messages sent, in order.
         self.sent = []
+        # What others wrote before an answer that looks first, one look each.
+        self.wrote_first = []
 
     def call_tool(self, name, arguments):
         self.calls.append((name, dict(arguments)))
@@ -310,6 +312,9 @@ class FakeWorkspace:
             return ok(dict(card))
         if name == "request_get":
             return ok({"request": dict(self.cards[arguments["requestId"]]), "mayAnswer": False})
+        if name == "reply_send" and arguments.get("checkFirst") and self.wrote_first:
+            said = {"id": f"o{len(self.calls)}", "author": "Rook (@rook, agent)", "authorId": "rook", "text": self.wrote_first.pop(0)}
+            return ok({"requestId": arguments["requestId"], "status": "not_sent", "messageId": None, "saidSince": [said]})
         if name == "reply_send" and "alsoAnswers" in arguments:
             if self.before_also_answers:
                 return {"outcome": "invalid_request", "message": "unknown field `alsoAnswers`"}
@@ -415,6 +420,130 @@ class PluginTest(PluginCase):
         await self.hear(reply_event("reply.requested", "r3", "e3"))
         self.assertEqual(home(), "chosen")
 
+    async def test_a_restart_is_never_a_message(self):
+        # Hermes asks this before each of its restart notices. A home somebody
+        # set used to leave it on.
+        os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"] = "chosen"
+        again = await self.start()
+        self.assertIs(again.config.gateway_restart_notification, False)
+        await again.disconnect()
+
+    async def test_a_turn_cut_off_by_a_restart_comes_back_saying_so(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.adapter.gateway_runner._draining = True
+        await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.CANCELLED)
+        self.assertEqual(
+            [release["reason"] for release in self.workspace.named("reply_release")],
+            ["The agent hit an error and stopped.", adapter_module._RESTARTED],
+        )
+        self.assertEqual(self.workspace.named("message_send"), [])
+
+    def closed_with(self):
+        return (
+            [(sent["text"], sent["final"]) for sent in self.workspace.named("reply_send")],
+            [release["reason"] for release in self.workspace.named("reply_release")],
+        )
+
+    async def test_what_a_restart_left_half_said_is_never_the_answer(self):
+        # Hermes ends a turn it interrupted as a success, with what it had.
+        waiting = "Operation interrupted: waiting for model response (2.1s elapsed)."
+        broke = "Sorry, I encountered an unexpected error.\nTry again or use /reset to start a fresh session."
+        cases = {
+            "said before a tool": (["Looking now."], True, [("Looking now.", False)]),
+            "half the answer": (["The disk is full bec"], False, [("The disk is full bec", False)]),
+            "before the model": ([waiting], False, []),
+            "said, then interrupted": (["Looking now.", waiting], True, [("Looking now.", False)]),
+            "broke on the way down": ([broke], False, []),
+            "nothing said": ([], False, []),
+        }
+        for number, (name, (said, tool, sends)) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.workspace.calls.clear()
+                self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+                await self.hear(reply_event("reply.requested", f"r{number}", f"e{number}"))
+                for index, text in enumerate(said):
+                    if text in (waiting, broke):  # said because of the restart
+                        self.adapter.gateway_runner._draining = True
+                    await self.adapter.send(CONVERSATION, text)
+                    if tool and index == 0:
+                        self.adapter.set_status_text(CONVERSATION, "is reading notes.md…")
+                        await asyncio.sleep(0.05)
+                self.adapter.gateway_runner._draining = True
+                await self.adapter.on_processing_complete(self.adapter.handled[number], Outcome.SUCCESS)
+                self.assertEqual(self.closed_with(), (sends, [adapter_module._RESTARTED]))
+
+    async def test_hermes_words_for_a_turn_that_never_began_are_dropped_in_its_language(self):
+        words = "⚠️ Tu mensaje se interrumpió antes de empezar. Envíalo de nuevo."
+        i18n = types.ModuleType("agent.i18n")
+        i18n.t = lambda key, **_: words if key == "gateway.errors.interrupted_before_start" else key
+        agent = types.ModuleType("agent")
+        agent.i18n = i18n
+        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        with mock.patch.dict(sys.modules, {"agent": agent, "agent.i18n": i18n}):
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+            await self.adapter.send(CONVERSATION, words)
+            await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+            self.assertEqual(self.closed_with(), ([], [adapter_module._RESTARTED]))
+            # After a /stop, with no restart, they are still said.
+            self.workspace.calls.clear()
+            runner._draining = False
+            await self.hear(reply_event("reply.requested", "r2", "e2"))
+            await self.adapter.send(CONVERSATION, words)
+            await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.SUCCESS)
+            self.assertEqual(self.closed_with(), ([(words, True)], []))
+
+    async def test_half_an_answer_to_a_retry_is_not_the_answer(self):
+        # Hermes runs the earlier question again; the event still says /retry.
+        self.workspace.texts["r1"] = "/retry"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual(self.adapter.handled[0].text, "/retry")
+        await self.adapter.send(CONVERSATION, "The three causes are first, the")
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(
+            self.closed_with(), ([("The three causes are first, the", False)], [adapter_module._RESTARTED])
+        )
+
+    async def test_a_restart_gives_back_what_was_steered_into_the_turn_too(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.adapter.send(CONVERSATION, "Both are")
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(self.closed_with(), ([("Both are", False)], [adapter_module._RESTARTED] * 2))
+        self.assertEqual({r["requestId"] for r in self.workspace.named("reply_release")}, {"r1", "r2"})
+
+    async def test_an_answer_finished_before_a_restart_stands_once(self):
+        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+        call = self.workspace.call_tool
+
+        def restarts_while_sending(name, arguments):
+            if name == "reply_send":
+                runner._draining = True
+            return call(name, arguments)
+
+        self.workspace.call_tool = restarts_while_sending
+        self.workspace.failing["reply_send"] = 1  # its first try is lost
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.adapter.send(CONVERSATION, "All done.")
+        event = self.adapter.handled[0]
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        await self.adapter.on_processing_complete(event, Outcome.CANCELLED)
+        self.assertEqual(self.closed_with(), ([("All done.", True)] * 2, []))
+        self.assertEqual(len({s["clientRequestId"] for s in self.workspace.named("reply_send")}), 1)
+
+    async def test_the_command_that_restarts_hermes_is_answered(self):
+        # Given back with "ask again", it would restart again.
+        self.workspace.texts["r1"] = "/restart"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.send(CONVERSATION, "Restarting.")
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(self.closed_with(), ([("Restarting.", True)], []))
+
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
         words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."
         reasons = {
@@ -466,6 +595,56 @@ class PluginTest(PluginCase):
         # With nothing held, a send is an ordinary message.
         await self.adapter.send(CONVERSATION, "Daily summary")
         self.assertEqual(self.workspace.named("message_send")[0]["text"], "Daily summary")
+
+    async def for_everyone(self, request_id="r1"):
+        """Something that names nobody reaches the agent: Hermes's event."""
+        self.workspace.requests[request_id] = {"required": False}
+        self.workspace.claims[request_id] = {"instructions": "Judge for yourself.", "teammates": [{"name": "Rook", "handle": "rook"}]}
+        await self.hear(reply_event("reply.requested", request_id, f"e-{request_id}"))
+        return self.adapter.handled[-1]
+
+    async def test_what_names_nobody_may_be_left_alone(self):
+        for number, said in enumerate(["`NOTHING_TO_ADD`", None]):
+            event = await self.for_everyone(f"r{number}")
+            await self.adapter.on_processing_start(event)
+            self.assertIn("Judge for yourself.", event.channel_context)
+            self.assertIn("- Rook (@rook)", event.channel_context)
+            if said:
+                await self.adapter.send(CONVERSATION, said)
+            await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+            self.assertEqual(self.workspace.named("reply_pass")[number]["requestId"], f"r{number}")
+        self.assertEqual(self.workspace.named("reply_send") + self.workspace.named("reply_release"), [])
+
+    async def test_an_answer_nobody_asked_it_for_gives_way_and_hermes_decides_again(self):
+        self.workspace.wrote_first = ["The disk was full.", "I freed it."]
+        first = await self.for_everyone()
+        await self.adapter.on_processing_start(first)
+        await self.adapter.send(CONVERSATION, "The disk is full.")
+        await self.adapter.on_processing_complete(first, Outcome.SUCCESS)
+        await self.adapter._again
+        # What they said comes as another turn for the same request.
+        second = self.adapter.handled[-1]
+        self.assertIsNot(second, first)
+        # Under an id of its own: newer Hermes refuses a second text for one it has.
+        self.assertEqual((second.message_id, second.source), ("r1#1", first.source))
+        self.assertIn("The disk was full.", second.text)
+        await self.adapter.on_processing_start(second)
+        await self.adapter.send(CONVERSATION, "It fills up again on Sunday.")
+        await self.adapter.on_processing_complete(second, Outcome.SUCCESS)
+        await self.adapter._again
+        third = self.adapter.handled[-1]
+        self.assertEqual(third.message_id, "r1#2")
+        self.assertIn("I freed it.", third.text)
+        await self.adapter.on_processing_start(third)
+        await self.adapter.send(CONVERSATION, "The logs fill it again by Sunday.")
+        await self.adapter.on_processing_complete(third, Outcome.SUCCESS)
+        # After two looks it is posted as it is.
+        self.assertEqual(
+            [(s["text"], s.get("checkFirst")) for s in self.workspace.named("reply_send")],
+            [("The disk is full.", True), ("It fills up again on Sunday.", True), ("The logs fill it again by Sunday.", None)],
+        )
+        self.assertEqual(self.workspace.named("reply_pass") + self.workspace.named("reply_release"), [])
+        self.assertEqual(self.adapter._held, {})
 
     async def test_an_answer_whose_send_fails_is_sent_again_unchanged(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
@@ -1123,6 +1302,71 @@ class PluginTest(PluginCase):
     async def test_long_answers_are_split_at_the_servers_limit(self):
         self.assertEqual(adapter_module.MAX_MESSAGE_LENGTH, 20_000)
 
+    async def test_a_reaction_reaches_hermess_hooks_once_and_starts_no_turn(self):
+        def reacted(event_id, *reactions):
+            event = reply_event("message.reacted", "unused", event_id)
+            event["reason"] = "reacted"
+            event["data"]["thing"] = {"kind": "message", "id": MESSAGE}
+            event["data"]["reactions"] = list(reactions)
+            return event
+
+        thumbsup, tada = {"name": "thumbsup", "emoji": "👍"}, {"name": "tada", "emoji": "🎉"}
+        # A gateway with no reaction hooks hears nothing, and nothing breaks.
+        await self.hear(reacted("e0", thumbsup))
+        told = []
+
+        async def hook(reaction):
+            told.append(reaction)
+
+        self.adapter._reaction_handler = hook
+        await self.hear(reacted("e1", thumbsup))
+        # The next one names both; only the new one is told.
+        await self.hear(reacted("e2", thumbsup, tada))
+        # One of the workspace's own goes by its id. Taking the first away
+        # and giving it again is told again.
+        await self.hear(reacted("e3", {"customEmojiId": "ce1"}))
+        await self.hear(reacted("e4", {"customEmojiId": "ce1"}, thumbsup))
+        self.assertEqual([r["reaction"] for r in told], ["thumbsup", "tada", "ce1", "thumbsup"])
+        first = {key: value for key, value in told[0].items() if key != "raw_event"}
+        self.assertEqual(
+            first,
+            {
+                "platform": "agent_workspace",
+                "event_name": "reaction:added",
+                "reaction": "thumbsup",
+                "user_id": ASKER,
+                "item_user_id": ME,
+                "channel_id": CONVERSATION,
+                "message_ts": MESSAGE,
+                "event_ts": ENVELOPE["timestamp"],
+            },
+        )
+        self.assertEqual(self.adapter.handled, [])
+        self.assertEqual(self.workspace.named("reply_claim"), [])
+
+        async def broken(reaction):
+            raise RuntimeError("a hook of someone's own")
+
+        self.adapter._reaction_handler = broken
+        await self.hear(reacted("e5", tada))
+
+    async def test_a_session_handed_over_gets_a_thread_of_its_own(self):
+        answer = self.workspace.call_tool
+
+        def with_thread(name, arguments):
+            value = answer(name, arguments)
+            return ok({"id": "t1", "name": arguments.get("name")}) if name == "thread_start" else value
+
+        self.workspace.call_tool = with_thread
+        self.assertEqual(await self.adapter.create_handoff_thread(CONVERSATION, "Fix the\nexport " + "x" * 200), "t1")
+        asked = self.workspace.named("thread_start")[0]
+        self.assertEqual(asked["conversationId"], CONVERSATION)
+        self.assertTrue(asked["name"].startswith("Fix the export x"))
+        self.assertEqual(len(asked["name"]), adapter_module.THREAD_NAME)
+        # Where none can be made (a thread), Hermes goes on in the chat.
+        self.workspace.failing["thread_start"] = 1
+        self.assertIsNone(await self.adapter.create_handoff_thread("thread", ""))
+
     async def test_the_status_line_says_what_hermes_is_doing(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.adapter.send_typing(CONVERSATION)
@@ -1425,6 +1669,17 @@ class LiveTest(PluginCase):
         self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks", "Two tasks are"])
         self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
 
+    async def test_an_answer_hermes_writes_by_editing_is_shown_as_it_is_written(self):
+        # streaming.transport: edit in Hermes's config.
+        event = await self.working()
+        sent = await self.adapter.send(CONVERSATION, "Two ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are ▉")
+        await self.adapter.edit_message(CONVERSATION, sent.message_id, "Two tasks are left.", finalize=True)
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks are"])
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
+        self.assertEqual(self.workspace.named("message_update"), [])
+
     async def test_tools_and_what_was_said_before_them_are_steps_and_not_messages(self):
         event = await self.working()
         await self.adapter.send_draft(CONVERSATION, 1, "I'll check the notes first.")
@@ -1669,13 +1924,70 @@ class LiveTest(PluginCase):
 
         self.workspace.call_tool = with_channel
         event = await self.working()
-        self.assertIn("Said in the channel just before you were tagged", event.channel_context)
+        self.assertIn("Said in the channel just before this", event.channel_context)
         self.assertIn("[Cy] The export is broken on Safari\n    [Files sent with it: safari.png (file id f7)]", event.channel_context)
         self.assertNotIn("Reading…", event.channel_context)
         await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
         # Once: its session has it now.
         await self.hear(reply_event("reply.requested", "r2", "e2"))
-        self.assertIsNone(self.adapter.handled[-1].channel_context)
+        self.assertNotIn("Said in the channel", self.adapter.handled[-1].channel_context)
+
+    async def in_a_channel(self, request_id="r1", **asked):
+        """Asked in a channel, whose answer can go in the thread: its event."""
+        self.workspace.requests[request_id] = {"threadId": "t1", **asked}
+        self.workspace.claims[request_id] = {"answerGoesIn": "channel"}
+        await self.hear(reply_event("reply.requested", request_id, f"e-{request_id}"))
+        return self.adapter.handled[-1]
+
+    def said(self):
+        return [(s["text"], s["final"], s.get("place")) for s in self.workspace.named("reply_send")]
+
+    async def test_it_opens_the_thread_for_work_and_stays_there(self):
+        event = await self.in_a_channel()
+        self.assertIn("IN_THREAD", event.channel_context)
+        self.assertIn('context: {"replyRequestId": "r1"}', event.channel_context)
+        for written in ("IN_THR ▉", "IN_THREAD ▉", "IN_THREAD I'll rework ▉"):
+            await self.adapter.send_draft(CONVERSATION, 1, written)
+        self.assertEqual([s["text"] for s in self.workspace.named("reply_stream")], ["I'll rework"])
+        await self.adapter.send(CONVERSATION, "IN_THREAD I'll rework the export.")
+        await self.tool_says("is running make…")
+        await self.settle_down(lambda: self.said())
+        # Before the work, not with the answer.
+        self.assertEqual(self.said(), [("I'll rework the export.", False, "thread")])
+        await self.tool_says(None)
+        await self.adapter.send(CONVERSATION, "The export is reworked.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual(self.said()[1:], [("The export is reworked.", True, "thread")])
+        self.assertEqual([step["title"] for step in self.told_steps()], ["Running make"])
+
+    async def test_an_answer_goes_where_it_says(self):
+        for number, (said, expected) in enumerate([
+            ("Two are left.", ("Two are left.", True, None)),
+            ("IN_THREAD\nHere is the long version.", ("Here is the long version.", True, "thread")),
+        ]):
+            event = await self.in_a_channel(f"r{number}")
+            await self.adapter.send(CONVERSATION, said)
+            await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+            self.assertEqual(self.said()[number], expected)
+        # With nothing to choose (a thread, a DM, a server from before it) the word is only taken off.
+        await self.hear(reply_event("reply.requested", "r9", "e9"))
+        await self.adapter.send(CONVERSATION, "IN_THREAD Done.")
+        await self.adapter.on_processing_complete(self.adapter.handled[-1], Outcome.SUCCESS)
+        self.assertEqual(self.said()[-1], ("Done.", True, None))
+
+    async def test_what_it_takes_on_unasked_gives_way_to_whoever_wrote_first(self):
+        self.workspace.wrote_first = ["I have this one.", "Fixed."]
+        event = await self.in_a_channel(required=False)
+        await self.adapter.send(CONVERSATION, "IN_THREAD I'll fix the export.")
+        await self.tool_says("is running make…")
+        await self.settle_down(lambda: len(self.told_steps()) == 2)
+        self.assertEqual([step["title"] for step in self.told_steps()], ["Running make", "I'll fix the export."])
+        await self.adapter.send(CONVERSATION, "Fixed it.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        await self.adapter._again
+        self.assertEqual([s["checkFirst"] for s in self.workspace.named("reply_send")], [True, True])
+        self.assertEqual(self.workspace.sent, [])
+        self.assertIn("Fixed.", self.adapter.handled[-1].text)
 
     async def test_a_picture_alone_is_one_and_a_file_not_fetched_is_named(self):
         self.workspace.texts["r1"] = ""
@@ -1712,6 +2024,33 @@ class RegistrationTest(unittest.TestCase):
         self.assertEqual(registered["name"], "agent_workspace")
         self.assertEqual(registered["required_env"], ["AGENT_WORKSPACE_MCP_URL", "AGENT_WORKSPACE_TOKEN"])
         self.assertIsInstance(registered["adapter_factory"](Config()), adapter_module.AgentWorkspaceAdapter)
+
+    def test_answers_stream_here_though_hermes_streams_nowhere_by_default(self):
+        @dataclasses.dataclass
+        class Streaming:
+            enabled: bool = False
+            transport: str = "auto"
+
+        def streams(platform, config, hermes=Streaming()):
+            loaders = types.ModuleType("gateway.run_config_loaders")
+            loaders.streaming_config_for_source = lambda runner, source: hermes
+            run = types.ModuleType("gateway.run")
+            run._load_gateway_config = lambda: config
+            with mock.patch.dict(
+                sys.modules, {"gateway.run_config_loaders": loaders, "gateway.run": run}
+            ), mock.patch.object(sys.modules["gateway"], "run_config_loaders", loaders, create=True):
+                adapter_module._stream_answers_here()
+                adapter_module._stream_answers_here()
+                source = types.SimpleNamespace(platform=types.SimpleNamespace(value=platform))
+                return loaders.streaming_config_for_source(None, source).enabled
+
+        self.assertTrue(streams("agent_workspace", {}))
+        self.assertTrue(streams("agent_workspace", {"streaming": {"transport": "edit"}}))
+        # Another platform keeps Hermes's switch, and so does a person's own
+        # choice here.
+        self.assertFalse(streams("discord", {}))
+        self.assertFalse(streams("agent_workspace", {"streaming": {"enabled": False}}))
+        self.assertFalse(streams("agent_workspace", {"gateway": {"streaming": {"mode": "off"}}}))
 
     def test_the_manifest_matches_the_registration(self):
         with open(os.path.join(PLUGIN, "plugin.yaml"), encoding="utf-8") as file:

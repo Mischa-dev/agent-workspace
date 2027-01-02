@@ -138,7 +138,7 @@ function SmtpSection({ organizationId, settings }: { organizationId: string; set
         </div>
         <Switch checked={enabled} label="Send email from this workspace" onChange={setEnabled} />
         {error && <Banner tone="warning">{error}</Banner>}
-        <div className="aw-form__row">
+        <div className="aw-form__actions">
           <Button busy={save.isPending} disabled={!valid} type="submit" variant="primary">
             Save
           </Button>

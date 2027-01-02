@@ -1,0 +1,116 @@
+name: Prebuilt copy
+
+# Builds main once and keeps the build for cloud sessions, which start with
+# nothing compiled (tools/cloud/prebuilt.py says how it is used). It is off
+# until the repository variable PREBUILT_ROOT is set, to the folder a cloud
+# session has this repository in: a build only works in the folder it was made
+# in. The newest copy is about 3.4 GB and replaces the one before it. Without
+# one, sessions compile from scratch.
+on:
+  push:
+    branches: [main]
+    # A copy stays useful when these change: none of them is compiled.
+    paths-ignore: ["docs/**", "apps/web/e2e/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. Merges that arrive meanwhile share one run after it.
+concurrency:
+  group: prebuilt
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && vars.PREBUILT_ROOT != ''
+    # The Ubuntu release cloud sessions run.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # The build and its packs need more than the 14 GB the runner has free.
+      - name: Free disk space
+        run: |
+          nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/share/boost /opt/hostedtoolcache/CodeQL > /dev/null 2>&1 &
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # cargo's work holds absolute paths and depends on the environment, so
+      # it is made as a cloud session would: the same folder, as root, with
+      # root's cargo and nothing of the runner's own settings.
+      - name: Build and pack
+        env:
+          ROOT: ${{ vars.PREBUILT_ROOT }}
+        run: |
+          sudo mkdir -p "$(dirname "${ROOT}")" /root/.cargo
+          sudo cp -R . "${ROOT}"
+          sudo chown -R root:root "${ROOT}"
+          sudo cp -R ~/.cargo/bin /root/.cargo/
+          sudo env -i HOME=/root CARGO_HOME=/root/.cargo RUSTUP_HOME=/root/.rustup ROOT="${ROOT}" \
+            PATH="/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            bash -euo pipefail -c '
+              cd "${ROOT}"
+              rustup toolchain install
+              tools/cloud/warm-build.sh
+              tools/cloud/prebuilt.py pack /var/tmp/prebuilt
+            '
+      # In parts, which download faster than one file. Stored as they are:
+      # prebuilt.py reads each as it arrives.
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prebuilt-about
+          path: /var/tmp/prebuilt/prebuilt-about
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prebuilt-1
+          path: /var/tmp/prebuilt/prebuilt-1.tar.zst
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prebuilt-2
+          path: /var/tmp/prebuilt/prebuilt-2.tar.zst
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prebuilt-3
+          path: /var/tmp/prebuilt/prebuilt-3.tar.zst
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: prebuilt-4
+          path: /var/tmp/prebuilt/prebuilt-4.tar.zst
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  # Keeps one copy. No checkout: this job can delete things.
+  remove-older:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for part in about 1 2 3 4; do
+            gh api "repos/${GH_REPO}/actions/artifacts?name=prebuilt-${part}&per_page=100" \
+              --jq ".artifacts[] | select(.workflow_run.id != ${GITHUB_RUN_ID}) | .id" |
+              while read -r artifact; do
+                gh api --method DELETE "repos/${GH_REPO}/actions/artifacts/${artifact}"
+              done
+          done

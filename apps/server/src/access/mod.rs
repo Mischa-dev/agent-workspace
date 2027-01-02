@@ -556,10 +556,7 @@ pub fn sql_filter(
     });
     let mut sql = format!(
         "(actor_can_access_project(${account}, ${connection}, {space_column}) \
-         AND EXISTS (SELECT 1 FROM project_memberships access_membership \
-             WHERE access_membership.project_id = {space_column} \
-               AND access_membership.actor_id = ${account} AND access_membership.enabled \
-               AND role_allows(access_membership.role, access_membership.role_id, ${permission}))"
+         AND space_seat_allows(${account}, {space_column}, ${permission})"
     );
     if limited_to.is_some() {
         sql.push_str(&format!(" AND {space_column} = ANY(${})", first + 3));

@@ -1047,7 +1047,7 @@ async fn message_mentions(
                      ON author.project_id = message.project_id
                     AND author.actor_id = message.author_actor_id
                     AND author.enabled
-                   WHERE role_allows(author.role, author.role_id, 'channels.mention_everyone')
+                   WHERE space_seat_allows(author.actor_id, author.project_id, 'channels.mention_everyone')
                )) AS allowed
         ),
         everyone_allowed AS (
@@ -1864,16 +1864,8 @@ const VISIBLE: &str = r#"
     -- A task's or pull request's notification only while the recipient's
     -- role there still lets them see tasks, or code. An app's agent limit
     -- is applied to the listed rows (`hidden_by_limit`).
-    AND (n.work_item_id IS NULL OR EXISTS (
-        SELECT 1 FROM project_memberships sees_task
-        WHERE sees_task.project_id = n.project_id AND sees_task.actor_id = $1
-          AND sees_task.enabled AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view')
-    ))
-    AND (n.pull_request_id IS NULL OR EXISTS (
-        SELECT 1 FROM project_memberships sees_code
-        WHERE sees_code.project_id = n.project_id AND sees_code.actor_id = $1
-          AND sees_code.enabled AND role_allows(sees_code.role, sees_code.role_id, 'code.view')
-    ))
+    AND (n.work_item_id IS NULL OR space_seat_allows($1, n.project_id, 'tasks.view'))
+    AND (n.pull_request_id IS NULL OR space_seat_allows($1, n.project_id, 'code.view'))
     AND (n.subject_kind <> 'provider_account' OR EXISTS (
         SELECT 1 FROM provider_accounts account
         WHERE account.id = n.subject_id AND account.owner_actor_id = $1

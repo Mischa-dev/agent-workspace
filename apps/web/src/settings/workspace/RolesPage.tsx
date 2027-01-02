@@ -150,12 +150,14 @@ export default function RolesPage({ workspace }: SettingsPageProps) {
                     </span>
                   }
                   meta={
-                    <span className="aw-row__metaline aw-wrap">
-                      {role.description ? <span>{role.description}</span> : null}
-                      <span>{holderLine(role)}</span>
-                      {!role.builtIn ? <span>Based on {BASE_LABELS[role.baseRole]}</span> : null}
-                      {role.agentLimit ? <span>Apps acting for holders are limited</span> : null}
-                    </span>
+                    <>
+                      {role.description ? <span className="aw-roles__about">{role.description}</span> : null}
+                      <span className="aw-row__metaline aw-wrap">
+                        <span>{holderLine(role)}</span>
+                        {!role.builtIn ? <span>Based on {BASE_LABELS[role.baseRole]}</span> : null}
+                        {role.agentLimit ? <span>Apps acting for holders are limited</span> : null}
+                      </span>
+                    </>
                   }
                   title={
                     <span className="aw-row__titleline">

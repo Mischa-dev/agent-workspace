@@ -531,6 +531,10 @@ pub(crate) struct ConversationDetail {
     pub status: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// The tasks this thread is about (task_link attaches one; task_get
+    /// opens one, with its other threads).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<crate::team::tasks::AboutTask>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -1256,7 +1260,7 @@ pub(super) async fn message_items(
                         ORDER BY thread.created_at)
                 FROM conversations thread
                 WHERE thread.origin_message_id = message.id AND thread.kind = 'thread'
-                  AND thread.archived_at IS NULL) AS threads
+                  AND thread.archived_at IS NULL AND {something_said}) AS threads
         FROM conversation_entries entry
         LEFT JOIN messages message ON message.id = entry.message_id
         LEFT JOIN actors author ON author.id = message.author_actor_id
@@ -1269,6 +1273,7 @@ pub(super) async fn message_items(
         WHERE entry.conversation_id = $1 AND entry.sequence BETWEEN $2 AND $3
         ORDER BY entry.sequence
         "#,
+        something_said = crate::replies::place::SOMETHING_SAID,
         run_events = crate::runs::sql::ENTRY_EVENT_JOIN,
     ))
     .bind(conversation_id)
@@ -1538,8 +1543,17 @@ async fn conversation_detail(
     } else {
         None
     };
+    let tasks = if conversation.kind == "thread" {
+        crate::db::scoped_one(&state.pool, async |connection| {
+            crate::team::tasks::about(connection, conversation.id, principal.actor_id).await
+        })
+        .await?
+    } else {
+        Vec::new()
+    };
     let summary = summary(state, principal.actor_id, row);
     Ok(ConversationDetail {
+        tasks,
         parent: match (
             &summary.parent_id,
             &summary.parent_name,
@@ -2067,6 +2081,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
                     principal.authentication_class == crate::connected_apps::agents::CLAIMED_CLASS
                 }),
                 run_id: None,
+                spoken_for: false,
             })
         }
         ActorKind::Human => Ok(MessageCommandActor {
@@ -2076,6 +2091,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
             mcp_credential: None,
             via_grant_id: principal.via_grant_id(),
             run_id: None,
+            spoken_for: false,
         }),
         _ => Err("This connection can't send messages."),
     }

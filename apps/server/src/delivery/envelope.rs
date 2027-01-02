@@ -22,6 +22,15 @@ pub fn event_id(id: Uuid) -> String {
 pub struct Lookups {
     workspaces: HashMap<Uuid, String>,
     accounts: HashMap<Uuid, String>,
+    /// What each `message.reacted` event's account has on its message now.
+    reactions: HashMap<(Uuid, Uuid), Vec<Value>>,
+}
+
+/// The message a `message.reacted` event is about, and who reacted.
+fn reacted(event: &crate::events::LoggedEvent) -> Option<(Uuid, Uuid)> {
+    (event.event_type == crate::events::catalog::MESSAGE_REACTED.name)
+        .then_some(event.thing_id.zip(event.actor_account_id))
+        .flatten()
 }
 
 impl Lookups {
@@ -68,9 +77,14 @@ impl Lookups {
         .await?
         .into_iter()
         .collect();
+        let reacted = delivered
+            .iter()
+            .filter_map(|item| reacted(&item.event))
+            .collect::<Vec<_>>();
         Ok(Self {
             workspaces,
             accounts,
+            reactions: crate::reactions::given(connection, &reacted).await?,
         })
     }
 }
@@ -113,7 +127,7 @@ pub fn envelope(
         "reason": item.reason.key(),
         "actor": event.actor_account_id.map(account),
         "requestedBy": event.requested_by_account_id.map(account),
-        "data": data(item),
+        "data": data(item, lookups),
     });
     if item.reason == Reason::Own {
         body["self"] = Value::Bool(true);
@@ -123,7 +137,7 @@ pub fn envelope(
 
 /// What the event is about: its payload (ids and small values only, by the
 /// log's rule) with where it happened.
-fn data(item: &Delivered) -> Value {
+fn data(item: &Delivered, lookups: &Lookups) -> Value {
     let event = &item.event;
     let mut data = match &event.payload {
         Value::Object(map) => map.clone(),
@@ -145,6 +159,9 @@ fn data(item: &Delivered) -> Value {
     if let Some(version) = event.thing_version {
         data.entry("version").or_insert(json!(version));
     }
+    if let Some(reactions) = reacted(event).and_then(|by| lookups.reactions.get(&by)) {
+        data.insert("reactions".to_owned(), json!(reactions));
+    }
     Value::Object(data)
 }
 
@@ -164,7 +181,7 @@ pub fn occurrence(item: &Delivered, delivery: &Connection, lookups: &Lookups) ->
             "kind": lookups.accounts.get(&id).map_or("person", String::as_str),
         })
     };
-    let mut about = match data(item) {
+    let mut about = match data(item, lookups) {
         Value::Object(map) => map,
         _ => Map::new(),
     };

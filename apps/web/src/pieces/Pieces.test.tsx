@@ -146,7 +146,7 @@ describe('pieces the app draws', () => {
     expect(first.textContent).toContain('Decided')
     expect(first.textContent).toContain('by Ana via Rook')
     expect(first.querySelector('a[href="/projects/x/channels/c1"]')?.textContent).toBe('#design')
-    expect(first.textContent).toContain('In#design')
+    expect(first.textContent).toContain('in#design')
     expect(first.querySelector('.aw-piece__summary--full strong')?.textContent).toBe('releases')
     // No status, no why, and a place the reader can't open: no chip, no "None", and a name with no link.
     expect(second.querySelector('.aw-chip')).toBeNull()

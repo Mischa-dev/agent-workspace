@@ -1956,6 +1956,38 @@ pub(crate) async fn delete(
     Ok(())
 }
 
+/// Removes a rule something else made and owns (a space's manager's morning
+/// look), in the transaction that ends it. One already gone is fine.
+pub(crate) async fn remove_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    project_id: Uuid,
+    rule_id: Uuid,
+) -> Result<(), AppError> {
+    let removed = sqlx::query_as::<_, (Uuid, String)>(
+        "DELETE FROM automation_rules WHERE project_id = $1 AND id = $2 \
+         RETURNING organization_id, name",
+    )
+    .bind(project_id)
+    .bind(rule_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some((organization_id, name)) = removed {
+        events::audit(
+            &mut **transaction,
+            caller,
+            organization_id,
+            Some(project_id),
+            "automation.deleted",
+            "automation_rule",
+            rule_id,
+            json!({ "name": name }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunNow {
@@ -2994,7 +3026,7 @@ async fn disable(state: &AppState, rule: &RuleRow, reason: &str) -> Result<bool,
             r#"
             SELECT membership.actor_id FROM project_memberships membership
             WHERE membership.project_id = $1 AND membership.enabled
-              AND role_allows(membership.role, membership.role_id, 'settings.manage')
+              AND space_seat_allows(membership.actor_id, $1, 'settings.manage')
               AND actor_can_access_project(membership.actor_id, NULL, $1)
             ORDER BY membership.actor_id LIMIT 20
             "#,
@@ -4033,7 +4065,7 @@ async fn notify(
                 r#"
                 SELECT actor_id FROM project_memberships
                 WHERE project_id = $1 AND enabled
-                  AND role_allows(role, role_id, 'settings.manage')
+                  AND space_seat_allows(actor_id, $1, 'settings.manage')
                 ORDER BY actor_id LIMIT 20
                 "#,
             )

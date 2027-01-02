@@ -17,7 +17,7 @@
 
 mod page;
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::OnceLock, time::Duration};
 
 use axum::{Router, extract::State, response::Response, routing::get};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,11 @@ pub fn register_jobs(registry: &mut JobRegistry) {
 /// in order, at most [`MAX_PREVIEWS_PER_MESSAGE`]. Links with credentials or
 /// to anything but http and https are skipped.
 pub fn links_in(text: &str) -> Vec<String> {
+    links_elsewhere(text, &[])
+}
+
+/// [`links_in`] without links to one of the `own` origins.
+fn links_elsewhere(text: &str, own: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     let mut rest = text;
     while let Some(start) = find_scheme(rest) {
@@ -101,6 +106,7 @@ pub fn links_in(text: &str) -> Vec<String> {
         }
         if let Some(url) = normalize(link)
             && !found.contains(&url)
+            && !is_own(&url, own)
         {
             found.push(url);
             if found.len() == MAX_PREVIEWS_PER_MESSAGE {
@@ -141,6 +147,38 @@ fn normalize(link: &str) -> Option<String> {
 /// `small` profile), set once at start. On by default.
 static SERVER_SWITCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// The origins this server's own app is at, set once at start. A link to
+/// something in the app shows as that thing's card, which every reader gets
+/// with their own access; fetched as a web page it would only ever be the
+/// app's generic title, so it gets no preview.
+static OWN_ORIGINS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// The origins the app is served from, as its links write them.
+fn app_origins(config: &crate::config::AppConfig) -> Vec<String> {
+    config
+        .public_origin
+        .iter()
+        .chain(&config.allowed_origins)
+        .filter_map(|origin| url::Url::parse(origin).ok())
+        .map(|origin| origin.origin().ascii_serialization())
+        .collect()
+}
+
+/// Says where this server's own app is (see [`OWN_ORIGINS`]).
+pub fn set_own_origins(config: &crate::config::AppConfig) {
+    let _ = OWN_ORIGINS.set(app_origins(config));
+}
+
+/// Whether a link goes to one of the `own` origins.
+fn is_own(link: &str, own: &[String]) -> bool {
+    url::Url::parse(link).is_ok_and(|link| own.contains(&link.origin().ascii_serialization()))
+}
+
+/// The links in a message that get a preview.
+fn previewed(text: &str) -> Vec<String> {
+    links_elsewhere(text, OWN_ORIGINS.get().map_or(&[], Vec::as_slice))
+}
+
 /// Turns previews off (or on) for every workspace on this server.
 pub fn set_server_switch(enabled: bool) {
     SERVER_SWITCH.store(enabled, std::sync::atomic::Ordering::Relaxed);
@@ -156,7 +194,7 @@ pub(crate) async fn add_for_message(
     message_id: Uuid,
     plain_text: &str,
 ) -> Result<(), AppError> {
-    let links = links_in(plain_text);
+    let links = previewed(plain_text);
     if links.is_empty() {
         return Ok(());
     }
@@ -242,7 +280,7 @@ pub(crate) async fn refresh_for_message(
     message_id: Uuid,
     plain_text: &str,
 ) -> Result<(), AppError> {
-    let links = links_in(plain_text);
+    let links = previewed(plain_text);
     sqlx::query(
         r#"
         DELETE FROM message_link_previews shown
@@ -448,6 +486,22 @@ pub(crate) async fn cleanup(state: &AppState) -> Result<u64, AppError> {
 }
 
 async fn cleanup_here(state: &AppState) -> Result<u64, AppError> {
+    // Previews of the app's own pages, from before they were left out: the
+    // generic card goes from the messages that still show one.
+    let own = app_origins(&state.config);
+    if !own.is_empty() {
+        sqlx::query(
+            r#"
+            DELETE FROM message_link_previews shown
+            USING link_previews preview
+            WHERE shown.link_preview_id = preview.id
+              AND substring(preview.url FROM '^[^/]*//[^/?#]*') = ANY($1)
+            "#,
+        )
+        .bind(&own)
+        .execute(crate::db::scoped(&state.pool))
+        .await?;
+    }
     let orphans = sqlx::query_as::<_, (Uuid, String, String)>(
         r#"
         SELECT preview.id, preview.image_key, COALESCE(preview.image_store_id, 'local')
@@ -639,6 +693,21 @@ mod tests {
             links_in("https://a.example https://b.example https://c.example https://d.example")
                 .len(),
             MAX_PREVIEWS_PER_MESSAGE
+        );
+    }
+
+    /// AWD-345: the app's own links are its own cards, and don't use up a
+    /// message's three previews.
+    #[test]
+    fn links_to_the_app_itself_get_no_preview() {
+        let own = vec!["https://work.example".to_owned()];
+        assert_eq!(
+            links_elsewhere(
+                "https://work.example/w/-/s/1/tasks/2 https://WORK.example:443/AWD-1 \
+                 https://work.example/a https://work.example.org/x http://work.example/y",
+                &own
+            ),
+            vec!["https://work.example.org/x", "http://work.example/y"]
         );
     }
 }

@@ -37,7 +37,7 @@ import { OriginMessage } from '../conversations/OriginMessage'
 import { useConversationTools } from '../later/useConversationTools'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { LazyMakePageDialog } from '../memory/LazyMakePageDialog'
-import { ReplyStatusList } from '../conversations/ReplyStatus'
+import { HeardBy, ReplyStatusList } from '../conversations/ReplyStatus'
 import { answeringHere, currentReplyRequests } from '../conversations/replyStatusModel'
 import {
   ConversationTimeline,
@@ -63,8 +63,9 @@ import { searchWorkItemReferences } from '../work-items/api'
 import { uploadFile } from '../files/api'
 import { Banner, Button, ConversationIntro, ErrorState, IconButton, MessageSkeleton, SegmentedControl } from '../ui'
 import { ApprovalCard, RunBadge, RunCard, ThreadDetails } from './ThreadPresentation'
+import { ThreadTasks } from './ThreadTasks'
 import { RunCardActions, RunCardNotes, RunComposer } from './ThreadRunControls'
-import { runAgent } from './runAgent'
+import { runAgent, runAgentName } from './runAgent'
 import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import '../styles/conversation.css'
@@ -253,6 +254,7 @@ export function ThreadPage() {
     send: sender.send,
     showsAnswers: answersShown,
     showsModes: tools.experience.shows('talk.while_working'),
+    showsSeen: tools.experience.shows('talk.seen_by'),
   })
 
   const threadName = verifiedTimeline?.conversation.name ?? 'Thread'
@@ -436,6 +438,15 @@ export function ThreadPage() {
         title={threadName}
       />
       {verifiedTimeline ? <PinnedBar canEdit={canMessage} conversationId={threadId} projectId={projectId} /> : null}
+      {verifiedTimeline?.conversation.parentKind === 'channel' && tools.experience.shows('talk.thread_tasks') ? (
+        <ThreadTasks
+          canAttach={canMessage && !archived}
+          onChanged={() => void thread.timeline.refetch()}
+          projectId={projectId}
+          tasks={verifiedTimeline.linkedWorkItems}
+          threadId={threadId}
+        />
+      ) : null}
 
       <ConversationTimeline
         busy={thread.timeline.isPending || older.loading}
@@ -484,7 +495,7 @@ export function ThreadPage() {
           conversationId={threadId}
           foldNotes={!verifiedTimeline?.conversation.workingNotes}
           foldWork={workFolded}
-          agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
+          agentName={(runId) => runAgentName([activeRun, latestTerminalRun].find((run) => run?.id === runId))}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
           notes={agents.notes}
@@ -492,7 +503,7 @@ export function ThreadPage() {
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
             entry.message && !entry.message.removed ? (
-              <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
+              <HeardBy conversationId={threadId} heard={agents.seen?.messageId === entry.message.id ? agents.seen.agents : []} onRetry={retryAgent} onStop={stopAgent} requests={agents.requestsByMessage.get(entry.message.id) ?? []} />
             ) : null
           }
           renderReactions={messageActions.reactionsFor}
@@ -546,7 +557,9 @@ export function ThreadPage() {
           placeholder="Reply in thread"
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
-          toolbar={modeSwitch && agents.toolbar ? <>{modeSwitch}{agents.toolbar}</> : (modeSwitch ?? agents.toolbar)}
+          spaceId={projectId}
+          modes={agents.modes}
+          toolbar={modeSwitch}
           whileWorking={agents.whileWorking}
           attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}

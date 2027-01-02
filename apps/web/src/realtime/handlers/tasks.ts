@@ -43,7 +43,6 @@ const workItemUpdated: Handler = (event) => {
     references,
     // Planning ranks, graphs and checks readiness from tasks.
     { id: `ai:${projectId}`, filters: { queryKey: aiKeys.root(projectId) } },
-    { id: `command-menu:${projectId}`, filters: { queryKey: queryKeys.commandMenu(projectId) } },
     { id: `timelines-showing:${workItemId}`, filters: { predicate: (query) => showsTask(query, projectId, workItemId) } },
   ]
 }

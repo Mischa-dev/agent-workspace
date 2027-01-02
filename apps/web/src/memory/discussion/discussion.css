@@ -4,6 +4,7 @@
   display: grid;
   gap: var(--space-3);
   margin-top: var(--space-6);
+  padding-bottom: var(--space-6);
 }
 
 .aw-discussion__list {

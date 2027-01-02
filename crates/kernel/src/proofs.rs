@@ -32,7 +32,8 @@
 //! - A message never asks its author, an account that can't see it or isn't
 //!   a member, or one whose "who can ask" leaves the sender out; a request
 //!   is required only for a fresh DM or a name; "only when tagged" is asked
-//!   only by a DM or a name (`wakes`).
+//!   only by a DM or a name; what an answerer writes wakes everyone only when
+//!   it starts something in a channel (`wakes`).
 
 use crate::permissions::{Permission, PermissionSet};
 
@@ -721,7 +722,9 @@ mod runs {
 }
 
 mod wakes {
-    use crate::wakes::{Candidate, Message, Outcome, Place, SpeaksUp, decide, sender_allowed};
+    use crate::wakes::{
+        Because, Candidate, Message, Outcome, Place, SpeaksUp, decide, sender_allowed,
+    };
 
     #[kani::proof]
     fn nobody_is_asked_who_may_not_be() {
@@ -753,6 +756,43 @@ mod wakes {
             if message.author_answers && message.place == Place::Group && !message.note {
                 assert!(candidate.named);
             }
+        }
+    }
+
+    #[kani::proof]
+    fn agents_at_work_on_one_thing_never_wake_each_other_with_a_comment() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if let Outcome::Ask { because, .. } = decide(&message, &candidate)
+            && because == Because::FollowUp
+        {
+            assert!(!message.author_answers || candidate.answers_its_message);
+        }
+    }
+
+    #[kani::proof]
+    fn answerers_wake_the_whole_team_only_by_starting_something_in_a_channel() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if let Outcome::Ask { because, .. } = decide(&message, &candidate)
+            && because == Because::JoinsIn
+            && message.author_answers
+        {
+            assert!(message.place == Place::Channel);
+            assert!(message.fresh && !message.just_answered);
+        }
+    }
+
+    #[kani::proof]
+    fn stepping_out_of_a_thread_leaves_only_a_name() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if message.place == Place::Thread
+            && candidate.stepped_out
+            && !message.note
+            && decide(&message, &candidate).asked()
+        {
+            assert!(candidate.named);
         }
     }
 }

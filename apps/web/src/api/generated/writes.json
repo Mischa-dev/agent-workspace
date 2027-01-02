@@ -156,6 +156,11 @@
   },
   {
     "kind": "change",
+    "name": "artifact_publish",
+    "title": "Put an artifact on a pull request"
+  },
+  {
+    "kind": "change",
     "name": "artifact_response_review",
     "title": "Approve or decline a response to an artifact"
   },
@@ -362,7 +367,7 @@
   {
     "kind": "change",
     "name": "conversation_agent_settings_set",
-    "title": "Set ambient mode"
+    "title": "Set what an agent hears here"
   },
   {
     "kind": "change",
@@ -1536,6 +1541,11 @@
   },
   {
     "kind": "change",
+    "name": "task_offer",
+    "title": "Tell the team about a task"
+  },
+  {
+    "kind": "change",
     "name": "task_release",
     "title": "Release task"
   },
@@ -1658,6 +1668,16 @@
     "kind": "create",
     "name": "usage_batch_launch",
     "title": "Launch batch"
+  },
+  {
+    "kind": "change",
+    "name": "usual_member_remove",
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "kind": "change",
+    "name": "usual_member_set",
+    "title": "Add an account to every new project"
   },
   {
     "kind": "create",

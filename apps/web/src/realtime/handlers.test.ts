@@ -65,7 +65,6 @@ const SEEDED: Array<[string, QueryKey, unknown?]> = [
   ['task links', fileKeys.links('task', TASK), [{ id: RUN, messageId: SHEET }]],
   ['page links', fileKeys.links('page', SHEET)],
   ['planning', aiKeys.suggestions(P, {})],
-  ['command menu', queryKeys.commandMenuTasks(P, 'lau')],
   ['channel card', queryKeys.thing('channel', CHANNEL)],
   ['task card', queryKeys.thing('task', TASK)],
   ['referenced in', queryKeys.thingReferences('page', SHEET)],
@@ -167,7 +166,7 @@ describe('per-event handlers', () => {
       'channel timeline',
     ])
     expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual(
-      sorted(['channel timeline', 'channel why', 'direct']),
+      sorted(['channel timeline', 'channel why', 'direct', 'sidebar', 'thread board']),
     )
     expect(await replay(event('conversation.read', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['sidebar', 'rail']),
@@ -192,7 +191,7 @@ describe('per-event handlers', () => {
   it('a task made, changed or moved refetches what shows it besides the patched lists', async () => {
     for (const type of ['task.created', 'task.updated', 'task.placement_changed']) {
       expect(await replay(event(type, { workItemId: TASK, version: 3 })), type).toEqual(
-        sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'command menu', 'channel timeline']),
+        sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'channel timeline']),
       )
     }
   })
@@ -230,6 +229,11 @@ describe('per-event handlers', () => {
       expect(ids(type)).toEqual(['op:module_list', 'op:module_get'])
     }
     expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
+  })
+
+  it('who new projects start with reads again in the workspace it changed in', () => {
+    const [touch] = touchesFor(event('usual_members.changed', { workspaceId: WS }), cacheContext(new QueryClient()))
+    expect(touch.id).toBe(`op:usual_member_list:${WS}`)
   })
 
   it('a module change names its workspace, and only that workspace reads again', () => {

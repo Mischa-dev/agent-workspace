@@ -62,6 +62,11 @@ claim the task, and the result as a comment on it. If your program fails, it
 hands the task back with the reason and leaves that project's tasks alone for
 ten minutes.
 
+What people write without naming anyone reaches it too, as it reaches every
+agent there. Your program is told how to judge that and may answer only
+`NOTHING_TO_ADD`: the agent then stays quiet. Without a program it always
+does.
+
 This agent only writes text. It can answer and report, but it can't make a
 page or change a task, because its program can't call tools. For an agent
 that uses everything the workspace offers, connect one that has an MCP

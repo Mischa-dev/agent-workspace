@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { opQuery } from '../api/ops'
+import { opQuery, useOp } from '../api/ops'
+import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
-import { StatusChip, formatFullDate } from '../ui'
+import { Button, StatusChip, formatFullDate } from '../ui'
 import { relativeDay } from '../ui/time'
 import type { WorkItemCard } from './types'
 import { waitingWords, type WaitingTask } from './waitingModel'
@@ -22,7 +23,8 @@ export function WaitingMark({ card }: { card: Pick<WorkItemCard, 'id' | 'project
     select: (answer) => answer.tasks.find((entry) => entry.taskId === card.id) ?? null,
   }).data
   const words = task ? waitingWords(task, me) : null
-  if (!words || !task) return null
+  // Empty until there is something to say, so the labels beside it are measured again when it comes.
+  if (!words || !task) return <span className="aw-waiting" />
   return (
     <span className="aw-waiting" title={`${words.sentence} since ${formatFullDate(task.since)}`}>
       {words.tone === 'muted' ? <span className="aw-taskmeta__text">{words.label}</span> : <StatusChip tone={words.tone}>{words.label}</StatusChip>}
@@ -37,6 +39,25 @@ export function TaskWaitingLine({ taskId }: { taskId: string }) {
   const answer = useQuery({ ...opQuery('task_waiting_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
   const task = answer.data?.tasks[0]
   return task ? <WaitingLine me={me} task={task} /> : null
+}
+
+/**
+ * A ready task nobody has (AWD-365). The agents here heard of it when it
+ * became ready; this tells them again.
+ */
+export function TaskTeamLine({ taskId }: { taskId: string }) {
+  const workspaceId = useWorkspaceId() ?? undefined
+  const offer = useOp('task_offer', { workspaceId })
+  return (
+    <p className="aw-waitingline aw-offerline" role="status">
+      <span>{offer.isSuccess ? 'The agents here were told' : 'Nobody has this yet'}</span>
+      {offer.isSuccess ? null : (
+        <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('The agents weren’t told', error) })} size="sm" variant="ghost">
+          Tell the agents
+        </Button>
+      )}
+    </p>
+  )
 }
 
 function WaitingLine({ me, task }: { me: string; task: WaitingTask }) {

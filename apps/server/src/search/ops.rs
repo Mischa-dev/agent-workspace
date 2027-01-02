@@ -6,6 +6,7 @@
 //! conversations, people, spaces, tasks by key and pages by title, each
 //! only where the caller can open it.
 
+use chrono::{DateTime, Utc};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -16,7 +17,7 @@ use crate::{
     modules::state::ProjectModules,
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target as OpTarget,
-        Targeted, context::Edge, refs::IdRef,
+        Targeted, refs::IdRef,
     },
     spaces::SpaceKind,
 };
@@ -30,7 +31,8 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<SavedSearchList>()
         .add::<SavedSearchSet>()
-        .add::<PlaceSearch>();
+        .add::<PlaceSearch>()
+        .add::<super::quick::QuickSearch>();
 }
 
 /// A search someone saved.
@@ -351,7 +353,14 @@ pub struct PlaceHit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip)]
-    score: u8,
+    pub(super) score: u8,
+    /// When it last changed: a conversation's latest message, a page's last
+    /// edit.
+    #[serde(skip)]
+    pub(super) at: Option<DateTime<Utc>>,
+    /// The person: themselves, or the other one in a DM.
+    #[serde(skip)]
+    pub(super) person: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -408,108 +417,168 @@ impl Operation for PlaceSearch {
         if typed.is_empty() || typed.chars().count() > 80 {
             return Err(OpError::invalid("q", "Type 1 to 80 characters."));
         }
-        let (account, workspace) = (call.account_id(), call.ctx.workspace_id);
-        let connection = match &call.ctx.edge {
-            Edge::Mcp { connection_id, .. } | Edge::PublicApi { connection_id, .. } => {
-                *connection_id
-            }
-            _ => None,
-        };
-        let pattern = format!(
-            "%{}%",
-            typed
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
-        let addresses = Addresses::of(call.state);
-        let pool = call.state.pool.clone();
-        // The spaces this caller reaches here, and where each module shows.
-        let reachable = super::reachable_projects(&pool, account, connection).await?;
-        let tx = call.tx().await?;
-        let spaces = sqlx::query_scalar::<_, Uuid>(
+        let reach = Reach::of(call).await?;
+        let mut hits = places(call, &reach, &typed).await?;
+        hits.truncate(MAX_JUMPS);
+        Ok(PlaceSearchResults { hits })
+    }
+}
+
+/// Where a caller's search looks: the spaces it reaches in the call's
+/// workspace, and [`crate::spaces::DIRECT`] when it reaches DMs and groups,
+/// which live in no space (K4.17).
+pub(super) struct Reach {
+    pub(super) spaces: Vec<Uuid>,
+    /// The credential reaches one space only: nothing outside a space.
+    pub(super) confined: bool,
+}
+
+impl Reach {
+    pub(super) async fn of(call: &OpCall<'_>) -> Result<Self, OpError> {
+        let principal = crate::work_items::ops::reads::reader(call.state, call.ctx).await?;
+        let (reached, confined) = crate::mcp::common::search_reach(call.state, &principal).await?;
+        let mut spaces = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM projects WHERE id = ANY($1) AND organization_id = $2",
         )
-        .bind(&reachable)
-        .bind(workspace)
-        .fetch_all(&mut **tx)
+        .bind(&reached)
+        .bind(call.ctx.workspace_id)
+        .fetch_all(crate::db::scoped(&call.state.pool))
         .await
         .map_err(AppError::from)?;
-        // DMs and groups live in no space (K4.17): the direct scope, when
-        // the caller reaches it.
-        let mut with_direct = spaces.clone();
-        if reachable.contains(&crate::spaces::DIRECT) {
-            with_direct.push(crate::spaces::DIRECT);
+        if reached.contains(&crate::spaces::DIRECT) {
+            spaces.push(crate::spaces::DIRECT);
         }
-        let modules = ProjectModules::load(tx, account, &with_direct).await?;
-        // Each kind shows where the module whose manifest lists it is on.
-        let on = |kind: super::SearchKind, spaces: &[Uuid]| {
-            kind.module()
-                .map(|module| modules.with(spaces, module))
-                .unwrap_or_default()
-        };
-        let task_spaces = on(
-            super::SearchKind::Tasks,
-            &super::projects_showing_tasks(&pool, account, &spaces).await?,
-        );
-        let page_spaces = on(super::SearchKind::Pages, &spaces);
-        let chat_spaces = modules.with_conversations(&with_direct);
-        let tx = call.tx().await?;
-        let mut hits = Vec::new();
+        Ok(Self { spaces, confined })
+    }
+}
 
-        // Spaces by name or key, that the caller may read.
-        let rows = sqlx::query_as::<_, (Uuid, String, String)>(&format!(
-            r#"
+/// A name as it is stored: `#general` and `@mara` are how they are written.
+pub(super) fn bare(typed: &str) -> &str {
+    match typed.strip_prefix(['#', '@']) {
+        Some(name) if !name.trim().is_empty() => name.trim(),
+        _ => typed,
+    }
+}
+
+/// The places here whose name has `typed` (lowercase) in it, best matches
+/// first: up to 20 of each kind, each only where the caller can open it.
+pub(super) async fn places(
+    call: &mut OpCall<'_>,
+    reach: &Reach,
+    typed: &str,
+) -> Result<Vec<PlaceHit>, OpError> {
+    let (account, workspace) = (call.account_id(), call.ctx.workspace_id);
+    let typed = bare(typed);
+    let pattern = format!(
+        "%{}%",
+        typed
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    );
+    let addresses = Addresses::of(call.state);
+    let spaces = reach
+        .spaces
+        .iter()
+        .copied()
+        .filter(|space| *space != crate::spaces::DIRECT)
+        .collect::<Vec<_>>();
+    let tx = call.tx().await?;
+    // An agent held to its requester (K1.25) finds only what they could too.
+    let requester = crate::replies::asker::read_bound(tx, account).await?;
+    let spaces = match requester {
+        Some(requester) => sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM unnest($1::uuid[]) id WHERE space_readable_by(id, $2)",
+        )
+        .bind(&spaces)
+        .bind(requester)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(AppError::from)?,
+        None => spaces,
+    };
+    // DMs and groups live in no space (K4.17): the direct scope, when
+    // the caller reaches it.
+    let mut with_direct = spaces.clone();
+    if reach.spaces.contains(&crate::spaces::DIRECT) {
+        with_direct.push(crate::spaces::DIRECT);
+    }
+    let modules = ProjectModules::load(tx, account, &with_direct).await?;
+    // Each kind shows where the module whose manifest lists it is on.
+    let on = |kind: super::SearchKind, spaces: &[Uuid]| {
+        kind.module()
+            .map(|module| modules.with(spaces, module))
+            .unwrap_or_default()
+    };
+    let sees_tasks = crate::policy::Permission::TasksView;
+    let mut task_spaces =
+        super::projects_allowing_on(&mut **tx, account, &spaces, sees_tasks).await?;
+    if let Some(requester) = requester {
+        task_spaces =
+            super::projects_allowing_on(&mut **tx, requester, &task_spaces, sees_tasks).await?;
+    }
+    let task_spaces = on(super::SearchKind::Tasks, &task_spaces);
+    let page_spaces = on(super::SearchKind::Pages, &spaces);
+    let chat_spaces = modules.with_conversations(&with_direct);
+    let mut hits = Vec::new();
+
+    // Spaces by name or key, that the caller may read.
+    let rows = sqlx::query_as::<_, (Uuid, String, String)>(&format!(
+        r#"
             SELECT space.id, space.name, space.kind
             FROM projects space
             WHERE space.organization_id = $1
               AND space.archived_at IS NULL
               AND {readable}
-              AND actor_can_access_project($2, $5, space.id)
+              AND space.id = ANY($5)
               AND (lower(space.name) LIKE $3 ESCAPE '\' OR lower(space.project_key) = $4)
             ORDER BY lower(space.name)
             LIMIT 20
             "#,
-            readable = crate::spaces::access::readable_sql("space.id", "$2"),
-        ))
-        .bind(workspace)
-        .bind(account)
-        .bind(&pattern)
-        .bind(&typed)
-        .bind(connection)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
-        for (id, name, kind) in rows {
-            if SpaceKind::from_stored(&kind).is_none() {
-                continue;
-            }
-            hits.push(PlaceHit {
-                kind: "space".to_owned(),
-                id,
-                score: score(&name, &typed).max(1),
-                detail: None,
-                path: Some(addresses.in_workspace(workspace, &Target::space(id, Place::Home))),
-                title: name,
-            });
+        readable = crate::spaces::access::readable_sql("space.id", "$2"),
+    ))
+    .bind(workspace)
+    .bind(account)
+    .bind(&pattern)
+    .bind(typed)
+    .bind(modules.with_places(&spaces))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    for (id, name, kind) in rows {
+        if SpaceKind::from_stored(&kind).is_none() {
+            continue;
         }
+        hits.push(PlaceHit {
+            kind: "space".to_owned(),
+            id,
+            score: score(&name, typed).max(1),
+            at: None,
+            person: None,
+            detail: None,
+            path: Some(addresses.in_workspace(workspace, &Target::space(id, Place::Home))),
+            title: name,
+        });
+    }
 
-        // Channels by name; DMs and groups by the other people in them.
-        // DMs and groups are in no space (K4.15): those this workspace keeps
-        // and personal ones, their people by their name here when they have
-        // one, else in any workspace.
-        let rows = sqlx::query_as::<
-            _,
-            (
-                Uuid,
-                String,
-                String,
-                Option<Uuid>,
-                Option<String>,
-                Option<String>,
-            ),
-        >(
-            r#"
+    // Channels by name; DMs and groups by the other people in them.
+    // DMs and groups are in no space (K4.15): those this workspace keeps
+    // and personal ones, their people by their name here when they have
+    // one, else in any workspace.
+    let rows = sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            String,
+            String,
+            Option<Uuid>,
+            Option<String>,
+            Option<String>,
+            Option<Uuid>,
+            Option<DateTime<Utc>>,
+        ),
+    >(
+        r#"
             WITH person AS (
                 SELECT DISTINCT ON (profile.actor_id) profile.actor_id,
                        profile.display_name, profile.handle
@@ -521,7 +590,13 @@ impl Operation for PlaceSearch {
                    (SELECT string_agg(person.display_name, ', ' ORDER BY person.display_name)
                     FROM conversation_members them
                     JOIN person ON person.actor_id = them.actor_id
-                    WHERE them.conversation_id = conversation.id AND them.actor_id <> $2) AS people
+                    WHERE them.conversation_id = conversation.id AND them.actor_id <> $2) AS people,
+                   CASE WHEN conversation.kind = 'dm' THEN (
+                       SELECT them.actor_id FROM conversation_members them
+                       WHERE them.conversation_id = conversation.id AND them.actor_id <> $2
+                       LIMIT 1) END AS other,
+                   (SELECT max(message.created_at) FROM messages message
+                    WHERE message.conversation_id = conversation.id) AS latest
             FROM conversations conversation
             LEFT JOIN projects space ON space.id = conversation.project_id
             WHERE COALESCE(conversation.project_id, direct_scope_id()) = ANY($1)
@@ -530,6 +605,7 @@ impl Operation for PlaceSearch {
               AND conversation.kind IN ('channel', 'dm', 'group')
               AND conversation.archived_at IS NULL
               AND conversation_visible_to(conversation.id, $2)
+              AND ($5::uuid IS NULL OR conversation_visible_to(conversation.id, $5))
               AND (lower(conversation.name) LIKE $3 ESCAPE '\'
                    OR (conversation.kind <> 'channel' AND EXISTS (
                        SELECT 1
@@ -542,45 +618,48 @@ impl Operation for PlaceSearch {
             ORDER BY conversation.last_message_sequence DESC
             LIMIT 20
             "#,
-        )
-        .bind(&chat_spaces)
-        .bind(account)
-        .bind(&pattern)
-        .bind(workspace)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
-        for (id, kind, name, space, space_name, people) in rows {
-            let channel = kind == "channel";
-            // A DM is named by the other person in it (or is your note to
-            // self); a group by its name, else its people.
-            let people = people.filter(|people| !people.trim().is_empty());
-            let title = if channel {
-                format!("#{name}")
-            } else if kind == "dm" {
-                people.unwrap_or_else(|| "Note to self".to_owned())
-            } else if name.trim().is_empty() {
-                people.unwrap_or_default()
-            } else {
-                name.clone()
-            };
-            let target = match (channel, space) {
-                (true, Some(space)) => Target::space(space, Place::Channel(id)),
-                _ => Target::Direct { id, thread: None },
-            };
-            hits.push(PlaceHit {
-                score: score(if channel { &name } else { &title }, &typed).max(1),
-                kind,
-                id,
-                title,
-                detail: if channel { space_name } else { None },
-                path: Some(addresses.in_workspace(workspace, &target)),
-            });
-        }
+    )
+    .bind(&chat_spaces)
+    .bind(account)
+    .bind(&pattern)
+    .bind(workspace)
+    .bind(requester)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    for (id, kind, name, space, space_name, people, other, latest) in rows {
+        let channel = kind == "channel";
+        // A DM is named by the other person in it (or is your note to
+        // self); a group by its name, else its people.
+        let people = people.filter(|people| !people.trim().is_empty());
+        let title = if channel {
+            format!("#{name}")
+        } else if kind == "dm" {
+            people.unwrap_or_else(|| "Note to self".to_owned())
+        } else if name.trim().is_empty() {
+            people.unwrap_or_default()
+        } else {
+            name.clone()
+        };
+        let target = match (channel, space) {
+            (true, Some(space)) => Target::space(space, Place::Channel(id)),
+            _ => Target::Direct { id, thread: None },
+        };
+        hits.push(PlaceHit {
+            score: score(if channel { &name } else { &title }, typed).max(1),
+            kind,
+            id,
+            title,
+            at: latest,
+            person: other,
+            detail: if channel { space_name } else { None },
+            path: Some(addresses.in_workspace(workspace, &target)),
+        });
+    }
 
-        // People who share a space here with the caller.
-        let rows = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
-            r#"
+    // People who share a space here with the caller.
+    let rows = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
+        r#"
             SELECT DISTINCT ON (person.actor_id) person.actor_id, person.display_name, person.handle
             FROM project_memberships person
             WHERE person.project_id = ANY($1)
@@ -591,31 +670,31 @@ impl Operation for PlaceSearch {
             ORDER BY person.actor_id
             LIMIT 20
             "#,
-        )
-        .bind(&spaces)
-        .bind(account)
-        .bind(&pattern)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
-        for (id, name, handle) in rows {
-            let by_handle = handle
-                .as_deref()
-                .map_or(0, |handle| score(handle, typed.trim_start_matches('@')));
-            hits.push(PlaceHit {
-                kind: "person".to_owned(),
-                id,
-                score: score(&name, &typed).max(by_handle).max(1),
-                detail: handle.map(|handle| format!("@{handle}")),
-                path: None,
-                title: name,
-            });
-        }
+    )
+    .bind(&spaces)
+    .bind(account)
+    .bind(&pattern)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    for (id, name, handle) in rows {
+        let by_handle = handle.as_deref().map_or(0, |handle| score(handle, typed));
+        hits.push(PlaceHit {
+            kind: "person".to_owned(),
+            id,
+            score: score(&name, typed).max(by_handle).max(1),
+            at: None,
+            person: Some(id),
+            detail: handle.map(|handle| format!("@{handle}")),
+            path: None,
+            title: name,
+        });
+    }
 
-        // A task by its key.
-        if let Some((key, number)) = task_key(&typed) {
-            let rows = sqlx::query_as::<_, (Uuid, Uuid, String)>(
-                r#"
+    // A task by its key.
+    if let Some((key, number)) = task_key(typed) {
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, String)>(
+            r#"
                 SELECT item.id, item.project_id, item.title
                 FROM task_rows item
                 JOIN projects project ON project.id = item.project_id
@@ -624,29 +703,31 @@ impl Operation for PlaceSearch {
                   AND item.number = $3
                   AND item.archived_at IS NULL
                 "#,
-            )
-            .bind(&task_spaces)
-            .bind(&key)
-            .bind(number)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(AppError::from)?;
-            for (id, space, title) in rows {
-                hits.push(PlaceHit {
-                    kind: "task".to_owned(),
-                    id,
-                    title,
-                    score: 4,
-                    detail: Some(format!("{key}-{number}")),
-                    path: Some(addresses.in_workspace(workspace, &Target::task(space, id))),
-                });
-            }
+        )
+        .bind(&task_spaces)
+        .bind(&key)
+        .bind(number)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        for (id, space, title) in rows {
+            hits.push(PlaceHit {
+                kind: "task".to_owned(),
+                id,
+                title,
+                score: 4,
+                at: None,
+                person: None,
+                detail: Some(format!("{key}-{number}")),
+                path: Some(addresses.in_workspace(workspace, &Target::task(space, id))),
+            });
         }
+    }
 
-        // Pages by title.
-        let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
-            r#"
-            SELECT page.id, page.project_id, page.title, project.name
+    // Pages by title.
+    let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, DateTime<Utc>)>(
+        r#"
+            SELECT page.id, page.project_id, page.title, project.name, page.updated_at
             FROM project_pages page
             JOIN projects project ON project.id = page.project_id
             WHERE page.project_id = ANY($1)
@@ -656,28 +737,28 @@ impl Operation for PlaceSearch {
             ORDER BY page.updated_at DESC
             LIMIT 20
             "#,
-        )
-        .bind(&page_spaces)
-        .bind(&pattern)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
-        for (id, space, title, space_name) in rows {
-            hits.push(PlaceHit {
-                kind: "page".to_owned(),
-                id,
-                score: score(&title, &typed).max(1),
-                title,
-                detail: Some(space_name),
-                path: Some(addresses.in_workspace(workspace, &Target::page(space, id))),
-            });
-        }
-
-        // Best matches first; ties keep the order above.
-        hits.sort_by_key(|hit| std::cmp::Reverse(hit.score));
-        hits.truncate(MAX_JUMPS);
-        Ok(PlaceSearchResults { hits })
+    )
+    .bind(&page_spaces)
+    .bind(&pattern)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    for (id, space, title, space_name, edited) in rows {
+        hits.push(PlaceHit {
+            kind: "page".to_owned(),
+            id,
+            score: score(&title, typed).max(1),
+            title,
+            at: Some(edited),
+            person: None,
+            detail: Some(space_name),
+            path: Some(addresses.in_workspace(workspace, &Target::page(space, id))),
+        });
     }
+
+    // Best matches first; ties keep the order above.
+    hits.sort_by_key(|hit| std::cmp::Reverse(hit.score));
+    Ok(hits)
 }
 
 #[cfg(test)]
@@ -693,5 +774,9 @@ mod tests {
         assert_eq!(task_key("awd-12"), Some(("AWD".to_owned(), 12)));
         assert_eq!(task_key("design-notes"), None);
         assert_eq!(task_key("-12"), None);
+        assert_eq!(
+            [bare("@mara"), bare("#general"), bare("#"), bare("mara")],
+            ["mara", "general", "#", "mara"]
+        );
     }
 }

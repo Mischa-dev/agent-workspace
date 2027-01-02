@@ -27,7 +27,7 @@ function SkillList({ account, name, part, readOnly }: { account: string; name: s
   return (
     <div className="aw-control__form">
       {part.skills.length > 8 ? (
-        <TextField aria-label="Find a skill" onChange={(event) => setQuery(event.target.value)} placeholder="Find a skill" type="search" value={query} />
+        <TextField compact aria-label="Find a skill" onChange={(event) => setQuery(event.target.value)} placeholder="Find a skill" type="search" value={query} />
       ) : null}
       <NotSaved error={change.error} />
       {groups.length ? null : <p className="aw-quiet">No skill matches “{query.trim()}”.</p>}

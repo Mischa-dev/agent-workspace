@@ -478,6 +478,14 @@ async fn finish(
         email,
         email_verified,
     };
+    if let Some(session) = attempt.link_session_id
+        && !identity::link_session_usable(state, session)
+            .await
+            .map_err(other)?
+    {
+        // The session the link began from can't vouch for it any more.
+        return Err(other("the linking session ended"));
+    }
     let (established, fresh) = crate::tenancy::system("auth.oidc", async {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
         let (user_id, fresh) = match identity::resolve(

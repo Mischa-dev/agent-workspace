@@ -1053,8 +1053,13 @@ async fn the_add_member_list_names_everyone_who_manages_an_agent() {
             .expect("candidates")
             .iter()
             .find(|candidate| candidate["actorId"] == json!(pike))
-            .expect("pike can be added")["managedBy"]
-            .clone()
+            .map(|pike| {
+                (
+                    pike["managedBy"].clone(),
+                    pike["managedElsewhere"] == json!(true),
+                )
+            })
+            .expect("pike can be added")
     };
 
     // Nobody is named as pike's manager.
@@ -1065,13 +1070,53 @@ async fn the_add_member_list_names_everyone_who_manages_an_agent() {
         .expect("no named managers");
     // The workspace owns pike: its owner manages every agent in it.
     owned_by(None, Some(world.organization)).await;
-    assert_eq!(managers().await, json!([owners_name]));
+    assert_eq!(managers().await, (json!([owners_name]), false));
     // The owner's own account owns pike.
     owned_by(Some(world.owner.actor), None).await;
-    assert_eq!(managers().await, json!([owners_name]));
+    assert_eq!(managers().await, (json!([owners_name]), false));
     // Grace owns pike: she is the one looking, so nobody else is named.
     owned_by(Some(grace.actor), None).await;
-    assert_eq!(managers().await, json!([]));
+    assert_eq!(managers().await, (json!([]), false));
+
+    // AWD-261: another workspace's person or the workspace itself is said to
+    // be there, and never named, to someone who is only in this one.
+    let (elsewhere, stranger) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ($1, 'Elsewhere', $2)")
+        .bind(elsewhere)
+        .bind(format!("elsewhere-{}", elsewhere.simple()))
+        .execute(world.pool())
+        .await
+        .expect("another workspace");
+    sqlx::query("INSERT INTO actors (id, kind) VALUES ($1, 'human')")
+        .bind(stranger)
+        .execute(world.pool())
+        .await
+        .expect("someone in it");
+    sqlx::query(
+        "INSERT INTO users (id, actor_id, login_name, display_name) \
+         VALUES ($1, $1, $2, 'Not From Here')",
+    )
+    .bind(stranger)
+    .bind(format!("stranger-{}", stranger.simple()))
+    .execute(world.pool())
+    .await
+    .expect("their sign-in");
+    owned_by(None, Some(elsewhere)).await;
+    assert_eq!(managers().await, (json!([]), true));
+    owned_by(Some(stranger), None).await;
+    assert_eq!(managers().await, (json!([]), true));
+    owned_by(None, Some(world.organization)).await;
+    sqlx::query(
+        "INSERT INTO account_managers (account_id, manager_account_id, added_by_actor_id) \
+         VALUES ($1, $2, $3)",
+    )
+    .bind(pike)
+    .bind(stranger)
+    .bind(world.owner.actor)
+    .execute(world.pool())
+    .await
+    .expect("a named manager from elsewhere");
+    assert_eq!(managers().await, (json!([owners_name]), true));
 }
 
 /// Ruling R60 through the paths that hand an agent out. An agent added to

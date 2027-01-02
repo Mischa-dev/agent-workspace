@@ -1,14 +1,12 @@
-// Saved searches and jump-to (C2.26). A saved search is a query in the
+// Saved searches (C2.26). A saved search is a query in the
 // search grammar, each account's own in each workspace: `saved_search_list`
 // reads them and `saved_search_set` saves, renames, moves or removes one.
-// `place_search` finds places by name for the command menu.
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { callOp, opKey, opQuery, type OpInput, type OpOutput } from '../api/ops'
 import { useWorkspaceId } from '../app/workspace'
 
 export type SavedSearch = OpOutput<'saved_search_list'>['searches'][number]
-export type PlaceHit = OpOutput<'place_search'>['hits'][number]
 
 export function useSavedSearches(enabled = true) {
   const workspaceId = useWorkspaceId() ?? undefined
@@ -24,18 +22,6 @@ export function useSetSavedSearch() {
       queryClient.setQueryData(opKey('saved_search_list', {}, workspaceId), saved)
       return saved
     })
-}
-
-/** Places whose names match `typed`, once it is two characters or more. */
-export function usePlaceSearch(typed: string, enabled = true) {
-  const workspaceId = useWorkspaceId() ?? undefined
-  const q = typed.trim()
-  return useQuery({
-    ...opQuery('place_search', { q }, { workspaceId }),
-    enabled: enabled && Boolean(workspaceId) && q.length >= 2 && q.length <= 80,
-    staleTime: 15_000,
-    retry: false,
-  })
 }
 
 /** A short name for a query, for saving it: its first 80 characters. */

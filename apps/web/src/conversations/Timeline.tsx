@@ -669,12 +669,13 @@ function eventTone(kind: string) {
   return undefined
 }
 
-export function WorkerEventRow({ actor = 'Agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
+export function WorkerEventRow({ actor = 'The agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
   const label = eventLabel(event.kind)
-  const summary = event.summary.trim().replace(/\.$/, '').toLowerCase() === label.toLowerCase() ? '' : event.summary
+  // The icon already says what kind of step it was; the words say what happened.
   return (
-    <ActivityRow actor={actor} compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
-      <strong>{label}.</strong>{summary ? ` ${summary}` : null}
+    <ActivityRow compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
+      <span className="aw-event__who"><strong>{actor}</strong>{' · '}</span>
+      <span title={label}>{event.summary.trim() || label}</span>
     </ActivityRow>
   )
 }
@@ -745,11 +746,11 @@ function NotesFold({ children, entries }: { children: ReactNode; entries: readon
 }
 
 /**
- * An agent's work on one reply, folded into one box (AWD-338): its interim
- * messages, or a run's steps, the way a coding agent shows its work. Open
- * while it is the newest thing here, so it can be watched; once anything
- * follows (usually the answer), it closes on its own unless someone opened
- * or closed it by hand. A link to one of its messages opens it.
+ * A run's steps, folded into one box (AWD-338), the way a coding agent shows
+ * its work. Open while it is the newest thing here, so it can be watched;
+ * once anything follows, it closes on its own unless someone opened or
+ * closed it by hand. What an agent says to people is never in it: that is a
+ * message like any other (AWD-381).
  */
 function WorkFold({
   children,
@@ -762,16 +763,13 @@ function WorkFold({
   live: boolean
   name: string
 }) {
-  const location = useLocation()
-  const linked = entries.some((entry) => entry.message && location.hash === `#message-${entry.message.id}`)
-  const [chosen, setChosen] = useState<boolean | null>(linked ? true : null)
-  if (linked && chosen !== true) setChosen(true)
+  const [chosen, setChosen] = useState<boolean | null>(null)
   const open = chosen ?? live
   const first = entries[0]
   const last = entries[entries.length - 1]
   const from = formatTime(first.createdAt)
   const to = formatTime(last.createdAt)
-  const latest = last.message?.plainText.trim().split('\n')[0] ?? last.workerEvent?.summary ?? ''
+  const latest = last.workerEvent?.summary ?? ''
   return (
     <div className={open ? 'aw-work is-open' : 'aw-work'} data-part="agent-work">
       <button aria-expanded={open} className="aw-work__toggle" onClick={() => setChosen(!open)} type="button">
@@ -794,27 +792,8 @@ function WorkFold({
   )
 }
 
-/** Who a work fold's entry belongs to: the author of an interim message, or the run behind a step. */
-function workOwner(entry: ConversationTimelineEntry): string | null {
-  if (entry.message) return entry.message.interim && !entry.message.removed ? `message:${entry.message.author.id}` : null
-  if (entry.workerEvent) return `run:${entry.workerEvent.agentRunId}`
-  return null
-}
-
-/** How long after its last interim message an agent still reads as working. */
-const INTERIM_LIVE_MS = 10 * 60 * 1000
-
-/**
- * Whether the newest work fold is work going on: a run's steps while that
- * run is the active one, an agent's interim messages while the last is
- * recent (its answer ends the fold).
- */
-function stillWorking(run: { entries: ConversationTimelineEntry[]; work: string | null } | null, activeRunId: string | null): boolean {
-  if (!run?.work) return false
-  if (run.work.startsWith('run:')) return activeRunId !== null && run.work === `run:${activeRunId}`
-  const last = run.entries[run.entries.length - 1]
-  return Date.now() - new Date(last.createdAt).getTime() < INTERIM_LIVE_MS
-}
+/** The run behind a step, whose fold it goes in. */
+const workOwner = (entry: ConversationTimelineEntry) => entry.workerEvent?.agentRunId ?? null
 
 /** Day dividers, the New line and Slack-style grouping for a run of timeline entries. */
 export function TimelineEntries({
@@ -836,7 +815,7 @@ export function TimelineEntries({
   /** The run still working here, if any: only its steps show as work going on. */
   activeRunId?: string | null
   /** The name of the agent behind a run's events, by run id. */
-  agentName?: (agentRunId: string) => string
+  agentName?: (agentRunId: string) => string | undefined
   /** Where the entries are, for actions on a message such as hiding a link preview. */
   conversationId?: string
   entries: ConversationTimelineEntry[]
@@ -848,7 +827,7 @@ export function TimelineEntries({
    * mention you, are never folded.
    */
   foldNotes?: boolean
-  /** Fold an agent's interim messages and run steps into one box (layout part `talk.agent_work`). */
+  /** Fold a run's steps into one box (layout part `talk.agent_work`). */
   foldWork?: boolean
   /** Lines that stand among the messages by when they happened, oldest first. */
   notes?: readonly TimelineNote[]
@@ -876,11 +855,11 @@ export function TimelineEntries({
           {run.rows}
         </NotesFold>,
       )
-    } else if (run.entries.length === 1 && !first.message) {
+    } else if (run.entries.length === 1) {
       // One step on its own needs no box.
       rows.push(run.rows[0])
     } else {
-      const name = first.message?.author.displayName ?? (first.workerEvent ? agentName?.(first.workerEvent.agentRunId) : undefined) ?? 'The agent'
+      const name = (first.workerEvent ? agentName?.(first.workerEvent.agentRunId) : undefined) ?? 'The agent'
       rows.push(
         <WorkFold entries={run.entries} key={`work-${first.id}`} live={live} name={name}>
           {run.rows}
@@ -982,7 +961,7 @@ export function TimelineEntries({
   }
   placeNotes(Number.POSITIVE_INFINITY)
   // Work still going on is the newest thing here: it stays open to watch.
-  closeRun(stillWorking(run, activeRunId))
+  closeRun(activeRunId !== null && run?.work === activeRunId)
   return <>{rows}</>
 }
 

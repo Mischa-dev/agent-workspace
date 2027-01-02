@@ -301,7 +301,7 @@ export function MessagesPage() {
               Your first message starts the group.{agentsOn ? ' Agents answer when they’re asked or mentioned.' : ''}
             </ConversationIntro>
           ) : (
-            <ConversationIntro icon="compose" title="New message">
+            <ConversationIntro icon="compose" title="Who is this for?">
               Choose {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
             </ConversationIntro>
           )
@@ -360,7 +360,6 @@ export function AgentsPage() {
             </ButtonLink>
           ) : null
         }
-        icon="bot"
         title="Agents"
       />
       {overview.isError ? (
