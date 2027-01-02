@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Reply } from 'lucide-react'
 
 import { toastError } from '../app/mutations'
-import { IconButton, Menu, showToast, type MenuEntry } from '../ui'
+import { IconButton, Menu, actorKind, showToast, type MenuEntry } from '../ui'
 import { markConversationUnread, setMessageReaction } from './api'
 import { dropRemovedMessage, invalidateConversation, refreshMemoryCaches, setCachedReactions } from './liveMessages'
 import { MessageEditor, RemoveMessageDialog } from './MessageEditing'
@@ -14,6 +14,7 @@ import { applyReaction, reactionKey, type ReactionChoice } from './reactions'
 import { MessageKeys } from './MessageKeys'
 import { useMessageLater } from './useMessageLater'
 import { useProject } from '../projects/hooks'
+import { WakeChain } from './wakes/WakeChain'
 import type {
   ConversationActor,
   ConversationCapabilities,
@@ -76,6 +77,7 @@ export function useMessageActions({
   projectId,
   searchActors,
   searchWorkItems,
+  showsWakes = false,
   taskProject = false,
   viewerId,
 }: {
@@ -98,6 +100,8 @@ export function useMessageActions({
   projectId: string
   searchActors: (query: string) => Promise<ConversationActor[]>
   searchWorkItems?: (query: string) => Promise<ConversationWorkItemReference[]>
+  /** An agent's message offers what led to it (layout part `talk.wake_chain`). */
+  showsWakes?: boolean
   /** In a project with tasks: messages can become tasks. */
   taskProject?: boolean
   viewerId: string
@@ -106,6 +110,7 @@ export function useMessageActions({
   // The revision the editor opened at: saving over a newer one is a conflict.
   const [editing, setEditing] = useState<{ conversationId: string; messageId: string; revision: number } | null>(null)
   const [removing, setRemoving] = useState<ConversationMessage | null>(null)
+  const [wokenBy, setWokenBy] = useState<ConversationMessage | null>(null)
   const [history, setHistory] = useState<ConversationMessage | null>(null)
   const editorHome = useRef<HTMLDivElement | null>(null)
   // The latest reaction request per message: an older answer arriving late
@@ -244,6 +249,7 @@ export function useMessageActions({
         { label: 'Copy link', icon: 'link', onSelect: () => copyLink(message) },
       ],
       later.remindItems(message),
+      showsWakes && actorKind(message.author.kind) === 'agent' ? [{ label: 'What led to this', icon: 'branch', onSelect: () => setWokenBy(message) }] : [],
       canRemove(message) ? [{ label: 'Remove message…', icon: 'trash', danger: true, onSelect: () => setRemoving(message) }] : [],
     ]
     return groups
@@ -322,6 +328,9 @@ export function useMessageActions({
           onRemoved={removed}
           viewerId={viewerId}
         />
+      ) : null}
+      {wokenBy ? (
+        <WakeChain authorName={wokenBy.author.displayName} messageId={wokenBy.id} onClose={() => setWokenBy(null)} />
       ) : null}
       {history ? (
         <MessageHistoryDialog

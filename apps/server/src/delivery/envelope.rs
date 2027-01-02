@@ -132,7 +132,20 @@ pub fn envelope(
     if item.reason == Reason::Own {
         body["self"] = Value::Bool(true);
     }
+    if let Some(chain) = chain(event) {
+        body["chain"] = chain;
+    }
     body
+}
+
+/// What led to the event (AWD-394): the chain it is part of, as
+/// wake_chain_get reads it, and how many accounts were woken on the way,
+/// 0 for what a person set going. Nothing for an event from before it was
+/// kept.
+fn chain(event: &crate::events::LoggedEvent) -> Option<Value> {
+    event
+        .chain_id
+        .map(|id| json!({ "id": id, "depth": event.chain_depth.unwrap_or(0) }))
 }
 
 /// What the event is about: its payload (ids and small values only, by the
@@ -205,6 +218,9 @@ pub fn occurrence(item: &Delivered, delivery: &Connection, lookups: &Lookups) ->
     }
     if let Some(requester) = event.requested_by_account_id {
         about.insert("requestedBy".to_owned(), account(requester));
+    }
+    if let Some(chain) = chain(event) {
+        about.insert("chain".to_owned(), chain);
     }
     json!({
         "eventId": event_id(event.id),

@@ -20,6 +20,7 @@ import { useSidebarPlacement } from '../conversations/useSidebarPlacement'
 import { useHomeExperience } from '../experience/layout'
 import { ReplyStatusList } from '../conversations/ReplyStatus'
 import { StructuredComposer } from '../conversations/StructuredComposer'
+import { WakeChainNotice } from '../conversations/wakes/WakeChainNotice'
 import { AgentsAtWork } from '../conversations/AgentsAtWork'
 import { ThreadBoard } from '../conversations/threadBoard'
 import { ThreadChip } from '../conversations/ThreadChip'
@@ -182,7 +183,9 @@ export function DirectConversationPage() {
   const canPost = Boolean(valid && page?.capabilities.sendMessage && standingAllows)
   const startThread = (origin: { messageId: string; text: string; author: string }) => setThreadDialog({ conversationId, origin })
   const reply = useReplyTarget(conversationId, null)
+  const experience = useHomeExperience()
   const messageActions = useMessageActions({
+    showsWakes: experience.shows('talk.wake_chain'),
     projectId,
     onReply: reply.start,
     conversationId,
@@ -232,7 +235,6 @@ export function DirectConversationPage() {
   })
 
   // Starring it, or keeping it in a section you named (C2.9).
-  const experience = useHomeExperience()
   const placement = useSidebarPlacement(conversationId, experience.shows('talk.sidebar_sections'))
   const workFolded = experience.shows('talk.agent_work')
   const agents = useAgentTalk({
@@ -487,6 +489,7 @@ export function DirectConversationPage() {
           They’ll wait here until someone steps in.
         </Banner>
       ) : null}
+      <WakeChainNotice conversationId={conversationId} entries={entries} experience={experience} />
       <AlertsOffer key={`alerts:${conversationId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewerId)} />
       {!isGroup && standing.data ? <DmStandingBar conversationId={conversationId} name={title} standing={standing.data} /> : null}
       {canPost ? (

@@ -39,6 +39,7 @@ import { useSidebarPlacement } from './useSidebarPlacement'
 import { useMessageActions } from './MessageActions'
 import { useReplyTarget } from './replyTarget'
 import { StructuredComposer } from './StructuredComposer'
+import { WakeChainNotice } from './wakes/WakeChainNotice'
 import { AgentsAtWork } from './AgentsAtWork'
 import { ThreadBoard } from './threadBoard'
 import { ThreadChip } from './ThreadChip'
@@ -237,6 +238,7 @@ export function ChannelPage() {
 
   const reply = useReplyTarget(channelId, projectId)
   const messageActions = useMessageActions({
+    showsWakes: useProjectExperience(projectId).shows('talk.wake_chain'),
     projectId,
     onReply: reply.start,
     conversationId: channelId,
@@ -589,6 +591,7 @@ export function ChannelPage() {
         {typingShown ? <TypingNow conversationId={channelId} entries={entries} viewerId={viewer.actorId} /> : null}
         <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(channelId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
       </ConversationTimeline>
+      <WakeChainNotice conversationId={channelId} entries={entries} experience={tools.experience} />
       <AlertsOffer key={`alerts:${channelId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewer.actorId)} />
 
       {canPost ? (

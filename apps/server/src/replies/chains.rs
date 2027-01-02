@@ -9,8 +9,8 @@
 //! When two accounts have each been woken three times or more in one chain
 //! (`kernel::wakes::going_in_circles`), the conversation shows it. That
 //! changes nothing for them: it is for a person to look and, if they want,
-//! stop it. In a stopped chain nothing wakes anyone, by any route, and what
-//! was open is stopped as Stop does. It stays stopped until someone who took
+//! stop it. In a stopped chain nothing an account writes or hands over wakes
+//! anyone, and what was open is stopped as Stop does. It stays stopped until someone who took
 //! no turn in it lets it go on. What a person writes starts a chain of its
 //! own, so they never have to lift a stop to ask for something else.
 
@@ -87,6 +87,8 @@ pub(crate) struct WakeStep {
     pub guessed: bool,
     /// It did something about it: wrote, or changed something.
     pub acted: bool,
+    /// It was asked to answer and hasn't yet.
+    pub waiting: bool,
     #[schemars(with = "Option<String>")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<Uuid>,
@@ -173,6 +175,7 @@ struct PlaceRow {
     author_id: Option<Uuid>,
     excerpt: Option<String>,
     asked_because: Option<String>,
+    waiting: bool,
     task_id: Option<Uuid>,
     task_key: Option<String>,
     task_title: Option<String>,
@@ -205,6 +208,7 @@ async fn places(
                CASE WHEN message.removed_at IS NULL
                     THEN NULLIF(btrim(left(message.plain_text, $7)), '') END AS excerpt,
                request.asked_because,
+               COALESCE(request.status IN ('pending', 'claimed'), false) AS waiting,
                task.id AS task_id,
                space.project_key || '-' || task.number::text AS task_key,
                task.title AS task_title
@@ -325,6 +329,7 @@ fn step(wake: &Wake, place: Option<&PlaceRow>, people: &HashMap<Uuid, Worker>) -
         reason: None,
         guessed: false,
         acted: wake.acted,
+        waiting: false,
         conversation_id: None,
         conversation_name: None,
         conversation_kind: None,
@@ -347,6 +352,7 @@ fn step(wake: &Wake, place: Option<&PlaceRow>, people: &HashMap<Uuid, Worker>) -
         step.by.as_ref().map(|by| by.name.as_str()),
     ));
     step.guessed = wake.guessed;
+    step.waiting = place.waiting;
     step.task = match (
         place.task_id,
         place.space_id,
@@ -993,12 +999,11 @@ impl Operation for WakeChainStop {
         let workspace = call.ctx.workspace_id;
         let chain_id = input.chain_id.id();
         let tx = call.tx().await?;
-        let stop_id = sqlx::query_scalar::<_, Uuid>(
+        sqlx::query(
             "INSERT INTO chain_stops \
                  (id, workspace_id, chain_id, conversation_id, task_id, stopped_by) \
              VALUES ($1, $2, $3, $4, $5, $6) \
-             ON CONFLICT (chain_id) WHERE resumed_at IS NULL DO NOTHING \
-             RETURNING id",
+             ON CONFLICT (chain_id) WHERE resumed_at IS NULL DO NOTHING",
         )
         .bind(Uuid::now_v7())
         .bind(workspace)
@@ -1006,17 +1011,23 @@ impl Operation for WakeChainStop {
         .bind(place.conversation_id)
         .bind(place.task_id)
         .bind(actor)
-        .fetch_optional(&mut **tx)
+        .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
         let stopped = stop_open_requests(tx, actor, chain_id).await?;
-        if let Some(stop_id) = stop_id {
-            sqlx::query("UPDATE chain_stops SET request_ids = $2 WHERE id = $1")
-                .bind(stop_id)
-                .bind(&stopped)
-                .execute(&mut **tx)
-                .await
-                .map_err(AppError::from)?;
+        // Also where it was stopped already: what was asked by hand since is
+        // asked again with the rest.
+        if !stopped.is_empty() {
+            sqlx::query(
+                "UPDATE chain_stops SET request_ids = (request_ids || $2)[1:$3] \
+                 WHERE chain_id = $1 AND resumed_at IS NULL",
+            )
+            .bind(chain_id)
+            .bind(&stopped)
+            .bind(i32::try_from(MOST_STOPPED).unwrap_or(i32::MAX))
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
         }
         if let Some(conversation) = place.conversation_id {
             // A casual room's round ends with it: nobody else is told to

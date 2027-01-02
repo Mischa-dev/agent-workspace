@@ -37,6 +37,7 @@ import { OriginMessage } from '../conversations/OriginMessage'
 import { useConversationTools } from '../later/useConversationTools'
 import { PinnedBar } from '../memory/ConversationMemory'
 import { LazyMakePageDialog } from '../memory/LazyMakePageDialog'
+import { WakeChainNotice } from '../conversations/wakes/WakeChainNotice'
 import { HeardBy, ReplyStatusList } from '../conversations/ReplyStatus'
 import { answeringHere, currentReplyRequests } from '../conversations/replyStatusModel'
 import {
@@ -207,6 +208,7 @@ export function ThreadPage() {
   const reply = useReplyTarget(threadId, verifiedTimeline?.conversation.parentKind === 'channel' ? projectId : null)
   const startReply = reply.start
   const messageActions = useMessageActions({
+    showsWakes: useProjectExperience(projectId).shows('talk.wake_chain'),
     projectId,
     // A reply is written in the message composer, so Reply switches to it
     // from the Run composer.
@@ -536,6 +538,7 @@ export function ThreadPage() {
           </div>
         ) : null}
       </ConversationTimeline>
+      <WakeChainNotice conversationId={threadId} entries={entries} experience={tools.experience} />
       <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(replyRequests ?? [], entries, viewer.actorId)} />
 
       {mode === 'message' && canMessage ? (

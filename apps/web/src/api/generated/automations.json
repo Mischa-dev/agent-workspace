@@ -1674,6 +1674,18 @@
     "title": "Change a view"
   },
   {
+    "kind": "change",
+    "module": "messages",
+    "name": "wake_chain_resume",
+    "title": "Let stopped agents go on"
+  },
+  {
+    "kind": "change",
+    "module": "messages",
+    "name": "wake_chain_stop",
+    "title": "Stop agents waking each other"
+  },
+  {
     "kind": "create",
     "module": "whiteboards",
     "name": "whiteboard_ask",

@@ -517,6 +517,19 @@ fn payload_schema(event: &Offered) -> Value {
     let mut asked = account;
     asked["description"] = json!("Who it was done for, when not the actor.");
     properties.insert("requestedBy".to_owned(), asked);
+    properties.insert(
+        "chain".to_owned(),
+        json!({
+            "type": "object",
+            "description": "What led to it: the chain it is part of, for wake_chain_get, and how \
+                many accounts were woken on the way. 0 is what a person set going.",
+            "properties": {
+                "id": { "type": "string" },
+                "depth": { "type": "integer" },
+            },
+            "required": ["id", "depth"],
+        }),
+    );
     required.extend(["workspace", "recipient", "reason"]);
     json!({
         "type": "object",

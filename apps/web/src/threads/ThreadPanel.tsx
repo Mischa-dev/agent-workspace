@@ -12,6 +12,8 @@ import { useMessageActions } from '../conversations/MessageActions'
 import { useReplyTarget } from '../conversations/replyTarget'
 import { OriginMessage } from '../conversations/OriginMessage'
 import { RevealInThread } from '../conversations/quotedMessage'
+import { useProjectExperience } from '../experience/layout'
+import { WakeChainNotice } from '../conversations/wakes/WakeChainNotice'
 import { HeardBy } from '../conversations/ReplyStatus'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { ThreadStatusButton } from '../conversations/threadBoard'
@@ -135,6 +137,7 @@ export function ThreadPanel({
   const threadHref = spaceHref(projectId, `/threads/${encodeURIComponent(threadId)}`)
   const reply = useReplyTarget(threadId, searchWorkItems ? projectId : null)
   const messageActions = useMessageActions({
+    showsWakes: useProjectExperience(projectId).shows('talk.wake_chain'),
     projectId,
     onReply: reply.start,
     conversationId: threadId,
@@ -333,6 +336,7 @@ export function ThreadPanel({
           </div>
         ) : null}
       </ConversationTimeline>
+      <WakeChainNotice conversationId={threadId} entries={entries} experience={tools.experience} />
       <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(timeline?.replyRequests ?? [], entries, viewer.actorId)} />
       {canPost ? (
         <StructuredComposer
