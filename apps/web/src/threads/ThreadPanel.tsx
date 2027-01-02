@@ -343,7 +343,7 @@ export function ThreadPanel({
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
           onSubmit={agents.submit}
-          toolbar={agents.toolbar}
+          modes={agents.modes}
           whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder="Reply in thread"

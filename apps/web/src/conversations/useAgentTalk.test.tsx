@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
 import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ReplyRequest } from './types'
+import { SendModesBar } from './SendModes'
 import { useAgentTalk } from './useAgentTalk'
 
 vi.mock('./api', () => ({ stopReplyRequest: vi.fn(() => Promise.resolve({})) }))
@@ -84,7 +85,7 @@ function Chat({ entries = NONE, replies = [], questions = [], send = vi.fn(), ..
         <div key={note.id}>{note.node}</div>
       ))}
       {talk.live}
-      {talk.toolbar}
+      {talk.modes ? <SendModesBar modes={talk.modes} /> : null}
       <p>{[...talk.requestsByMessage.keys()].join() || 'no status lines'}</p>
       <button onClick={() => void talk.submit({ ...written, whileWorking: talk.whileWorking }).catch(() => undefined)} type="button">Send it</button>
       <button onClick={() => void talk.submit(written, 'queue')} type="button">Send the waiting one</button>
@@ -113,6 +114,17 @@ describe('useAgentTalk', () => {
     expect(screen.getByText('Read the notes')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Stop Rook' }))
     expect(stopReplyRequest).toHaveBeenCalledWith('r-1')
+  })
+
+  it('is one row with one Stop for an agent that answers several messages at once', async () => {
+    const first = answering({ draft: null, progressAt: new Date().toISOString() })
+    const second = answering({ id: 'r-2', messageId: 'm-2', followsRequestId: 'r-1', draft: 'On the second one', progress: null, steps: [], stepCount: 0 })
+    show(<Chat replies={[second, first]} />)
+    const row = screen.getByRole('article', { name: 'Rook is answering' })
+    expect(row).toHaveTextContent('Reading the logs')
+    expect(row).toHaveTextContent('On the second one')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Rook' }))
+    await waitFor(() => expect(vi.mocked(stopReplyRequest).mock.calls.map(([id]) => id).sort()).toEqual(['r-1', 'r-2']))
   })
 
   it('writes an answer where it will be posted, and keeps one that names nobody to its line until there are words', () => {

@@ -522,13 +522,15 @@ class PluginTest(PluginCase):
         # What they said comes as another turn for the same request.
         second = self.adapter.handled[-1]
         self.assertIsNot(second, first)
-        self.assertEqual((second.message_id, second.source), ("r1", first.source))
+        # Under an id of its own: newer Hermes refuses a second text for one it has.
+        self.assertEqual((second.message_id, second.source), ("r1#1", first.source))
         self.assertIn("The disk was full.", second.text)
         await self.adapter.on_processing_start(second)
         await self.adapter.send(CONVERSATION, "It fills up again on Sunday.")
         await self.adapter.on_processing_complete(second, Outcome.SUCCESS)
         await self.adapter._again
         third = self.adapter.handled[-1]
+        self.assertEqual(third.message_id, "r1#2")
         self.assertIn("I freed it.", third.text)
         await self.adapter.on_processing_start(third)
         await self.adapter.send(CONVERSATION, "The logs fill it again by Sunday.")
