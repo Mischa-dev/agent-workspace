@@ -40,6 +40,8 @@ describe('settings addresses', () => {
   it.each([
     ['/settings/workspace/run-defaults', '/w/mischa/settings/runs#defaults'],
     ['/settings/workspace/ai', '/w/mischa/settings/runs#suggestions'],
+    ['/settings/workspace/modules', '/w/mischa/settings/features'],
+    ['/settings/workspace/layout', '/w/mischa/settings/features#layout'],
     [`/settings/projects/${projectBId}/environments`, `/w/mischa/settings/spaces/${projectBId}/runs#environments`],
     [`/settings/projects/${projectBId}/ai`, `/w/mischa/settings/spaces/${projectBId}/runs#suggestions`],
     // A link to one setting keeps pointing at it.

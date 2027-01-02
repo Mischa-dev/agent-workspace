@@ -163,8 +163,8 @@ var(--shadow-focus)`. Never remove an outline without drawing one of these.
 ## Layout
 
 One sidebar (264px, or 72px narrowed to its icons) on every page. At its top
-are the five places everything belongs to: Home, Chats, Tasks, Docs and Agents
-(`shell/places.ts`). Then your projects by name, each unfolding to its tasks,
+are the five places everything belongs to: Home, Chats, All my tasks, All docs
+and Agents (`shell/places.ts`). Then your projects by name, each unfolding to its tasks,
 docs and channels, and the people and agents you talk to. Where a place holds
 more than one page, they are tabs over the page (`PlaceTabs`), not more rows.
 Whatever has no row of its own is in the project's menu, so nothing is out of

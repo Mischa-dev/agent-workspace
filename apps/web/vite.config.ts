@@ -50,7 +50,8 @@ function excalidrawAssets(): Plugin {
 // [pattern, module] claims, in module and then manifest order;
 // `virtual:modules/switchable` the modules that can be off, and
 // `virtual:modules/thing-owners` the module declaring each kind of thing,
-// `virtual:modules/names` each module's name. One module per kind, so the
+// `virtual:modules/names` each module's name and `virtual:modules/places` its own
+// place in a project. One module per kind, so the
 // first page load doesn't carry the palette's or Home's claims.
 const SLOT_KINDS = ['pages', 'parts', 'sidebar', 'home', 'settings', 'palette', 'shortcuts', 'slash', 'setup'] as const
 const manifestsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'modules')
@@ -62,6 +63,7 @@ type Manifest = {
   switchable?: boolean
   slots?: Record<string, Array<string | SlashEntry> | undefined>
   things?: Array<{ kind: string }>
+  place?: string
 }
 
 const claimOf = (entry: string | SlashEntry) => (typeof entry === 'string' ? entry : entry.name)
@@ -100,6 +102,10 @@ function moduleProjections(): Plugin {
           (manifest.slots?.slash ?? []).flatMap((entry) => (typeof entry === 'string' ? [] : [{ ...entry, module: id }])),
         )
         return `export default ${JSON.stringify(commands)}`
+      }
+      if (what === 'places') {
+        // Each module's own place in a project, a layout part (AWD-383).
+        return `export default ${JSON.stringify(Object.fromEntries(manifests.flatMap(({ id, manifest }) => (manifest.place ? [[id, manifest.place]] : []))))}`
       }
       if (what === 'names') {
         return `export default ${JSON.stringify(Object.fromEntries(manifests.map(({ id, manifest }) => [id, manifest.name ?? id])))}`

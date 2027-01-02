@@ -5,7 +5,7 @@ import { callOp, opKey, opPrefix, type OpOutput } from '../../api/ops'
 import { Button, ConfirmDialog, ErrorState, ListSkeleton, Row, RowList, StatusChip, describeError, showToast } from '../../ui'
 import { refreshAfterTemplate, removeTemplate } from '../../workspace-templates/api'
 
-// M1.11: Settings › Modules › Available. What the directory offers this
+// M1.11: Settings › Features › Add-ons. What the directory offers this
 // workspace (built in, the server's folder and lists, the workspace's own
 // lists and saved templates), installed after a preview of what it does.
 // An entry that couldn't be read shows why.
