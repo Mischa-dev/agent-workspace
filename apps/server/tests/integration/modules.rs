@@ -377,6 +377,28 @@ async fn roles_narrow_modules_and_never_widen_them() {
     let tools = listed_tools(app, &bea_app, &session).await;
     assert!(!tools.contains(&"run_start".to_owned()), "{tools:?}");
     assert!(tools.contains(&"task_list".to_owned()), "{tools:?}");
+    // Questions aren't part of Runs: her app still asks for her, where her
+    // role may ask at all.
+    let ask =
+        |title: &str| json!({"spaceId": work, "title": title, "audience": {"roles": ["owner"]}});
+    let asked = tool(app, &bea_app, &session, "request_create", ask("Ship it?")).await;
+    assert_eq!(asked["outcome"], "ok", "{asked}");
+    let without_asking = strings(&member["permissions"])
+        .into_iter()
+        .filter(|key| key != "requests.raise")
+        .collect::<Vec<_>>();
+    let (status, made) = setup
+        .browser
+        .op_in(
+            app,
+            setup.organization_id,
+            "role_update",
+            json!({"role": made["id"], "permissions": without_asking, "expectedVersion": made["version"]}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}: {made}");
+    let refused = tool(app, &bea_app, &session, "request_create", ask("And now?")).await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
     let refused = tool(
         app,
         &bea_app,
