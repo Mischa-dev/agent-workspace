@@ -12,7 +12,9 @@ export function withNewest<P extends Page>(held: InfiniteData<P, number | null>,
   const [first, ...older] = held.pages
   const edge = fresh.nextBefore ?? null
   const newest = first?.entries[0]?.position
-  if (edge === null || newest === undefined || newest < edge) return { pages: [fresh], pageParams: [null] }
+  // A first page with nothing to show can still have older ones below it.
+  const apart = newest === undefined ? !older.length : edge !== null && newest < edge
+  if (edge === null || apart) return { pages: [fresh], pageParams: [null] }
   // Where the first page ended: the next one begins just below it.
   const end = first.nextBefore ?? null
   if (!older.length && end !== null && edge <= end) return { pages: [fresh], pageParams: [null] }
