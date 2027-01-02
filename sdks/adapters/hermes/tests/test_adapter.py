@@ -475,6 +475,38 @@ class PluginTest(PluginCase):
                 await self.adapter.on_processing_complete(self.adapter.handled[number], Outcome.SUCCESS)
                 self.assertEqual(self.closed_with(), (sends, [adapter_module._RESTARTED]))
 
+    async def test_hermes_words_for_a_turn_that_never_began_are_dropped_in_its_language(self):
+        words = "⚠️ Tu mensaje se interrumpió antes de empezar. Envíalo de nuevo."
+        i18n = types.ModuleType("agent.i18n")
+        i18n.t = lambda key, **_: words if key == "gateway.errors.interrupted_before_start" else key
+        agent = types.ModuleType("agent")
+        agent.i18n = i18n
+        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        with mock.patch.dict(sys.modules, {"agent": agent, "agent.i18n": i18n}):
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+            await self.adapter.send(CONVERSATION, words)
+            await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+            self.assertEqual(self.closed_with(), ([], [adapter_module._RESTARTED]))
+            # After a /stop, with no restart, they are still said.
+            self.workspace.calls.clear()
+            runner._draining = False
+            await self.hear(reply_event("reply.requested", "r2", "e2"))
+            await self.adapter.send(CONVERSATION, words)
+            await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.SUCCESS)
+            self.assertEqual(self.closed_with(), ([(words, True)], []))
+
+    async def test_half_an_answer_to_a_retry_is_not_the_answer(self):
+        # Hermes runs the earlier question again; the event still says /retry.
+        self.workspace.texts["r1"] = "/retry"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual(self.adapter.handled[0].text, "/retry")
+        await self.adapter.send(CONVERSATION, "The three causes are first, the")
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(
+            self.closed_with(), ([("The three causes are first, the", False)], [adapter_module._RESTARTED])
+        )
+
     async def test_a_restart_gives_back_what_was_steered_into_the_turn_too(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.hear(reply_event("reply.requested", "r2", "e2"))

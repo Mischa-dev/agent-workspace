@@ -82,8 +82,10 @@ HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
 _NO_HOME = "📬 No home channel is set"
 _BROKE = re.compile(r"Sorry, I encountered an unexpected error\.(.*?)\s*Try again or use /reset\b", re.DOTALL)
 # What Hermes gives as the answer of a turn it interrupted before the model said
-# anything (agent/conversation_loop.py).
+# anything (agent/conversation_loop.py), and newer Hermes's words, in whichever
+# language it speaks, for one it interrupted before it began.
 _INTERRUPTED = re.compile(r"\s*Operation interrupted\b[^\n]*\s*")
+_INTERRUPTED_BEFORE = "gateway.errors.interrupted_before_start"
 # Why a request comes back when Hermes restarts in the middle of it. Hermes
 # picks some of these turns up again by itself.
 _RESTARTED = "Restarted before it finished. It may carry on by itself; if not, ask again."
@@ -911,7 +913,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if self._hears_tools and _progress_sender():
             # Tool lines and "still working": the status line says it.
             return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
-        if (_INTERRUPTED.fullmatch(content) or _failure(content)) and _gateway_is_stopping(self):
+        if _gateway_is_stopping(self) and (_interrupted(content) or _failure(content)):
             # Its words for a turn the restart cut off: the request says so.
             return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         return await self._post(chat_id, content, metadata=metadata)
@@ -1687,8 +1689,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.reporting is not None and not held.reporting.done():
             # The last steps go before the answer they fold into.
             await asyncio.wait([held.reporting], timeout=5)
-        if cut_off and outcome_name == "success" and held.pending is not None and self._is_own_answer(held, event):
-            cut_off = False  # such as /restart itself: asking again would restart again
+        if cut_off and outcome_name == "success" and held.pending is not None and _asks_restart(held, event):
+            cut_off = False  # asking again would restart again
         if held.pending is None and held.last_said:
             # Nothing came after the last thing said: that was the answer.
             held.pending, held.pending_id = held.last_said, _client_id()
@@ -1756,12 +1758,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         for turn in inner:
             turn.parent = None
             await self._close(turn, turn.outcome or outcome_name)
-
-    @staticmethod
-    def _is_own_answer(held: Held, event: Optional[MessageEvent]) -> bool:
-        """Whether Hermes answered a command itself, all at once. Where it ran
-        the model on one, a prompt stands where the command was."""
-        return held.command and event is not None and _is_command(event.text or "")
 
     def _joined(self, turn: Held) -> list:
         """The follow-ups Hermes steered into this turn: handed over while it
@@ -2079,6 +2075,25 @@ def _failure(text: Optional[str]) -> str:
         return ""
     hint = " ".join(found.group(1).split())
     return f"Hermes hit an error. {hint or 'What went wrong is in its log, on the computer it runs on.'}"
+
+
+def _interrupted(text: str) -> bool:
+    """Whether Hermes's text only says that a turn was interrupted."""
+    if _INTERRUPTED.fullmatch(text):
+        return True
+    try:
+        from agent.i18n import t
+
+        return text.strip() == t(_INTERRUPTED_BEFORE).strip()
+    except Exception:  # noqa: BLE001  (an older Hermes: it has no such words)
+        return False
+
+
+def _asks_restart(held: Held, event: Optional[MessageEvent]) -> bool:
+    """Whether the turn is /restart itself. No other command counts: /retry,
+    for one, runs the model and still reads /retry when it ends."""
+    words = ((event.text if event is not None else "") or "").split(None, 1)
+    return held.command and bool(words) and words[0].lower() == "/restart"
 
 
 def _gateway_is_stopping(adapter: Any) -> bool:
