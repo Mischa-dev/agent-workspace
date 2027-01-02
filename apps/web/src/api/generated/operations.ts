@@ -1152,7 +1152,7 @@ export type WakeDelivery = { at?: string | null; attempts: number; expected: boo
 
 export type WakeOutcome = { at?: string | null; state: string }
 
-export type WakeStep = { account?: Worker | null; acted: boolean; at: string; becauseOf?: string | null; by?: Worker | null; chainId: string; conversationId?: string | null; conversationKind?: string | null; conversationName?: string | null; eventId: string; excerpt?: string | null; guessed: boolean; hidden: boolean; href?: string | null; messageId?: string | null; reason?: string | null; task?: WorkedTask | null }
+export type WakeStep = { account?: Worker | null; acted: boolean; at: string; becauseOf?: string | null; by?: Worker | null; chainId: string; conversationId?: string | null; conversationKind?: string | null; conversationName?: string | null; eventId: string; excerpt?: string | null; guessed: boolean; hidden: boolean; href?: string | null; messageId?: string | null; reason?: string | null; task?: WorkedTask | null; waiting: boolean }
 
 export type WakeView = { account: WakeAccount; askedBy?: WakeAccount | null; at: string; claim: WakeClaim; delivery: WakeDelivery; eventId: string; kind: string; outcome: WakeOutcome }
 

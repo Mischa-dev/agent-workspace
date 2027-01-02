@@ -23517,6 +23517,10 @@
                 "type": "null"
               }
             ]
+          },
+          "waiting": {
+            "description": "It was asked to answer and hasn't yet.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -23525,7 +23529,8 @@
           "at",
           "hidden",
           "guessed",
-          "acted"
+          "acted",
+          "waiting"
         ],
         "type": "object"
       },
