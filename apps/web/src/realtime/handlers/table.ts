@@ -2,6 +2,7 @@ import type { RealtimeEnvelope } from '../realtimeModel'
 import { conversationHandlers } from './conversations'
 import { linkHandlers } from './links'
 import { moduleHandlers } from './modules'
+import { opportunityHandlers } from './opportunities'
 import { outsideDataHandlers } from './outsideData'
 import { peopleHandlers } from './people'
 import { runHandlers } from './runs'
@@ -20,6 +21,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   ...peopleHandlers,
   ...outsideDataHandlers,
   ...moduleHandlers,
+  ...opportunityHandlers,
   ...linkHandlers,
 }
 

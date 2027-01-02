@@ -692,10 +692,11 @@ async fn not_spaces(connection: &mut PgConnection, workspace: Uuid) -> Result<Ve
 }
 
 /// `hidden`: DMs and groups in workspace `$1` (and threads in them), their
-/// messages, and the projects that are not spaces (the array parameter
-/// [`with_hidden`] names). No line of the
-/// archive may name one (R20). A read-only snapshot can't fill a table, so
-/// each query that needs it carries it.
+/// messages, the projects that are not spaces (the array parameter
+/// [`with_hidden`] names), and private opportunities, which are kept to the
+/// people in them as a DM is, with the requests kept to those they name. No
+/// line of the archive may name one (R20). A read-only snapshot can't fill a
+/// table, so each query that needs it carries it.
 const HIDDEN: &str = r#"
     -- visibility: these rows are left out of an export, never shown
     RECURSIVE direct AS (
@@ -723,6 +724,10 @@ const HIDDEN: &str = r#"
         SELECT message.id FROM messages message JOIN direct ON message.conversation_id = direct.id
         UNION
         SELECT unnest(NOT_SPACES::uuid[])
+        UNION
+        SELECT id FROM opportunities WHERE workspace_id = $1 AND private
+        UNION
+        SELECT id FROM requests WHERE workspace_id = $1 AND only_addressed
     )
 "#;
 
@@ -927,10 +932,16 @@ async fn left_out(
         .flat_map(|declaration| declaration.kinds.iter())
         .filter_map(|kind| tables::tenant_column(kind.table).map(|column| (kind.table, column)))
         .collect::<HashMap<_, _>>();
-    let mut tables_left_out: HashSet<String> = ["conversations", "messages", "projects"]
-        .into_iter()
-        .map(ToOwned::to_owned)
-        .collect();
+    let mut tables_left_out: HashSet<String> = [
+        "conversations",
+        "messages",
+        "projects",
+        "opportunities",
+        "requests",
+    ]
+    .into_iter()
+    .map(ToOwned::to_owned)
+    .collect();
     let with_id = sqlx::query_scalar::<_, String>(
         "SELECT table_name::text FROM information_schema.columns \
          WHERE table_schema = current_schema() AND column_name = 'id' AND data_type = 'uuid'",

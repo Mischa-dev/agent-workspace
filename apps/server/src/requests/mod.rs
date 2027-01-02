@@ -629,6 +629,19 @@ pub async fn withdraw_about(
     Ok(())
 }
 
+/// Keeps a request just opened to its raiser and the accounts it names:
+/// nobody else in its space sees it. Call it before it is announced.
+pub async fn keep_to_addressed(
+    transaction: &mut Transaction<'_, Postgres>,
+    request_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE requests SET only_addressed = true WHERE id = $1")
+        .bind(request_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// A run finished: what it still asked for is withdrawn.
 pub async fn withdraw_for_run(
     transaction: &mut Transaction<'_, Postgres>,

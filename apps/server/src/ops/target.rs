@@ -172,6 +172,13 @@ const KINDS: &[(&str, &str)] = &[
            AND (dashboard.owner_actor_id IS NULL OR dashboard.owner_actor_id = $2) \
            AND doc_open_to(dashboard.id, $2)",
     ),
+    // An opportunity: one the caller may see (a private one only by who
+    // recorded it, its holder and who it is for).
+    (
+        "opportunity",
+        "SELECT o.workspace_id, o.space_id FROM opportunities o \
+         WHERE o.id = $1 AND opportunity_open_to(o, $2)",
+    ),
     // Outside data (T1.34): a connection, and a saved query. Who sees which
     // is the operation's to say (data.connect, or a shared query).
     (
@@ -521,6 +528,7 @@ const PRIVATE_KINDS: &[&str] = &[
     "file",
     "link_attachment",
     "run",
+    "opportunity",
     // What an agent says and does while it answers in a conversation.
     "reply_request_seen",
 ];
@@ -561,14 +569,16 @@ async fn thing(
             return Err(OpError::not_found(what_of(kind)));
         }
     }
-    // What was asked in a conversation is as private as the conversation.
+    // What was asked in a conversation is as private as the conversation,
+    // and one kept to those it names is theirs.
     if kind == "request"
         && let Some(requester) = crate::replies::asker::read_bound(&mut *connection, viewer)
             .await
             .map_err(|error| OpError::logged("locate", &error))?
     {
         let hidden = sqlx::query_scalar::<_, bool>(
-            "SELECT conversation_id IS NOT NULL AND NOT conversation_visible_to(conversation_id, $2) \
+            "SELECT (conversation_id IS NOT NULL AND NOT conversation_visible_to(conversation_id, $2)) \
+                    OR (only_addressed AND NOT request_visible_to(id, $2)) \
              FROM requests WHERE id = $1",
         )
         .bind(id)

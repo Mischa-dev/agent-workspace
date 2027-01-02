@@ -220,6 +220,8 @@ describe('per-event handlers', () => {
     const membership = await replay(event('space.member.changed', { projectId: P, actorId: WS, version: 2 }))
     expect(membership).toContain('sheet list')
     expect(membership).toContain('direct')
+    const touches = touchesFor(event('space.member.changed', { projectId: P }), cacheContext(new QueryClient()))
+    expect(touches.map((touch) => touch.id)).toContain('op:space_member_list')
     expect(membership).not.toContain('other sidebar')
   })
 

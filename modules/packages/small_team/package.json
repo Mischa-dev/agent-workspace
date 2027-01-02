@@ -13,7 +13,8 @@
         "off": [
           "code",
           "runs",
-          "agent_home"
+          "agent_home",
+          "opportunities"
         ]
       }
     },
