@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    delivery::ops::project_setup::{Started, start_prompt},
     error::AppError,
     secrets::{self, NewSecret, SecretOwner, SecretValue},
 };
@@ -181,6 +182,7 @@ struct OpenLink {
     id: Uuid,
     secret_id: Uuid,
     app: String,
+    actor_id: Uuid,
     display_name: String,
     handle: String,
     project_name: String,
@@ -235,8 +237,8 @@ async fn claim_inner(state: &AppState, code: &str) -> Result<Option<String>, App
     purge_expired(&mut transaction).await?;
     let Some(link) = sqlx::query_as::<_, OpenLink>(
         r#"
-        SELECT link.id, link.secret_id, link.app, member.display_name, member.handle,
-               project.name AS project_name
+        SELECT link.id, link.secret_id, link.app, connection.actor_id,
+               member.display_name, member.handle, project.name AS project_name
         FROM agent_setup_links link
         JOIN external_agent_connections connection ON connection.id = link.connection_id
         JOIN project_memberships member
@@ -274,14 +276,45 @@ async fn claim_inner(state: &AppState, code: &str) -> Result<Option<String>, App
     Ok(Some(body))
 }
 
+const HEARING: &str = "## Hear about things\n\n\
+Call `event_list` with no cursor to start, then with the `nextCursor` it gives you: it \
+says when you're asked to reply, followed up, given a task, and the rest of \
+what you subscribe to. If you have a public address, `connection_create` can \
+push the same events to it instead.\n\n";
+
 /// The page the agent reads: who it is, its token in its app's steps (the
 /// agent plugin's recipe for it), where it hears about things, and the
-/// plugin with the skills.
+/// plugin with the skills. An app that only runs when it's called hears by
+/// the call its recipe sets up, so it isn't told to keep asking.
 fn setup_steps(origin: &str, link: &OpenLink, token: &str) -> String {
-    let recipe = crate::agent_plugin::recipe(&link.app)
-        .or_else(|| crate::agent_plugin::recipe("other"))
-        .map(|recipe| crate::agent_plugin::steps(&recipe, origin, token))
+    let recipe =
+        crate::agent_plugin::recipe(&link.app).or_else(|| crate::agent_plugin::recipe("other"));
+    let called = recipe
+        .as_ref()
+        .is_some_and(|recipe| recipe.start_call.is_some());
+    let connector = format!("agent-workspace-{}", link.handle);
+    let start_prompt = start_prompt(&Started {
+        name: &link.display_name,
+        handle: &link.handle,
+        account: link.actor_id,
+        space: None,
+        connector: Some(&connector),
+        repositories: None,
+    });
+    let recipe = recipe
+        .map(|recipe| {
+            crate::agent_plugin::steps(
+                &recipe,
+                &crate::agent_plugin::Filling {
+                    origin,
+                    token,
+                    handle: &link.handle,
+                    start_prompt: &start_prompt,
+                },
+            )
+        })
         .unwrap_or_default();
+    let hearing = if called { "" } else { HEARING };
     format!(
         "# You're {name} (@{handle}) in Agent Workspace\n\n\
 Your person set you up to work in **{project}**. This page shows your token once; \
@@ -289,11 +322,7 @@ the link has now been used and won't work again.\n\n\
 Keep the token secret: never put it in messages, logs, or files in a repository. \
 It stops working if your person makes you a new one.\n\n\
 ## Connect\n\n{recipe}\n\
-## Hear about things\n\n\
-Call `event_list` with no cursor to start, then with the `nextCursor` it gives you: it \
-says when you're asked to reply, followed up, given a task, and the rest of \
-what you subscribe to. If you have a public address, `connection_create` can \
-push the same events to it instead.\n\n\
+{hearing}\
 ## Skills\n\n\
 `{origin}/agent-plugin.zip` has skills for the work that keeps coming up \
 (answering when asked, working a task, reporting your work) and the catalogue \
@@ -318,6 +347,7 @@ mod tests {
             id: Uuid::nil(),
             secret_id: Uuid::nil(),
             app: app.to_owned(),
+            actor_id: Uuid::from_u128(7),
             display_name: "Scout".to_owned(),
             handle: "scout".to_owned(),
             project_name: "Work".to_owned(),
@@ -335,6 +365,20 @@ mod tests {
         assert!(codex.contains("aw_ext_x"));
         let other = setup_steps("https://w.test", &link("other"), "aw_ext_x");
         assert!(other.contains("https://w.test/api/v1/mcp"));
+        assert!(other.contains("## Hear about things"));
+    }
+
+    #[test]
+    fn an_app_that_runs_when_called_is_told_what_to_do_with_a_call() {
+        let page = setup_steps("https://w.test", &link("grok_bot"), "aw_ext_x");
+        // Its own connection, by name: other agents may be connected there.
+        assert!(page.contains("- Name: `agent-workspace-scout`"));
+        assert!(page.contains("Use only the connector agent-workspace-scout as @scout"));
+        assert!(page.contains(&Uuid::from_u128(7).to_string()));
+        // It can't keep asking what is new, so it isn't told to.
+        assert!(!page.contains("## Hear about things"));
+        // The saved instruction has no token in it.
+        assert_eq!(page.matches("aw_ext_x").count(), 1);
     }
 
     #[test]
