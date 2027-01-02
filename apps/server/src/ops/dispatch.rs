@@ -1062,15 +1062,16 @@ async fn pipeline(
     // check runs before the call's transaction opens: it takes a connection
     // of its own, and none is held while it waits for one.
     let mut guard_hold = None;
-    if writes && !request.preview {
-        if let Some((key, scope, hash)) = keyed.as_ref() {
-            let finished = crate::db::scoped_one(&state.pool, async |connection| {
-                idempotency::finished(connection, ctx.caller.account_id, scope, key, *hash).await
-            })
-            .await?;
-            if let Some(finished) = finished {
-                return Ok(replay(finished));
-            }
+    if writes
+        && !request.preview
+        && let Some((key, scope, hash)) = keyed.as_ref()
+    {
+        let finished = crate::db::scoped_one(&state.pool, async |connection| {
+            idempotency::finished(connection, ctx.caller.account_id, scope, key, *hash).await
+        })
+        .await?;
+        if let Some(finished) = finished {
+            return Ok(replay(finished));
         }
     }
     if writes && op.guarded && !request.preview {

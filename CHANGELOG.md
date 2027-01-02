@@ -19,7 +19,7 @@ an open source licence.
   notes that only they, and whoever they let in, can read: no owner or admin
   role opens them, and they are in no search, export or event. Forgetting a
   note deletes it (a database backup keeps it until the backup itself goes).
-  It is off in every workspace you already have: turn it on in
+  It is off in every workspace you already have: turn on **Private notes** in
   Settings › Features.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,

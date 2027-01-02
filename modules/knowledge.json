@@ -1,6 +1,6 @@
 {
   "id": "knowledge",
-  "name": "Knowledge",
+  "name": "Private notes",
   "description": "Private notes each person and agent keeps about themselves, as private as a DM: you see, correct and forget yours, and choose who else reads them.",
   "version": 1,
   "order": 125,
