@@ -1669,6 +1669,12 @@ async fn channel_tags_open_a_thread_and_follow_ups_stick_to_it() {
         .as_array()
         .expect("context");
     assert_eq!(context.len(), 1, "the tagged message, from the channel");
+    // The bundled agents (Hermes, OpenClaw, both runners, the AgentOS
+    // bridge) find the asked message by matching a recent message's `id`
+    // against the request's `messageId`: keep both names as they are.
+    assert_eq!(context[0]["id"], request["messageId"]);
+    assert!(context[0].get("messageId").is_none());
+    assert!(context[0]["authorId"].is_string(), "{context:?}");
     let origin = sqlx::query_as::<_, (String, Option<String>)>(
         "SELECT parent_channel_id::text, origin_message_id::text FROM conversations WHERE id = $1::uuid",
     )
