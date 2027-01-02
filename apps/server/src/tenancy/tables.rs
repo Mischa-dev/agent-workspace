@@ -31,6 +31,8 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("account_groups", WORKSPACE_ID),
     ("account_join_requests", WORKSPACE_ID),
     ("agent_profiles", ORGANIZATION_ID),
+    ("agent_home_pins", WORKSPACE_ID),
+    ("agent_home_views", WORKSPACE_ID),
     ("agent_proposals", WORKSPACE_ID),
     ("agent_run_acknowledgements", WORKSPACE_ID),
     ("agent_schedules", WORKSPACE_ID),

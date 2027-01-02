@@ -1920,15 +1920,12 @@ async fn module_switches_carry_across_to_their_table() {
     write_setting("modules.sheets", json!(true), 1).await;
     full.run(&pool).await.expect("migrate");
 
-    // The ones the settings named, and `pages` below. A later module's own
-    // migration switches it off in every workspace there is.
     let installs = || {
         let pool = pool.clone();
         async move {
             sqlx::query_as::<_, (String, String, i64)>(
                 "SELECT module_key, state, version FROM module_installs \
-                 WHERE workspace_id = $1 AND space_id IS NULL \
-                   AND module_key IN ('sheets', 'whiteboards', 'pages') ORDER BY module_key",
+                 WHERE workspace_id = $1 AND space_id IS NULL ORDER BY module_key",
             )
             .bind(organization)
             .fetch_all(&pool)
@@ -1936,13 +1933,25 @@ async fn module_switches_carry_across_to_their_table() {
             .expect("installs")
         }
     };
+    // Later migrations add switches of their own, such as a new module that
+    // starts off in every workspace there is (agent homes, opportunities).
+    let (carried, started): (Vec<_>, Vec<_>) = installs()
+        .await
+        .into_iter()
+        .partition(|(module, ..)| ["sheets", "whiteboards"].contains(&module.as_str()));
     assert_eq!(
-        installs().await,
+        carried,
         [
             ("sheets".to_owned(), "on".to_owned(), 1),
             ("whiteboards".to_owned(), "off".to_owned(), 3)
         ]
     );
+    for module in ["agent_home", "opportunities"] {
+        assert!(
+            started.contains(&(module.to_owned(), "off".to_owned(), 1)),
+            "{module}: {started:?}"
+        );
+    }
     let mut connection = pool.acquire().await.expect("connection");
     let switches = agent_workspace_server::modules::state::switches(&mut connection, organization)
         .await

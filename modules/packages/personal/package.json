@@ -14,6 +14,7 @@
           "dashboards",
           "code",
           "runs",
+          "agent_home",
           "automations",
           "opportunities"
         ]
