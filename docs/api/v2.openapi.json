@@ -694,6 +694,17 @@
               "string",
               "null"
             ]
+          },
+          "startCall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppStartCall"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an app that only runs when it's called: the start call that does\nit. Left out for one that keeps itself running."
           }
         },
         "required": [
@@ -1038,6 +1049,36 @@
           "handle",
           "actAs",
           "paused"
+        ],
+        "type": "object"
+      },
+      "AppStartCall": {
+        "description": "The start call of an app that only runs when it's called.",
+        "properties": {
+          "help": {
+            "description": "Where the app shows the address and the key to call it with.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the last call didn't go through.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proven": {
+            "description": "Whether it answered its last hello after a call went through, and not\nbefore one: the call starts it. Known for as long as deliveries are\nkept.",
+            "type": "boolean"
+          },
+          "set": {
+            "description": "Whether one is set and on. Without one the agent hears nothing while\nit isn't running.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "help",
+          "set",
+          "proven"
         ],
         "type": "object"
       },
