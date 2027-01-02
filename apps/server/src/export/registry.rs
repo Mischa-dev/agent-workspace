@@ -767,6 +767,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_repositories",
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
+            (
+                "agent_machines",
+                "what an agent last reported about the machine it runs on; sent again by the agent",
+            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",

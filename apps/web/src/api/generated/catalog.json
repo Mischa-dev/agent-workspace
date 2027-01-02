@@ -4005,6 +4005,52 @@
     "title": "Remove an attached link"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "machine.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agent_home",
+    "name": "machine_delete",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Forget a machine"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agent_home",
+    "name": "machine_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "An agent's machines"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "machine.changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "agent_home",
+    "name": "machine_report",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Report the machine you run on"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],

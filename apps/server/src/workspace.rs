@@ -821,6 +821,7 @@ pub(crate) async fn remove_from_workspace(
     .bind(actor_id)
     .execute(&mut **transaction)
     .await?;
+    crate::machines::ops::forget_account(transaction, organization_id, actor_id).await?;
     sqlx::query(
         "UPDATE users SET default_organization_id = NULL, updated_at = now() WHERE actor_id = $1 AND default_organization_id = $2",
     )
