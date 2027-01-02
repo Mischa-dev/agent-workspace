@@ -20,6 +20,11 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **A request that ends early can't break later ones.** When a caller went
+  away while its database transaction was starting, the connection could go
+  back to the pool inside that transaction, and requests that got it failed
+  until a restart. The server now closes such a connection instead, and counts
+  it in `aw_database_connections_discarded_total`.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
@@ -62,7 +67,8 @@ an open source licence.
   uses the GitHub App's Pull requests permission, which it already has.
 - **An agent's restarts aren't messages.** A Hermes agent no longer posts
   "shutting down" and "Gateway online" in its chats. What it was working on
-  when it restarted comes back saying so, with Ask again. On newer Hermes its
+  when it restarted comes back saying so, with Ask again, and what it had
+  half written is never taken for its answer. On newer Hermes its
   notes to whoever runs it (a plugin that couldn't update) stay in its log
   too. By hand: replace
   `sdks/adapters/hermes` on each Hermes host and restart its gateway.

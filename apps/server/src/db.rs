@@ -25,7 +25,7 @@ use futures_util::{
     stream::{self, BoxStream},
 };
 use sqlx::{
-    Describe, Either, Execute, Executor, PgConnection, PgPool, Postgres, Transaction,
+    Describe, Either, Execute, Executor, PgConnection, PgPool, Postgres, Row, Transaction,
     postgres::{PgConnectOptions, PgPoolOptions, PgQueryResult, PgRow, PgStatement, PgTypeInfo},
 };
 
@@ -59,11 +59,51 @@ pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::
                 .map_err(|reason| sqlx::Error::Configuration(reason.into()))?;
         }
     }
-    PgPoolOptions::new()
+    pool_options()
         .max_connections(config.database_max_connections)
-        .max_lifetime(CONNECTION_LIFETIME)
         .connect_with(options)
         .await
+}
+
+/// A pool that only takes back connections with no transaction left open.
+///
+/// The driver counts a transaction as begun once PostgreSQL has answered its
+/// `BEGIN`. A caller that goes away before that (a request whose client hung
+/// up, a timeout), or whose `BEGIN` statement fails, leaves a transaction the
+/// driver doesn't know it has to roll back. The connection would go back to
+/// the pool inside it, and every later caller it was handed to would fail
+/// (`25001`, then `25P02`), for as long as the connection lives.
+pub fn pool_options() -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_lifetime(CONNECTION_LIFETIME)
+        .after_release(|connection, _| Box::pin(outside_transaction(connection)))
+}
+
+/// Whether a connection being given back is outside any transaction. If it
+/// isn't, the pool closes it, which rolls the transaction back, and opens
+/// another when one is needed. Nothing is retried.
+///
+/// Outside a transaction this statement starts its own, so `now()` (when the
+/// transaction began) is the statement's own time. In one that is still open
+/// `now()` is earlier, and in one that has failed the statement is refused.
+/// It runs after the caller has its answer, prepares nothing and sets
+/// nothing, so it is safe behind a transaction-mode pooler.
+async fn outside_transaction(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    let answer = connection
+        .fetch_one(sqlx::raw_sql("SELECT now() = statement_timestamp()"))
+        .await;
+    let left = match answer {
+        Ok(row) if row.try_get::<bool, _>(0)? => return Ok(true),
+        Ok(_) => "open",
+        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("25P02") => "failed",
+        Err(error) => return Err(error),
+    };
+    crate::metrics::connection_discarded(left);
+    tracing::warn!(
+        transaction = left,
+        "closed a database connection given back inside a transaction"
+    );
+    Ok(false)
 }
 
 /// How long a pooled connection is kept before it is replaced.
