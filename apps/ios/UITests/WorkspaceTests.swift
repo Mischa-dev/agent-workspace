@@ -11,7 +11,7 @@ final class WorkspaceTests: XCTestCase {
         continueAfterFailure = false
         app.launch()
         if app.textFields["server"].waitForExistence(timeout: 5) { try signIn() }
-        try need(tab("Chats"), "signed in", within: 30)
+        _ = try tab("Chats", within: 30)
     }
 
     // MARK: Journeys
@@ -47,17 +47,19 @@ final class WorkspaceTests: XCTestCase {
         try need(status, "its status")
         picture("task")
         status.tap()
-        let choice = app.buttons["In Progress"].firstMatch
-        try need(choice, "the other statuses")
+        let choice = app.buttons["Ready"].firstMatch
+        try need(choice, "the next statuses")
+        // Only the steps the server allows: from Backlog, one at a time.
+        XCTAssertFalse(app.buttons["Done"].exists)
         choice.tap()
 
         var now = ""
-        for _ in 0..<20 where now != "In Progress" {
+        for _ in 0..<20 where now != "Ready" {
             try await Task.sleep(for: .milliseconds(500))
             let task = try await server.run("task_get", ["taskId": server.task])["task"] as? [String: Any]
             now = (task?["status"] as? [String: Any])?["name"] as? String ?? ""
         }
-        XCTAssertEqual(now, "In Progress")
+        XCTAssertEqual(now, "Ready")
 
         // And a comment somebody leaves shows up under it.
         try await server.run("task_comment_create", ["taskId": server.task, "text": "String and pegs are in the shed."])
@@ -122,10 +124,13 @@ final class WorkspaceTests: XCTestCase {
             XCUIDevice.shared.appearance = .light
             XCUIDevice.shared.orientation = .portrait
         }
+        app.terminate()  // It starts that way, too.
+        app.launch()
         try openChat("planting")
         try need(text(containing: "two kinds of squash"), "two kinds of squash")
         picture("sideways-dark")
         XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.appearance = .light
 
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
@@ -169,7 +174,7 @@ final class WorkspaceTests: XCTestCase {
         let name = browser.webViews.textFields["Username"].firstMatch
         try need(name, "the sign-in page", within: 90)
         try fill(server.login, into: name)
-        try fill(server.password + "\n", into: browser.webViews.secureTextFields["Password"].firstMatch)
+        try fill(server.password + "\n", into: browser.webViews.secureTextFields["Password"].firstMatch, on: browser.webViews.firstMatch)
         // iOS may offer to save the password.
         let notNow = springboard.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 4) { notNow.tap() }
@@ -178,8 +183,9 @@ final class WorkspaceTests: XCTestCase {
         approve.tap()
     }
 
-    /// Taps a field until it listens: a page that is still settling can miss one.
-    private func fill(_ words: String, into field: XCUIElement) throws {
+    /// Taps a field until it listens: a page that is still settling can miss
+    /// one, and on an iPhone the keyboard may cover it until the page is moved.
+    private func fill(_ words: String, into field: XCUIElement, on page: XCUIElement? = nil) throws {
         try need(field, "a field for \(words.prefix(4))…")
         for _ in 0..<5 {
             field.tap()
@@ -187,7 +193,12 @@ final class WorkspaceTests: XCTestCase {
                 if field.value(forKey: "hasKeyboardFocus") as? Bool == true { return field.typeText(words) }
                 Thread.sleep(forTimeInterval: 0.2)
             }
+            if let page {
+                let from = page.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.4))
+                from.press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.2)))
+            }
         }
+        picture("missing")
         throw Missing(what: "the keyboard")
     }
 
@@ -212,15 +223,20 @@ final class WorkspaceTests: XCTestCase {
         chat.tap()
     }
 
-    private func tab(_ name: String) -> XCUIElement {
-        let bar = app.tabBars.buttons[name].firstMatch
-        return bar.exists ? bar : app.buttons[name].firstMatch
+    /// A button in the bar, or on an iPad held sideways a row in the sidebar.
+    private func tab(_ name: String, within seconds: Double = 20) throws -> XCUIElement {
+        let row = app.cells.matching(NSPredicate(format: "label == %@", name))
+        let end = Date.now.addingTimeInterval(seconds)
+        repeat {
+            for tab in [app.tabBars.buttons[name].firstMatch, app.buttons[name].firstMatch, row.firstMatch] where tab.exists { return tab }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date.now < end
+        picture("missing")
+        throw Missing(what: "the \(name) tab")
     }
 
     private func open(_ name: String) throws {
-        let tab = tab(name)
-        try need(tab, "the \(name) tab")
-        tab.tap()
+        try tab(name).tap()
     }
 
     private func text(containing words: String) -> XCUIElement {

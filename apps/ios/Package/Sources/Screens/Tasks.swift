@@ -86,7 +86,7 @@ private struct TaskRow: View {
             HStack(spacing: 8) {
                 Text(task.key).monospacedDigit()
                 if task.priority == "urgent" || task.priority == "high" {
-                    Label(task.priority.capitalized, systemImage: "exclamationmark").foregroundStyle(.orange)
+                    Label(task.priority.capitalized, systemImage: "exclamationmark").bold().foregroundStyle(Color.primary)
                 }
                 if task.blocked { Label("Blocked", systemImage: "hand.raised").foregroundStyle(.red) }
                 if let due = task.dueDate { Label(due, systemImage: "calendar").foregroundStyle(task.overdue == true ? .red : .quiet) }
@@ -150,7 +150,7 @@ private struct NewTask: View {
 struct TaskScreen: View {
     let id: String
     @State private var task: Query<TaskGet>
-    @State private var statuses: [WorkflowStatus] = []
+    @State private var workflow: WorkflowGet.Answer?
     @State private var problem: String?
     @State private var isSaving = false
     @Environment(Session.self) private var session
@@ -167,7 +167,7 @@ struct TaskScreen: View {
                 Section {
                     Text(answer.task.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Picker("Status", selection: status(of: answer.task)) {
-                        ForEach(names(including: answer.task.status.name), id: \.self) { Text($0) }
+                        ForEach(workflow?.choices(from: answer.task.status.name) ?? [answer.task.status.name], id: \.self) { Text($0) }
                     }
                     .pickerStyle(.menu)
                     .disabled(isSaving)
@@ -225,17 +225,12 @@ struct TaskScreen: View {
         .task { await task.follow() }
         .task(id: task.answer?.task.projectId) {
             guard let project = task.answer?.task.projectId else { return }
-            statuses = (try? await session.client.run(WorkflowGet(projectId: project)).statuses) ?? []
+            workflow = try? await session.client.run(WorkflowGet(projectId: project))
         }
         .onChange(of: task.answer, initial: true) { session.outbox.settle(Set((task.answer?.comments ?? []).map(\.id))) }
     }
 
     private var waiting: [Outbox.Item] { session.outbox.items(in: .task(id)) }
-
-    private func names(including current: String) -> [String] {
-        let names = statuses.map(\.name)
-        return names.contains(current) ? names : [current] + names
-    }
 
     private func status(of current: WorkItemProjection) -> Binding<String> {
         Binding(get: { current.status.name }) { new in

@@ -49,7 +49,7 @@ private let line = ProcessInfo.processInfo.environment["WORKSPACE_TEST_SERVER"]
         #expect(try await client.run(new, key: key).workItemId == made, "the same key makes one")
         #expect(try await client.run(TaskList(assignee: ["me"], limit: 200)).tasks.contains { $0.id == made })
         let task = try await client.run(TaskGet(taskId: made)).task
-        let statuses = try await client.run(WorkflowGet(projectId: server.space)).statuses.map(\.name)
+        let statuses = try await client.run(WorkflowGet(projectId: server.space)).choices(from: task.status.name)
         let next = try #require(statuses.first { $0 != task.status.name })
         _ = try await client.run(TaskUpdate(taskId: made, expectedVersion: task.version, status: next))
         #expect(try await client.run(TaskGet(taskId: made)).task.status.name == next)

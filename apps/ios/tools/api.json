@@ -62,7 +62,7 @@
     },
     "workflow_get": {
       "send": ["projectId"],
-      "read": ["statuses"]
+      "read": ["statuses", "transitions"]
     }
   },
   "types": {
@@ -89,6 +89,7 @@
     "TaskSummary": ["id", "key", "title", "status", "statusGroup", "priority", "project", "assignee", "blocked", "dueDate", "overdue"],
     "ThreadRef": ["id", "name", "status"],
     "WorkItemProjection": ["id", "key", "title", "description", "descriptionTruncated", "status", "priority", "projectId", "assignee", "blocked", "acceptanceCriteria", "version", "canonicalUrl"],
-    "WorkflowStatus": ["id", "name", "category"]
+    "WorkflowStatus": ["id", "name", "category"],
+    "WorkflowTransition": ["from", "to"]
   }
 }

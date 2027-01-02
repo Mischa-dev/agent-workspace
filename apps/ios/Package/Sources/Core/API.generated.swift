@@ -253,6 +253,7 @@ public struct WorkflowGet: Operation {
     }
     public struct Answer: Codable, Hashable, Sendable {
         public var statuses: [WorkflowStatus]
+        public var transitions: [WorkflowTransition]
     }
 }
 
@@ -589,5 +590,14 @@ public struct WorkflowStatus: Codable, Hashable, Sendable, Identifiable {
         self.id = id
         self.name = name
         self.category = category
+    }
+}
+
+public struct WorkflowTransition: Codable, Hashable, Sendable {
+    public var from: String
+    public var to: String
+    public init(from: String, to: String) {
+        self.from = from
+        self.to = to
     }
 }
