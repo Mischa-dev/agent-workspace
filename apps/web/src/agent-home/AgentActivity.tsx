@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { callOp } from '../api/ops'
@@ -21,6 +21,7 @@ import {
   formatFullDate,
   formatRelative,
 } from '../ui'
+import { withNewest } from './activityPages'
 import { agentHomeKeys } from './keys'
 import { conversationHref } from './paths'
 
@@ -68,16 +69,32 @@ function entryHref(entry: Entry): string | null {
  */
 export default function AgentActivity({ agentId }: AgentHomeViewProps) {
   const workspaceId = useWorkspaceId()
+  const queryClient = useQueryClient()
+  const key = agentHomeKeys.activity(agentId, workspaceId)
+  const read = (before: number | null, signal: AbortSignal) =>
+    callOp(
+      'agent_activity_list',
+      { agent: agentId, limit: PAGE, ...(before === null ? {} : { before }) },
+      { workspaceId: workspaceId ?? undefined, signal, retries: 0 },
+    )
   const query = useInfiniteQuery({
-    queryKey: agentHomeKeys.activity(agentId, workspaceId),
-    queryFn: ({ pageParam, signal }) =>
-      callOp(
-        'agent_activity_list',
-        { agent: agentId, limit: PAGE, ...(pageParam === null ? {} : { before: pageParam }) },
-        { workspaceId: workspaceId ?? undefined, signal, retries: 0 },
-      ),
+    queryKey: key,
+    queryFn: ({ pageParam, signal }) => read(pageParam, signal),
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.nextBefore ?? null,
+  })
+  // Only the newest page is asked for again: older ones don't change, and
+  // may be read from archived files.
+  useQuery({
+    queryKey: [...key, 'newest'],
+    queryFn: async ({ signal }) => {
+      const fresh = await read(null, signal)
+      queryClient.setQueryData<InfiniteData<Activity, number | null>>(key, (held) => held && withNewest(held, fresh))
+      return fresh.nextBefore ?? null
+    },
+    enabled: query.isSuccess && !query.isFetching,
+    initialData: null,
+    staleTime: Infinity,
     refetchInterval: 30_000,
   })
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} title="Activity didn’t load" />
@@ -199,8 +216,8 @@ export default function AgentActivity({ agentId }: AgentHomeViewProps) {
             })}
           </RowList>
         ) : (
-          <EmptyState icon="activity" title="Nothing yet">
-            When {name} works on something you can see, it shows up here.
+          <EmptyState icon="activity" title={query.hasNextPage ? 'Nothing recent you can see' : 'Nothing yet'}>
+            {query.hasNextPage ? 'There may be something in its older work.' : `When ${name} works on something you can see, it shows up here.`}
           </EmptyState>
         )}
         {query.hasNextPage ? (
