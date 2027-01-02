@@ -1429,18 +1429,20 @@ async fn settle_only(
     if row.conversation_id.is_none() {
         results::announce(transaction, row.space_id, row.message_id).await?;
     }
-    // Its cards have been dealt with.
-    let read = sqlx::query_as::<_, (Uuid, Uuid)>(
+    // Its cards have been dealt with. Whoever had already read theirs is
+    // told too: an open question stays in their daily brief until now.
+    let told = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
-        UPDATE notifications SET read_at = now(), updated_at = now()
-         WHERE subject_kind = 'request' AND subject_id = $1 AND read_at IS NULL
+        UPDATE notifications SET read_at = COALESCE(read_at, now()), updated_at = now()
+         WHERE subject_kind = 'request' AND subject_id = $1
+           AND (read_at IS NULL OR archived_at IS NULL)
         RETURNING COALESCE(project_id, direct_scope_id()), recipient_actor_id
         "#,
     )
     .bind(row.id)
     .fetch_all(&mut **transaction)
     .await?;
-    for (project_id, recipient) in read {
+    for (project_id, recipient) in told {
         crate::notifications::announce(transaction, project_id, recipient).await?;
     }
     if status != "cancelled" {

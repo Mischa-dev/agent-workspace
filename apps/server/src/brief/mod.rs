@@ -188,7 +188,7 @@ pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyB
     let today = ask.now.with_timezone(&zone).date_naive();
 
     let tasks = open_tasks(pool, ask.reader, &task_spaces).await?;
-    let mut notices = notifications::needing_you(
+    let notices = notifications::needing_you(
         pool,
         Addresses::of(state),
         ask.reader,
@@ -196,8 +196,6 @@ pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyB
         requester,
     )
     .await?;
-    // Newest first, which is how the lines are placed among their kind.
-    notices.sort_by(|left, right| right.at.cmp(&left.at));
     let (finished, finished_total) =
         finished_since(state, ask.reader, &task_spaces, yesterday(zone, today)).await?;
     let from = BriefSources {

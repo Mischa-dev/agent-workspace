@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::support::{
-    app::{initialize, tool},
+    app::{initialize, send, tool},
     callers::{Agent, Person, assert_absent, drain_events},
     world::{Workspace, WorldBuilder},
 };
@@ -316,6 +316,121 @@ async fn a_brief_ranks_what_is_yours_and_says_why() {
         !said(&after).iter().any(|(why, ..)| why == "holds_up"),
         "{after}"
     );
+    world.finish().await;
+}
+
+/// How often the log told `who`'s open pages that their notifications
+/// changed.
+async fn told(world: &Workspace, who: Uuid) -> i64 {
+    drain_events(&world.state).await;
+    sqlx::query_scalar(
+        "SELECT count(*) FROM events WHERE type = 'notification.changed' \
+         AND payload->>'actorId' = $1::text",
+    )
+    .bind(who)
+    .fetch_one(world.pool())
+    .await
+    .expect("events")
+}
+
+/// A question somebody waits on outlives everything newer, opens by itself
+/// once it is read, for its reader only, and its answer reaches a page that
+/// shows it read.
+#[tokio::test]
+async fn a_question_stays_until_it_is_answered() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .agent("rook", "member")
+        .build("awd401_question")
+        .await
+    else {
+        return;
+    };
+    let lena = &world.people["lena"];
+    turn_on(&world).await;
+    let errand = task(&world, "WORK", "Count the chairs", None, None).await;
+    let asked = agent(
+        &world,
+        &world.agents["rook"],
+        "request_create",
+        json!({
+            "spaceId": world.project("WORK"),
+            "title": "Order the red ones?",
+            "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}],
+            "audience": {"accounts": ["@lena"]},
+        }),
+    )
+    .await;
+    drain_events(&world.state).await;
+    // More than a page of news, and more than a page that needs her too.
+    for kind in ["task_changed", "comment_mention"] {
+        sqlx::query(
+            "INSERT INTO notifications (id, project_id, recipient_actor_id, kind, subject_kind, \
+             subject_id, work_item_id, group_key, surfaced_at) \
+             SELECT gen_random_uuid(), $1::uuid, $2, $3, 'work_item', $4::uuid, $4::uuid, \
+                    $3 || n, now() + n * interval '1 second' \
+             FROM generate_series(1, 120) n",
+        )
+        .bind(world.project("WORK"))
+        .bind(lena.actor)
+        .bind(kind)
+        .bind(&errand)
+        .execute(world.pool())
+        .await
+        .expect("newer notifications");
+    }
+    let waiting = line(
+        "waiting",
+        "Order the red ones?",
+        "rook is waiting for your answer",
+    );
+    let full = brief(&world, lena, json!({"timeZone": "UTC"})).await;
+    assert_eq!(said(&full)[0], waiting, "{full}");
+    let question = full["lines"][0]["notificationId"]
+        .as_str()
+        .expect("notice")
+        .to_owned();
+
+    op(
+        &world,
+        lena,
+        "notification_update",
+        json!({"action": "read", "ids": [question]}),
+    )
+    .await;
+    let read = brief(&world, lena, json!({"timeZone": "UTC"})).await;
+    assert_eq!(said(&read)[0], waiting, "{read}");
+    let path = format!("/api/v1/inbox?id={question}");
+    let (status, one) = send(
+        &world.app,
+        lena.browser.request("GET", &path, None, Value::Null),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    assert_eq!(one["notifications"][0]["request"]["status"], "open");
+    assert_eq!(one["notifications"][0]["read"], true);
+    for other in [&world.people["mara"], &world.owner] {
+        let (_, none) = send(
+            &world.app,
+            other.browser.request("GET", &path, None, Value::Null),
+        )
+        .await;
+        assert_eq!(none["notifications"], json!([]), "{none}");
+    }
+
+    let before = told(&world, lena.actor).await;
+    op(
+        &world,
+        lena,
+        "request_respond",
+        json!({"requestId": asked["id"], "optionId": "yes"}),
+    )
+    .await;
+    assert_eq!(told(&world, lena.actor).await, before + 1);
+    let answered = brief(&world, lena, json!({"timeZone": "UTC"})).await;
+    assert!(!said(&answered).contains(&waiting), "{answered}");
     world.finish().await;
 }
 

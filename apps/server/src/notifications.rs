@@ -2254,8 +2254,8 @@ pub const MAX_NEEDING_YOU: i64 = 300;
 /// What in the viewer's inbox asks something of them: what is unread, and
 /// questions they have read but nobody has answered, which
 /// [`View::Unread`] no longer says though somebody still waits. Who waits
-/// for an answer comes first, so no amount of news crowds it out, then the
-/// newest; at most [`MAX_NEEDING_YOU`].
+/// for an answer is kept first, so no amount of news crowds it out, then the
+/// newest; at most [`MAX_NEEDING_YOU`], given newest first.
 ///
 /// An agent held to its requester (`requester`, from
 /// `replies::asker::read_bound`) is told only of what they could read too:
@@ -2291,7 +2291,7 @@ pub async fn needing_you(
             waiting = kind::RUN_WAITING,
         ),
     );
-    let rows = sqlx::query_as::<_, NotificationRow>(&sql)
+    let mut rows = sqlx::query_as::<_, NotificationRow>(&sql)
         .bind(viewer)
         .bind(kind::NEEDS_YOU)
         .bind(None::<Uuid>)
@@ -2304,6 +2304,7 @@ pub async fn needing_you(
         .bind(MAX_NEEDING_YOU)
         .fetch_all(crate::db::scoped(pool))
         .await?;
+    rows.sort_by_key(|row| std::cmp::Reverse((row.at_micros, row.id)));
     Ok(rows
         .into_iter()
         .filter(|row| !hidden_by_limit(viewer, row))
@@ -3093,6 +3094,9 @@ struct ListQuery {
     project_id: Option<Uuid>,
     /// Only these spaces, comma-separated (a saved inbox view's, C2.11).
     spaces: Option<String>,
+    /// Only this notification, wherever it now is: read, snoozed or
+    /// archived. Nothing else narrows it.
+    id: Option<Uuid>,
     cursor: Option<String>,
     limit: Option<i64>,
 }
@@ -3102,6 +3106,14 @@ async fn list_http(
     principal: AuthenticatedActor,
     ApiQuery(query): ApiQuery<ListQuery>,
 ) -> Result<Json<NotificationPage>, AppError> {
+    if let Some(id) = query.id {
+        let viewer = principal.actor_id;
+        return Ok(Json(NotificationPage {
+            notifications: get_many(&state.pool, Addresses::of(&state), viewer, &[id]).await?,
+            next_cursor: None,
+            unread_count: unread_count(&state.pool, viewer, None).await?,
+        }));
+    }
     let spaces = query
         .spaces
         .as_deref()
