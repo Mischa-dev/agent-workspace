@@ -47,7 +47,9 @@ export type BlockMark = { id: string | null; node: ProseMirrorNode; doc: ProseMi
  * same node (an unchanged node stays itself through other people's edits).
  * Saving gives a new block its id, which makes it another node: it is the one
  * that has an id the page didn't have before, and is otherwise the same.
- * Null when it is gone, or changed with no id to know it by.
+ * Null when it is gone, or changed with no id to know it by, or when another
+ * new block said the same as it did: one match later could be the other one,
+ * with this one changed or deleted in between.
  */
 export function indexOfMarked(doc: ProseMirrorNode, mark: BlockMark): number | null {
   for (let index = 0; index < doc.childCount; index += 1) {
@@ -55,14 +57,19 @@ export function indexOfMarked(doc: ProseMirrorNode, mark: BlockMark): number | n
     if (mark.id ? blockId(node) === mark.id : node === mark.node) return index
   }
   if (mark.id) return null
+  const alike = (node: ProseMirrorNode) =>
+    node.hasMarkup(mark.node.type, { ...mark.node.attrs, id: node.attrs.id }) && node.content.eq(mark.node.content)
   const known = new Set<string | null>()
-  mark.doc.forEach((node) => known.add(blockId(node)))
+  let twins = 0
+  mark.doc.forEach((node) => {
+    known.add(blockId(node))
+    if (!blockId(node) && alike(node)) twins += 1
+  })
+  if (twins > 1) return null
   const saved: number[] = []
   doc.forEach((node, _position, index) => {
-    if (known.has(blockId(node)) || !blockId(node)) return
-    if (node.hasMarkup(mark.node.type, { ...mark.node.attrs, id: node.attrs.id }) && node.content.eq(mark.node.content)) saved.push(index)
+    if (blockId(node) && !known.has(blockId(node)) && alike(node)) saved.push(index)
   })
-  // Two new blocks that say the same can't be told apart.
   return saved.length === 1 ? saved[0] : null
 }
 
