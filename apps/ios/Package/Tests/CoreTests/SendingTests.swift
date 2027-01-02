@@ -78,7 +78,7 @@ import Testing
         let session = session { [sent] call in _ = calls.add(call); return (200, sent) }
         _ = try await session.client.run(MessageSend(conversationId: "c"), key: "k")
         let call = try #require(calls.all.first)
-        #expect(call.path == "/api/v2/w/home/ops/message_send")
+        #expect(call.path == "/api/v2/w/acme/ops/message_send")
         #expect(call.key == "k")
         let headers = Dictionary(uniqueKeysWithValues: call.headers.map { ($0.key.lowercased(), $0.value) })
         #expect(headers["x-csrf-token"] == "token")

@@ -64,7 +64,7 @@ func someFolder() -> URL { .temporaryDirectory.appending(path: "workspace-tests-
 func session(_ answer: @escaping ServerStub.Answer, in folder: URL = someFolder()) -> Session {
     let (server, network) = ServerStub.network(answer)
     let account = Account(
-        server: server, workspace: "home",
+        server: server, workspace: "acme",
         cookieLines: ["agent_workspace_session=secret; Path=/; HttpOnly", "agent_workspace_csrf=token; Path=/"])
     return Session(
         account: account, cache: Cache(folder: folder.appending(path: "answers")),
