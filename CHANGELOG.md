@@ -20,6 +20,14 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **Connected apps can show their own panels.** An app connected under
+  Settings › Features › Add-ons can add tabs to each project's sidebar, cards
+  to Home and its own settings in its menu there. Tabs and cards are off until
+  someone turns on "Show tabs and cards from connected apps", beside the apps.
+  Only people who can manage modules reach an app's own settings. A panel
+  tells the app which project it is opened in only when the app's own account
+  can read that project, so add the app to a private project where it needs to
+  know.
 - **A request that ends early can't break later ones.** When a caller went
   away while its database transaction was starting, the connection could go
   back to the pool inside that transaction, and requests that got it failed
@@ -46,6 +54,10 @@ an open source licence.
   on in Settings › Features. Workspaces that exist already keep what they
   show; only choosing one of these shapes again in Settings › Features changes
   them.
+- **Agents can have a home in Messages.** With Agent homes on in Settings ›
+  Features, you pin an agent at the top of Messages and it opens as its own
+  place: its chat, side chats, what it is doing and has done, and the views it
+  adds. It is off to begin with, in workspaces that exist already too.
 - **Questions and approvals work with Runs off.** An agent can ask, and hand
   in work to be checked, wherever Messages is on. They were part of Runs, so a
   workspace that had Runs off refused them. In a role's permissions they are

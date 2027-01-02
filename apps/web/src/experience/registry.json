@@ -432,6 +432,13 @@
       "default": true
     },
     {
+      "id": "talk.agent_homes",
+      "group": "talk",
+      "label": "Agent homes",
+      "description": "Pinning agents in Messages. A pinned agent opens as its own place: its chat, side chats, Activity and the views it adds.",
+      "default": true
+    },
+    {
       "id": "talk.replies",
       "group": "talk",
       "label": "Replies",
@@ -748,6 +755,13 @@
       "label": "File sources",
       "description": "Bringing a file in from an outside store connected to the workspace as a page or a sheet, and sending a copy of a page or sheet to one. Shown only where a store is connected.",
       "default": true
+    },
+    {
+      "id": "workspace.app_panels",
+      "group": "workspace",
+      "label": "Panels from connected apps",
+      "description": "The tabs a connected app adds to each project's sidebar, and its cards on Home. Off until someone turns it on.",
+      "default": false
     },
     {
       "id": "workspace.agent_directory",
