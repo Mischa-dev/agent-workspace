@@ -808,3 +808,58 @@ fn a_docs_row_is_hidden_where_the_doc_is_closed() {
         }
     ));
 }
+
+#[test]
+fn knowledge_notes_open_to_their_account_its_owner_and_who_it_let_in() {
+    let mut world = world();
+    // Cal's notes: Cal reads them, and nobody else, the workspace's owner
+    // included, until Cal lets someone in.
+    assert_eq!(
+        who(|account| world.knowledge_open(HERE, CAL, account)),
+        [CAL]
+    );
+    world.knowledge_readers.push(KnowledgeReader {
+        workspace: HERE,
+        owner: CAL,
+        reader: BEN,
+    });
+    assert_eq!(
+        who(|account| world.knowledge_open(HERE, CAL, account)),
+        [BEN, CAL]
+    );
+    // Letting in counts only in the workspace it was given in.
+    assert!(!world.knowledge_open(ELSEWHERE, CAL, BEN));
+    // A reader who is switched off, or whose membership is, reads nothing.
+    world.knowledge_readers.push(KnowledgeReader {
+        workspace: HERE,
+        owner: CAL,
+        reader: FAY,
+    });
+    world.knowledge_readers.push(KnowledgeReader {
+        workspace: HERE,
+        owner: CAL,
+        reader: GUS,
+    });
+    assert!(!world.knowledge_open(HERE, CAL, FAY));
+    assert!(!world.knowledge_open(HERE, CAL, GUS));
+    // Nor does anyone read the notes of an account that is switched off or
+    // out of the workspace, its own included.
+    world.knowledge_readers.push(KnowledgeReader {
+        workspace: HERE,
+        owner: GUS,
+        reader: BEN,
+    });
+    assert!(!world.knowledge_open(HERE, GUS, BEN));
+    assert!(!world.knowledge_open(HERE, FAY, FAY));
+    // An agent's notes: it and the person who owns it.
+    world.owners.push(Owner {
+        account: KIT,
+        owner: EVE,
+    });
+    assert_eq!(
+        who(|account| world.knowledge_open(HERE, KIT, account)),
+        [EVE, KIT]
+    );
+    // Owning it is not reading what it was told about someone else.
+    assert!(!world.knowledge_open(HERE, CAL, EVE));
+}

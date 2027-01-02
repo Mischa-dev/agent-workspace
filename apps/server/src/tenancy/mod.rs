@@ -75,6 +75,11 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // (AWD-323): they sit beside forwards in conversations the remover may
     // not be in. One statement, keyed by the removed message.
     ("messages.forward_withdraw", &["forwarding.rs"]),
+    // A change to someone's private notes is heard by everyone they let in,
+    // and a shared agent opens only notes its requester may open: the row
+    // rule shows a reader no other reader, so these two reads, each keyed by
+    // whose notes they are, are widened (`widen_to_system`).
+    ("knowledge.readers", &["knowledge/mod.rs"]),
     // A sign-in revoking the session its cookie still names: the revoke
     // stages `session.revoked` in a workspace of that session's account,
     // which the anonymous sign-in can't see (`widen_to_system`, one

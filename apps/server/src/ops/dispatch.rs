@@ -411,6 +411,7 @@ pub(super) struct Shape {
     own_transaction: bool,
     removes_target: bool,
     guard_kind: Option<&'static str>,
+    private: bool,
     left_out: &'static [&'static str],
     resolve_refs: ResolveRefs,
     decode: fn(Value) -> Result<Decoded, OpError>,
@@ -460,6 +461,7 @@ impl Shape {
             own_transaction: O::OWN_TRANSACTION,
             removes_target: O::REMOVES_TARGET,
             guard_kind: O::GUARD_KIND,
+            private: O::PRIVATE,
             left_out: O::LEFT_OUT,
             resolve_refs: resolve_refs_of::<O>,
             decode: decode_of::<O>,
@@ -1060,16 +1062,19 @@ async fn pipeline(
     // check runs before the call's transaction opens: it takes a connection
     // of its own, and none is held while it waits for one.
     let mut guard_hold = None;
-    if writes && !request.preview {
-        if let Some((key, scope, hash)) = keyed.as_ref() {
-            let finished = crate::db::scoped_one(&state.pool, async |connection| {
-                idempotency::finished(connection, ctx.caller.account_id, scope, key, *hash).await
-            })
-            .await?;
-            if let Some(finished) = finished {
-                return Ok(replay(finished));
-            }
+    if writes
+        && !request.preview
+        && let Some((key, scope, hash)) = keyed.as_ref()
+    {
+        let finished = crate::db::scoped_one(&state.pool, async |connection| {
+            idempotency::finished(connection, ctx.caller.account_id, scope, key, *hash).await
+        })
+        .await?;
+        if let Some(finished) = finished {
+            return Ok(replay(finished));
         }
+    }
+    if writes && !op.private && !request.preview {
         // Boxed: every operation's dispatch would otherwise carry the
         // check's whole state on its stack.
         match Box::pin(crate::guards::check(
@@ -1270,7 +1275,7 @@ async fn pipeline(
                 (kind, id, serde_json::json!({}))
             }
         };
-        if !audited {
+        if !audited && !op.private {
             audit_row(tx, &ctx, kind, id, metadata).await?;
         }
         if let Some(reservation) = reservation.as_ref() {

@@ -3,7 +3,8 @@
 //! (`events::notice`): the frame names the event by its catalogue type,
 //! the one name agents, webhooks and rules know it by, and carries the
 //! notice's payload. A few are plain facts a screen refreshes on
-//! ([`SIGNALS`]), framed with no more than each one's listed keys. Who
+//! ([`SIGNALS`], [`OWN_SIGNALS`]), framed with no more than each one's
+//! listed keys. Who
 //! hears it is the log's own audience (`subscriptions::Route`); the frame
 //! adds nothing to that.
 
@@ -76,6 +77,14 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("opportunity.due", &[]),
 ];
 
+/// Events filed for one account that its own screens refresh on. The frame
+/// reaches that account alone and carries nothing but the type: the screen
+/// reads the list again, as itself.
+pub(crate) const OWN_SIGNALS: &[&str] = &[
+    // Your private notes, or ones you were let in to (or shut out of).
+    "knowledge.changed",
+];
+
 /// The signals that may also be filed for one account: a private
 /// opportunity's changes, filed once for each person who may read it, and
 /// what is addressed to one. Such a frame is for that account alone, as a
@@ -125,7 +134,12 @@ impl EventFrame {
                     notice.to_json().ok()?,
                 )
             }
-            // A signal is its space's to hear.
+            // One account's own signal: heard by it alone, saying only that
+            // something of its own changed.
+            None if OWN_SIGNALS.contains(&event.event_type.as_str()) => {
+                (None, Some(filed_for?), serde_json::json!({}))
+            }
+            // Any other signal is its space's to hear.
             None if event.audience == "space" => (None, None, signal_payload(event)?),
             // One account's only where the list says so, and then it is
             // named, so that no one else is sent it.
@@ -138,7 +152,12 @@ impl EventFrame {
             event_id: event.id,
             event_cursor: event.position,
             version: FRAME_VERSION,
-            project_id: event.place()?,
+            // What is an account's own is in no space, as its DMs are in none.
+            project_id: event.place().or_else(|| {
+                OWN_SIGNALS
+                    .contains(&event.event_type.as_str())
+                    .then_some(crate::spaces::DIRECT)
+            })?,
             conversation_id,
             recipient,
             event_type: event.event_type.clone(),

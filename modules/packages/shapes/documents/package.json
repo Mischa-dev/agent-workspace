@@ -19,6 +19,7 @@
           "runs",
           "agents",
           "agent_home",
+          "knowledge",
           "automations",
           "suggestions",
           "opportunities"

@@ -711,3 +711,148 @@ async fn an_archive_has_an_order_whatever_kinds_it_holds() {
         .expect("an order for every set of kinds");
     assert!(planned > 1000);
 }
+
+/// The modules that start off: a migration turned each off in every workspace
+/// there was.
+const START_OFF: [&str; 3] = ["agent_home", "knowledge", "opportunities"];
+
+/// The workspace exported and imported again, and how [`START_OFF`] stand in
+/// the copy: each one's switch, or "none". `older` takes the three out of the
+/// archive first, as if the server that wrote it had never had them.
+async fn switches_after_a_move(fixture: &TwoWorkspaces, name: &str, older: bool) -> Vec<String> {
+    let (pool, state, a) = (&fixture.pool, &fixture.state, &fixture.a);
+    let folder = tempfile::tempdir().expect("folder");
+    let owner = sqlx::query_scalar::<_, Uuid>(
+        "SELECT requested_by_actor_id FROM workspace_transfers WHERE id = $1",
+    )
+    .bind(a.export)
+    .fetch_one(pool)
+    .await
+    .expect("owner");
+    let (status, started) = send(
+        &fixture.app,
+        a.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/workspace_export_start", a.organization),
+            Some(&format!("start-off-{name}")),
+            json!({}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{started}");
+    let export = started["value"]["id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .expect("export");
+    crate::support::run_export(state, export)
+        .await
+        .expect("export");
+    let written = folder.path().join("written.awx");
+    archive_of(fixture, export, &written).await;
+    let archive = folder.path().join("moved.awx");
+    let mut listed = 0;
+    rewritten(
+        &written,
+        &archive,
+        |path, bytes| {
+            if path == "manifest.json" {
+                let mut manifest = serde_json::from_slice::<Value>(&bytes).expect("manifest");
+                let modules = manifest["modules"].as_object_mut().expect("modules");
+                listed = START_OFF
+                    .iter()
+                    .filter(|module| modules.contains_key(**module))
+                    .count();
+                if older {
+                    modules.retain(|module, _| !START_OFF.contains(&module.as_str()));
+                }
+                return Some((path.to_owned(), manifest.to_string().into_bytes()));
+            }
+            let theirs = START_OFF
+                .iter()
+                .any(|module| path.starts_with(&format!("things/{module}/")));
+            (!older || !theirs).then(|| (path.to_owned(), bytes))
+        },
+        &[],
+    );
+    assert_eq!(listed, 3, "an export lists every module its server has");
+    let copy = import::start_import(
+        state,
+        StartImport {
+            path: &archive,
+            owner,
+            slug: None,
+        },
+    )
+    .await
+    .expect("start");
+    let finished = import::run_import(state, copy.transfer.id, RunLimits::default()).await;
+    assert!(matches!(finished, Ok(true)), "{name}: {finished:?}");
+    sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE((SELECT install.state FROM module_installs install \
+                          WHERE install.workspace_id = $1 AND install.space_id IS NULL \
+                            AND install.module_key = module), 'none') \
+         FROM unnest($2::text[]) WITH ORDINALITY listed(module, place) ORDER BY place",
+    )
+    .bind(copy.workspace_id)
+    .bind(START_OFF.as_slice())
+    .fetch_all(pool)
+    .await
+    .expect("switches")
+}
+
+/// Saves `state` as the switch of each of [`START_OFF`], or takes the
+/// switches away.
+async fn save_switches(fixture: &TwoWorkspaces, state: Option<&str>) {
+    sqlx::query("DELETE FROM module_installs WHERE workspace_id = $1 AND module_key = ANY($2)")
+        .bind(fixture.a.organization)
+        .bind(START_OFF.as_slice())
+        .execute(&fixture.pool)
+        .await
+        .expect("no switches");
+    if let Some(state) = state {
+        sqlx::query(
+            "INSERT INTO module_installs (id, workspace_id, module_key, state) \
+             SELECT gen_random_uuid(), $1, module, $3 FROM unnest($2::text[]) module",
+        )
+        .bind(fixture.a.organization)
+        .bind(START_OFF.as_slice())
+        .bind(state)
+        .execute(&fixture.pool)
+        .await
+        .expect("switches");
+    }
+}
+
+/// A module with no switch counts as on. An archive from a server that never
+/// had the modules that start off says nothing of them, and they come in
+/// switched off, as an upgrade leaves them.
+#[tokio::test]
+async fn an_archive_from_before_a_module_that_starts_off_leaves_it_off() {
+    let Some(fixture) = two_workspaces("awd392_import_off").await else {
+        return;
+    };
+    save_switches(&fixture, None).await;
+    assert_eq!(
+        switches_after_a_move(&fixture, "older", true).await,
+        ["off", "off", "off"]
+    );
+    fixture.finish().await;
+}
+
+/// An archive that lists them says how they were, and they stay so: on with
+/// a switch that says it, on with none, and off.
+#[tokio::test]
+async fn an_archive_that_lists_a_module_that_starts_off_keeps_it_as_it_was() {
+    let Some(fixture) = two_workspaces("awd392_import_kept").await else {
+        return;
+    };
+    for (saved, comes_in) in [(Some("on"), "on"), (None, "none"), (Some("off"), "off")] {
+        save_switches(&fixture, saved).await;
+        assert_eq!(
+            switches_after_a_move(&fixture, comes_in, false).await,
+            [comes_in, comes_in, comes_in],
+            "{saved:?}"
+        );
+    }
+    fixture.finish().await;
+}

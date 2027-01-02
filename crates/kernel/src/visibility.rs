@@ -1,5 +1,5 @@
-//! Who can see what: spaces, conversations, docs and the things comments hang
-//! off, worked out a second way.
+//! Who can see what: spaces, conversations, docs, the things comments hang
+//! off and the knowledge notes an account keeps, worked out a second way.
 //!
 //! The server doesn't decide visibility with this. PostgreSQL does, in the
 //! access functions a query can join (`space_readable_by`,
@@ -219,6 +219,22 @@ pub struct Whiteboard {
     pub space: Id,
 }
 
+/// An agent or app and the person who owns it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Owner {
+    pub account: Id,
+    pub owner: Id,
+}
+
+/// An account let another read its knowledge notes in a workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KnowledgeReader {
+    pub workspace: Id,
+    /// Whose notes.
+    pub owner: Id,
+    pub reader: Id,
+}
+
 /// One row of a table as the row rules see it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Row<'a> {
@@ -250,6 +266,8 @@ pub struct World {
     pub collections: Vec<Collection>,
     pub records: Vec<Record>,
     pub whiteboards: Vec<Whiteboard>,
+    pub owners: Vec<Owner>,
+    pub knowledge_readers: Vec<KnowledgeReader>,
 }
 
 impl World {
@@ -585,6 +603,31 @@ impl World {
             at = parent;
         }
         false
+    }
+
+    // Knowledge.
+
+    /// Whether the account reads the knowledge notes `owner` keeps in the
+    /// workspace (`knowledge_open_to`).
+    ///
+    /// The notes' own account does, the person who owns it when it is an
+    /// agent or app, and the accounts it let in. Nobody else, whatever role
+    /// they hold. Both must be able to sign in and be in the workspace now.
+    pub fn knowledge_open(&self, workspace: Id, owner: Id, viewer: Id) -> bool {
+        self.active(viewer)
+            && self.in_workspace(workspace, viewer).is_some()
+            && self.active(owner)
+            && self.in_workspace(workspace, owner).is_some()
+            && (owner == viewer
+                || self
+                    .owners
+                    .iter()
+                    .any(|known| known.account == owner && known.owner == viewer)
+                || self.knowledge_readers.iter().any(|reader| {
+                    reader.workspace == workspace
+                        && reader.owner == owner
+                        && reader.reader == viewer
+                }))
     }
 
     // Rows.

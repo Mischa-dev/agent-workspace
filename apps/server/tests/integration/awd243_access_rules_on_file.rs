@@ -22,12 +22,13 @@ use std::{collections::BTreeMap, fmt::Write as _, fs, path::PathBuf};
 use super::support::db::db;
 
 /// The access functions queries join or call by name.
-const ASKED_BY_NAME: [&str; 9] = [
+const ASKED_BY_NAME: [&str; 10] = [
     "actor_can_access_project",
     "conversation_readable_by",
     "conversation_visible_to",
     "doc_hidden",
     "doc_open_to",
+    "knowledge_open_to",
     "page_visible_to",
     "space_readable_by",
     "spaces_readable_by",

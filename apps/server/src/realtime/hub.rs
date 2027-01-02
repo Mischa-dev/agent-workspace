@@ -508,6 +508,32 @@ mod tests {
     }
 
     #[test]
+    fn an_accounts_own_signal_reaches_it_alone_and_names_nothing() {
+        let (owner, reader, note) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for name in crate::realtime::frame::OWN_SIGNALS {
+            assert!(crate::events::catalog::get(name).is_some(), "{name}");
+            let payload = serde_json::json!({
+                "aboutId": owner, "noteId": note, "change": "saved",
+            });
+            let mut event = for_account(logged(name, "account", payload.clone()), reader);
+            event.space_id = None;
+            let delivery = delivered(&event).expect("a frame");
+            assert!(names(&delivery, reader));
+            assert!(!names(&delivery, owner));
+            let frame = wire(&delivery);
+            assert_eq!(frame["type"], *name);
+            assert_eq!(frame["payload"], serde_json::json!({}), "{frame}");
+            for id in [owner, note] {
+                assert!(!frame.to_string().contains(&id.to_string()), "{frame}");
+            }
+            // Filed for a space or a workspace, nobody is told.
+            for audience in ["space", "workspace"] {
+                assert!(delivered(&logged(name, audience, payload.clone())).is_none());
+            }
+        }
+    }
+
+    #[test]
     fn a_logged_notice_reaches_sockets_under_its_catalogue_name() {
         let conversation = Uuid::now_v7();
         let event = in_conversation(

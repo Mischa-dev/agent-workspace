@@ -4,7 +4,8 @@
 //! SQL: people in every standing (an owner, an admin, members, a guest,
 //! someone under a narrowed role, someone in both workspaces, someone in
 //! neither), spaces of every kind, channels, threads, DMs, groups, comments
-//! on each kind of thing, and a doc tree with restricted folders and shares.
+//! on each kind of thing, a doc tree with restricted folders and shares, an
+//! agent a person owns, and knowledge notes with the readers let in to them.
 //!
 //! `Worlds::check` then makes one world: inside a transaction it applies a
 //! handful of random changes to those rows (each in a savepoint, so one the
@@ -20,9 +21,9 @@ use agent_workspace_kernel::{
     permissions::PermissionSet,
     roles::MembershipRole,
     visibility::{
-        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id, Page,
-        Place, Reach, Record, Role, Row, Seat, Sheet, Space, SpaceKind, SpaceMember, Subject, Task,
-        Whiteboard, WorkspaceMember, World,
+        Account, Collection, Conversation, ConversationKind, DIRECT, Grant, GroupRole, Id,
+        KnowledgeReader, Owner, Page, Place, Reach, Record, Role, Row, Seat, Sheet, Space,
+        SpaceKind, SpaceMember, Subject, Task, Whiteboard, WorkspaceMember, World,
     },
 };
 use sqlx::{Executor, PgConnection, PgPool, Postgres, Transaction};
@@ -465,6 +466,45 @@ fn seed_statements() -> Vec<String> {
             id(THING, thing)
         ));
     }
+    // Account 3 is an agent account 2 owns.
+    sql.push(format!(
+        "UPDATE actors SET account_kind = 'agent', owner_account_id = '{}' WHERE id = '{}'",
+        account(2),
+        account(3)
+    ));
+    // Knowledge notes (things 70 to 75) and who was let in to them: 2's,
+    // read by the guest 4; the agent 3's, read by the owner 0; 8's in each
+    // workspace, read by 5 in one and 6 in the other; 7's, read by 8; the
+    // guest's own.
+    for (thing, workspace, owner) in [
+        (70, one, 2),
+        (71, one, 3),
+        (72, one, 8),
+        (73, two, 8),
+        (74, two, 7),
+        (75, one, 4),
+    ] {
+        sql.push(format!(
+            "INSERT INTO knowledge_notes (id, workspace_id, owner_id, topic, body) \
+             VALUES ('{}', '{workspace}', '{}', 'Note {thing}', 'Known')",
+            id(THING, thing),
+            account(owner)
+        ));
+    }
+    for (workspace, owner, reader) in [
+        (one, 2, 4),
+        (one, 3, 0),
+        (one, 8, 5),
+        (two, 8, 6),
+        (two, 7, 8),
+    ] {
+        sql.push(format!(
+            "INSERT INTO knowledge_readers (workspace_id, owner_id, reader_id) \
+             VALUES ('{workspace}', '{}', '{}')",
+            account(owner),
+            account(reader)
+        ));
+    }
     // A message in every conversation, so the row rules have rows to hide.
     sql.push(format!(
         "INSERT INTO messages (id, conversation_id, author_actor_id, content, plain_text) \
@@ -519,6 +559,8 @@ struct Known {
     conversations: Vec<KnownConversation>,
     things: Vec<KnownThing>,
     grants: Vec<Uuid>,
+    /// A knowledge note's id, workspace and owner.
+    notes: Vec<(Uuid, Uuid, Uuid)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -550,12 +592,13 @@ pub(crate) struct Change {
 }
 
 /// Every kind of change a world can make, as `Change::kind` names them.
-pub(crate) const CHANGES: [&str; 27] = [
+pub(crate) const CHANGES: [&str; 30] = [
     "DM kept or let go",
     "DM or group added",
     "account added to a conversation",
     "account switched on or off",
     "account taken out of a conversation",
+    "agent given an owner or left to its workspace",
     "channel added",
     "comments added",
     "conversation opened to its space or closed to its members",
@@ -563,6 +606,8 @@ pub(crate) const CHANGES: [&str; 27] = [
     "group archived or restored",
     "group given a role in a space",
     "group joined or left",
+    "knowledge note added",
+    "knowledge reader let in or shut out",
     "page made a conversation's memory or a plain page",
     "role's permissions changed",
     "seat in a space added",
@@ -585,6 +630,7 @@ enum Added {
     Nothing,
     Conversation(KnownConversation),
     Grant(Uuid),
+    Note((Uuid, Uuid, Uuid)),
 }
 
 fn kind_of(name: &str) -> ConversationKind {
@@ -680,6 +726,13 @@ async fn known(connection: &mut PgConnection) -> Known {
     .fetch_all(&mut *connection)
     .await
     .expect("grants");
+    let notes = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        "SELECT id, workspace_id, owner_id FROM knowledge_notes WHERE workspace_id = ANY($1) ORDER BY id",
+    )
+    .bind(&workspaces)
+    .fetch_all(&mut *connection)
+    .await
+    .expect("notes");
     Known {
         workspaces,
         roles,
@@ -687,6 +740,7 @@ async fn known(connection: &mut PgConnection) -> Known {
         conversations,
         things,
         grants,
+        notes,
     }
 }
 
@@ -696,6 +750,7 @@ impl Known {
             Added::Nothing => {}
             Added::Conversation(conversation) => self.conversations.push(*conversation),
             Added::Grant(grant) => self.grants.push(*grant),
+            Added::Note(note) => self.notes.push(*note),
         }
     }
 
@@ -733,7 +788,45 @@ impl Known {
         };
         let on = random.flip();
         let (group_workspace, group) = random.pick(&groups)?;
-        match random.below(33) {
+        match random.below(36) {
+            32 => plain(
+                "knowledge reader let in or shut out",
+                if on {
+                    format!(
+                        "INSERT INTO knowledge_readers (workspace_id, owner_id, reader_id) \
+                         VALUES ('{workspace}', '{who}', '{other}') ON CONFLICT DO NOTHING"
+                    )
+                } else {
+                    format!(
+                        "DELETE FROM knowledge_readers \
+                         WHERE workspace_id = '{workspace}' AND owner_id = '{who}' AND reader_id = '{other}'"
+                    )
+                },
+            ),
+            33 => Some(Change {
+                kind: "knowledge note added",
+                sql: format!(
+                    "INSERT INTO knowledge_notes (id, workspace_id, owner_id, topic, body) \
+                     VALUES ('{fresh}', '{workspace}', '{who}', 'Added', 'Known')"
+                ),
+                adds: Added::Note((fresh, workspace, who)),
+            }),
+            34 => plain(
+                "agent given an owner or left to its workspace",
+                if on {
+                    format!(
+                        "UPDATE actors SET owner_account_id = '{other}', owner_workspace_id = NULL \
+                         WHERE id = '{}'",
+                        account(3)
+                    )
+                } else {
+                    format!(
+                        "UPDATE actors SET owner_account_id = NULL, owner_workspace_id = '{workspace}' \
+                         WHERE id = '{}'",
+                        account(3)
+                    )
+                },
+            ),
             0 => plain(
                 "account switched on or off",
                 format!(
@@ -1650,6 +1743,33 @@ async fn read_world(connection: &mut PgConnection, known: &Known) -> World {
         space: number(space),
     })
     .collect();
+    world.owners = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, owner_account_id FROM actors WHERE id = ANY($1) AND owner_account_id IS NOT NULL",
+    )
+    .bind((0..ACCOUNTS).map(account).collect::<Vec<_>>())
+    .fetch_all(&mut *connection)
+    .await
+    .expect("owners")
+    .into_iter()
+    .map(|(id, owner)| Owner {
+        account: number(id),
+        owner: number(owner),
+    })
+    .collect();
+    world.knowledge_readers = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        "SELECT workspace_id, owner_id, reader_id FROM knowledge_readers WHERE workspace_id = ANY($1)",
+    )
+    .bind(workspaces)
+    .fetch_all(&mut *connection)
+    .await
+    .expect("knowledge readers")
+    .into_iter()
+    .map(|(workspace, owner, reader)| KnowledgeReader {
+        workspace: number(workspace),
+        owner: number(owner),
+        reader: number(reader),
+    })
+    .collect();
     world
 }
 
@@ -1893,7 +2013,48 @@ async fn unscoped(
             );
         }
     }
+    // Knowledge notes, each against its own account.
+    let (notes, workspaces, owners) = note_columns(known);
+    for (note, viewer, open) in sqlx::query_as::<_, (Uuid, Uuid, bool)>(
+        "SELECT note.id, viewer.id, knowledge_open_to(note.owner, note.workspace, viewer.id) \
+         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[]) AS note(id, workspace, owner) \
+         CROSS JOIN unnest($4::uuid[]) AS viewer(id)",
+    )
+    .bind(&notes)
+    .bind(&workspaces)
+    .bind(&owners)
+    .bind(viewers)
+    .fetch_all(&mut *connection)
+    .await
+    .expect("ask about knowledge notes")
+    {
+        let (_, workspace, owner) = known
+            .notes
+            .iter()
+            .find(|(id, _, _)| *id == note)
+            .copied()
+            .expect("a known note");
+        let model = world.knowledge_open(number(workspace), number(owner), number(viewer));
+        asking.compare(
+            "knowledge_open_to",
+            format!("knowledge note {note}"),
+            viewer,
+            open,
+            model,
+        );
+    }
     asking.found
+}
+
+/// The known notes' ids, workspaces and owners, as three columns.
+fn note_columns(known: &Known) -> (Vec<Uuid>, Vec<Uuid>, Vec<Uuid>) {
+    let mut columns = (Vec::new(), Vec::new(), Vec::new());
+    for (id, workspace, owner) in &known.notes {
+        columns.0.push(*id);
+        columns.1.push(*workspace);
+        columns.2.push(*owner);
+    }
+    columns
 }
 
 /// The tables read the way the server reads them for one account, with
@@ -1964,7 +2125,8 @@ async fn scoped(
              UNION ALL SELECT 'whiteboards', id, NULL FROM whiteboards WHERE organization_id = ANY($2) \
              UNION ALL SELECT 'collections', id, NULL FROM collections WHERE workspace_id = ANY($2) \
              UNION ALL SELECT 'collection_records', id, NULL FROM collection_records WHERE workspace_id = ANY($2) \
-             UNION ALL SELECT 'doc_folders', id, NULL FROM doc_folders WHERE workspace_id = ANY($2)",
+             UNION ALL SELECT 'doc_folders', id, NULL FROM doc_folders WHERE workspace_id = ANY($2) \
+             UNION ALL SELECT 'knowledge_notes', id, NULL FROM knowledge_notes WHERE workspace_id = ANY($2) ",
         )
         .bind(&conversations)
         .bind(&known.workspaces)
@@ -2144,6 +2306,55 @@ async fn scoped(
                 format!("{table} {}", Uuid::from_u128(id)),
                 viewer,
                 is_shown(table, id, None),
+                model,
+            );
+        }
+
+        // A note shows where it is open to the account; a reader row to the
+        // reader, the account it opens and that account's owner.
+        for (note, workspace, owner) in &known.notes {
+            let (workspace, owner) = (number(*workspace), number(*owner));
+            asking.compare(
+                "rows of knowledge_notes shown",
+                format!("knowledge note {note}"),
+                viewer,
+                is_shown("knowledge_notes", number(*note), None),
+                inside.contains(&workspace) && world.knowledge_open(workspace, owner, account),
+            );
+        }
+        let readers_shown = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+            "SELECT workspace_id, owner_id, reader_id FROM knowledge_readers \
+             WHERE workspace_id = ANY($1)",
+        )
+        .bind(&known.workspaces)
+        .fetch_all(&mut **transaction)
+        .await
+        .expect("read knowledge readers in the account's scope")
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+        for reader in &world.knowledge_readers {
+            let model = inside.contains(&reader.workspace)
+                && (reader.reader == account
+                    || reader.owner == account
+                    || world
+                        .owners
+                        .iter()
+                        .any(|known| known.account == reader.owner && known.owner == account));
+            let database = readers_shown.contains(&(
+                Uuid::from_u128(reader.workspace),
+                Uuid::from_u128(reader.owner),
+                Uuid::from_u128(reader.reader),
+            ));
+            asking.compare(
+                "rows of knowledge_readers shown",
+                format!(
+                    "reader {} of {} in {}",
+                    Uuid::from_u128(reader.reader),
+                    Uuid::from_u128(reader.owner),
+                    Uuid::from_u128(reader.workspace)
+                ),
+                viewer,
+                database,
                 model,
             );
         }

@@ -256,6 +256,18 @@ fn read_json(archive: &mut ZipArchive<File>, name: &str) -> Result<Value, Import
     serde_json::from_slice(&bytes).map_err(|_| refused(format!("{name} is not JSON")))
 }
 
+/// The modules its manifest lists, used or not: the ones the server that
+/// wrote it had.
+fn modules_listed(path: &Path) -> Result<serde_json::Map<String, Value>, ImportError> {
+    let mut archive = ZipArchive::new(File::open(path).map_err(io)?)
+        .map_err(|_| refused("it is not a zip file"))?;
+    let mut manifest = read_json(&mut archive, "manifest.json")?;
+    Ok(match manifest["modules"].take() {
+        Value::Object(modules) => modules,
+        _ => serde_json::Map::new(),
+    })
+}
+
 /// Reads the whole archive once, writing nothing: see the module notes.
 pub fn inspect(path: &Path) -> Result<Inspected, ImportError> {
     let file = File::open(path).map_err(io)?;
@@ -1623,6 +1635,12 @@ async fn fill(
 ) -> Result<bool, ImportError> {
     let archive = unpack(state, claimed, folder).await?;
     let workspace = claimed.workspace;
+    let listed = {
+        let archive = archive.clone();
+        tokio::task::spawn_blocking(move || modules_listed(&archive))
+            .await
+            .map_err(|_| ImportError::App(AppError::Internal("reading stopped")))??
+    };
     let present = DECLARATIONS
         .iter()
         .flat_map(|declaration| {
@@ -1812,6 +1830,12 @@ async fn fill(
     sqlx::query("SELECT set_config('aw.importing', '', true)")
         .execute(&mut *connection)
         .await?;
+    // And one from before a module that starts off doesn't say it is off.
+    // Its manifest lists every module the server it comes from had.
+    crate::modules::state::start_off(&mut connection, workspace, |module| {
+        listed.contains_key(module)
+    })
+    .await?;
     lifecycle::finish_import(&mut connection, workspace).await?;
     sqlx::query(
         "UPDATE workspace_transfers SET state = 'succeeded', counts = $2, finished_at = now(), \

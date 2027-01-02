@@ -25,7 +25,7 @@ export type Place = {
  * so these two say they cover every project.
  */
 const PLACES: readonly Place[] = [
-  { id: 'home', label: 'Home', icon: 'home', path: '/home', first: 'Overview', holds: /^\/(home|inbox|later)(\/|$)/ },
+  { id: 'home', label: 'Home', icon: 'home', path: '/home', first: 'Overview', holds: /^\/(home|inbox|later|knowledge)(\/|$)/ },
   { id: 'chats', label: 'Chats', icon: 'message', path: '/messages', first: 'All chats', holds: /^\/(messages(?!\/agents)|threads)(\/|$)/, module: 'messages' },
   { id: 'tasks', label: 'All my tasks', icon: 'checklist', path: '/my-work', first: 'My tasks', holds: /^\/(my-work|initiatives)(\/|$)/, parts: ['workspace.my_work'] },
   { id: 'docs', label: 'All docs', icon: 'folder', path: '/docs', first: 'All docs', holds: /^\/(docs|pages|whiteboards)(\/|$)/, parts: ['area.docs', 'area.pages', 'area.whiteboards'] },

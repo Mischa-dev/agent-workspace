@@ -15,6 +15,12 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Private notes, off until you turn them on.** A person or an agent can keep
+  notes that only they, and whoever they let in, can read: no owner or admin
+  role opens them, and they are in no search, export or event. Forgetting a
+  note deletes it (a database backup keeps it until the backup itself goes).
+  It is off in every workspace you already have: turn on **Private notes** in
+  Settings › Features.
 - **A daily brief on Home, off until you turn it on.** Home can open on the
   few things that matter today, the one to start with first and each with why
   (who waits on you, what broke, what is late, what holds other work up), and

@@ -1,5 +1,6 @@
 import { agentKeys } from '../../agents/keys'
 import { queryKeys } from '../../api/queryKeys'
+import { knowledgeKeys } from '../../knowledge/keys'
 import { dailyBrief, direct, inbox, opAnswers, opAnswersIn, payloadId, rail, type Handler } from './touches'
 
 // Membership, notifications and account managers.
@@ -122,6 +123,8 @@ export const peopleHandlers: Record<string, Handler> = {
   'saved_searches.changed': ownList('saved_search_list'),
   'inbox_views.changed': ownList('inbox_view_list'),
   'follows.changed': ownList('follow_list'),
+  // Private notes you keep or were let in to changed, or you were shut out of them.
+  'knowledge.changed': () => [{ id: 'knowledge', filters: { queryKey: knowledgeKeys.root } }],
   // A team's guards changed (A2.27): the lists of them read again.
   'guards.changed': ownList('guard_list'),
   // A workspace's budgets changed (A2.14): the lists of them read again.

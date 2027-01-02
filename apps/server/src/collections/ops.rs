@@ -789,7 +789,9 @@ async fn button_field(
 }
 
 /// Whether the caller may run every step, by the checks each one's call
-/// makes: the first refusal.
+/// makes: the first refusal. A step that changes something private is
+/// refused here too, since a package or an import brings buttons in without
+/// `button::compile`.
 async fn may_press(
     call: &OpCall<'_>,
     collection_id: Uuid,
@@ -797,6 +799,19 @@ async fn may_press(
 ) -> Result<(), OpError> {
     let target = Target::thing("collection", collection_id);
     for step in &config.steps {
+        if crate::ops::registry()
+            .get(&step.operation)
+            .is_some_and(|entry| entry.meta.private)
+        {
+            return Err(OpError::Denied {
+                reason: crate::ops::DenyReason::Rule,
+                message: format!(
+                    "{} changes something private, so no button runs it.",
+                    step.operation
+                )
+                .into(),
+            });
+        }
         crate::ops::may_run(
             call.state,
             &call.ctx.caller,

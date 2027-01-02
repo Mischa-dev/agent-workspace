@@ -197,6 +197,13 @@ pub trait Operation: Send + Sync + 'static {
     /// target is wider than what it writes (a bulk record write aimed at
     /// its space is still a change to records).
     const GUARD_KIND: Option<&'static str> = None;
+    /// A change to something no role may read, such as a private note. Only
+    /// whoever makes the call is to know of it or to have written it, so:
+    /// the workspace's guards don't see it (an admin sets them, and a review
+    /// shows its reviewers the call's words), it leaves no row in the audit
+    /// log (admins read that, and an export carries it), and no button or
+    /// rule may run it (someone else wrote those).
+    const PRIVATE: bool = false;
     /// Arguments its input type has that this operation doesn't take (a
     /// create and an update sharing one argument list, AWD-228 2.11): left
     /// out of its schema and refused when sent.

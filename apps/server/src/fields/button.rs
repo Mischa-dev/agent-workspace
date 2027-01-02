@@ -269,6 +269,12 @@ pub fn compile(input: &ButtonInput, scope: &Scope<'_>) -> Result<ButtonConfig, S
                 entry.meta.name
             ));
         }
+        if entry.meta.private {
+            return Err(format!(
+                "{at}: {} changes something private, so no button runs it.",
+                entry.meta.name
+            ));
+        }
         let arguments = rewrite_value(&Value::Object(step.arguments.clone()), &mut |inside| {
             scope.resolve(inside)
         })

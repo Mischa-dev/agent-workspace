@@ -36,18 +36,21 @@ const WORLDS: u64 = 250;
 
 /// Every question a world is asked. Each must be answered both ways over
 /// a seed's worlds, or the worlds stopped reaching what it guards.
-const QUESTIONS: [&str; 25] = [
+const QUESTIONS: [&str; 28] = [
     "conversation_readable_by",
     "conversation_visible_to",
     "conversations listed in scope",
     "doc_hidden",
     "doc_open_to",
+    "knowledge_open_to",
     "page_visible_to",
     "rows of collection_records shown",
     "rows of collections shown",
     "rows of conversation_members shown",
     "rows of conversations shown",
     "rows of doc_folders shown",
+    "rows of knowledge_notes shown",
+    "rows of knowledge_readers shown",
     "rows of messages shown",
     "rows of project_pages shown",
     "rows of projects shown",

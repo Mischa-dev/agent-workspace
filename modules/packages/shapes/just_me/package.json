@@ -21,6 +21,7 @@
           "code",
           "runs",
           "agent_home",
+          "knowledge",
           "automations",
           "opportunities"
         ]
