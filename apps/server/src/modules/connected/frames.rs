@@ -24,7 +24,9 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::AppRow;
-use super::panels::{PanelActionInput, PanelThingInput, PanelView, Request, round_trip};
+use super::panels::{
+    PanelActionInput, PanelThingInput, PanelView, Request, round_trip, space_told_to,
+};
 use crate::{
     AppState,
     auth::AuthenticatedActor,
@@ -328,13 +330,15 @@ pub(super) struct Redeemed {
     pub thing: Option<Value>,
 }
 
-/// Redeems `token` for `module_id`'s launch, once, before it lapses.
+/// Redeems `token` for `install`'s launch, once, before it lapses. As when
+/// its panel was asked for, the app isn't told of a space its own account
+/// can't read.
 pub(super) async fn redeem(
     connection: &mut sqlx::PgConnection,
-    workspace: Uuid,
-    module_id: Uuid,
+    install: &AppRow,
     token: &str,
 ) -> Result<Option<Redeemed>, AppError> {
+    let workspace = install.workspace_id;
     let digest = Sha256::digest(token.trim().as_bytes()).to_vec();
     let row = sqlx::query_as::<
         _,
@@ -354,21 +358,28 @@ pub(super) async fn redeem(
     )
     .bind(&digest)
     .bind(workspace)
-    .bind(module_id)
+    .bind(install.module_id)
     .fetch_optional(&mut *connection)
     .await?;
-    Ok(
-        row.map(|(launch, space, account, panel, kind, thing)| Redeemed {
-            launch,
-            workspace: json!({ "id": workspace }),
-            space: space.map(|id| json!({ "id": id })),
-            viewer: json!({ "account": account }),
-            panel,
-            thing: kind
-                .zip(thing)
-                .map(|(kind, id)| json!({ "kind": kind, "id": id })),
-        }),
-    )
+    let Some((launch, space, account, panel, kind, thing)) = row else {
+        return Ok(None);
+    };
+    let space = match space {
+        Some(id) => space_told_to(connection, install.account_id, workspace, id)
+            .await?
+            .map(|_| json!({ "id": id })),
+        None => None,
+    };
+    Ok(Some(Redeemed {
+        launch,
+        workspace: json!({ "id": workspace }),
+        space,
+        viewer: json!({ "account": account }),
+        panel,
+        thing: kind
+            .zip(thing)
+            .map(|(kind, id)| json!({ "kind": kind, "id": id })),
+    }))
 }
 
 // ------------------------------------------------------------ finishing
