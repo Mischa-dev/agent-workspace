@@ -18,9 +18,12 @@ trap 'kill "${server}" 2>/dev/null || true; wait "${server}" 2>/dev/null || true
 xcodebuild build-for-testing -quiet -project Workspace.xcodeproj -scheme Workspace \
   -destination "platform=iOS Simulator,name=${device}" -derivedDataPath .build/xcode
 until [ -s "${out}/server.json" ]; do
-  kill -0 "${server}" || { echo "the test server stopped; see server.log" >&2; exit 1; }
+  kill -0 "${server}" 2>/dev/null || { echo "the test server stopped; see server.log" >&2; exit 1; }
   sleep 1
 done
+
+# First what the app asks of a server, without a screen: it says more when wrong.
+WORKSPACE_TEST_SERVER="$(cat "${out}/server.json")" swift test --package-path Package --filter RealServer
 
 status=0
 TEST_RUNNER_WORKSPACE_TEST_SERVER="$(cat "${out}/server.json")" \

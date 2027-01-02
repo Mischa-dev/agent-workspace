@@ -11,6 +11,8 @@ the ids the tests open) and keeps running until it is stopped.
 Needs only Python and PostgreSQL's command-line tools.
 """
 
+from __future__ import annotations
+
 import argparse
 import http.cookiejar
 import json
@@ -56,7 +58,7 @@ class Api:
         except urllib.error.HTTPError as error:
             raise SystemExit(f"{path}: HTTP {error.code} {error.read().decode()}") from error
 
-    def op(self, name: str, **body: object) -> dict:
+    def op(self, name: str, /, **body: object) -> dict:
         return self.request(f"/api/v2/w/{self.workspace}/ops/{name}", body)["value"]
 
 
