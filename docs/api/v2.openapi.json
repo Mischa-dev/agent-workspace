@@ -31205,6 +31205,14 @@
                               },
                               "type": "array"
                             },
+                            "builtIn": {
+                              "additionalProperties": true,
+                              "description": "The project's own agent, which runs what nobody picked an agent for:\nits @handle and whether it is on. Turn it on or off with\nagent_profile_set.",
+                              "type": [
+                                "object",
+                                "null"
+                              ]
+                            },
                             "harnesses": {
                               "description": "The harnesses an agent here can run on.",
                               "items": {
@@ -31378,6 +31386,14 @@
                                 "type": "object"
                               },
                               "type": "array"
+                            },
+                            "builtIn": {
+                              "additionalProperties": true,
+                              "description": "The project's own agent, which runs what nobody picked an agent for:\nits @handle and whether it is on. Turn it on or off with\nagent_profile_set.",
+                              "type": [
+                                "object",
+                                "null"
+                              ]
                             },
                             "harnesses": {
                               "description": "The harnesses an agent here can run on.",
@@ -31634,7 +31650,7 @@
                     ]
                   },
                   "profile": {
-                    "description": "An agent to change or remove, by ID or @handle (agent_profile_list).\nLeave it out to make one.",
+                    "description": "An agent to change or remove, by ID or @handle (agent_profile_list).\nLeave it out to make one. The project's own agent (builtIn there) can\nonly be turned on or off.",
                     "type": [
                       "string",
                       "null"

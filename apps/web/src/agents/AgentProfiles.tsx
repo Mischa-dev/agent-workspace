@@ -17,10 +17,10 @@ import {
   describeError,
   showToast,
 } from '../ui'
-import type { AgentPresence, AgentProfile, ProfileTemplate } from './api'
+import type { AgentPresence, AgentProfile, ProfileList, ProfileTemplate } from './api'
 import { AgentMark } from './AgentMark'
 import { AgentProfileDialog } from './AgentProfileDialog'
-import { useDeleteProfile, usePresence, useProfiles, useUpdateProfile } from './hooks'
+import { useDeleteProfile, usePresence, useProfiles, useSwitchBuiltIn, useUpdateProfile } from './hooks'
 import { presenceLabel } from './presenceModel'
 import './agents.css'
 
@@ -32,6 +32,7 @@ export function AgentProfiles({ projectId }: { projectId: string }) {
   const presence = usePresence(projectId)
   const [editing, setEditing] = useState<Editing | null>(null)
   const data = profiles.data
+  const builtIn = data?.builtIn ?? null
   const byProfile = new Map((presence.data?.agents ?? []).filter((agent) => agent.profileId).map((agent) => [agent.profileId, agent]))
 
   return (
@@ -61,13 +62,21 @@ export function AgentProfiles({ projectId }: { projectId: string }) {
           </Button>
         </div>
       ) : null}
-      {data && data.ready && data.profiles.length === 0 ? (
+      {data && data.ready && !builtIn && data.profiles.length === 0 ? (
         <EmptyState icon="bot" title="None yet">
           {data.canManage ? 'Start from a template above, or start blank.' : 'A project admin can add them.'}
         </EmptyState>
       ) : null}
-      {data && data.profiles.length > 0 ? (
+      {data && (builtIn || data.profiles.length > 0) ? (
         <ul className="aw-agentprofiles__list">
+          {builtIn ? (
+            <BuiltInCard
+              agent={builtIn}
+              canManage={data.canManage}
+              presence={presence.data?.agents.find((agent) => agent.actorId === builtIn.actorId)}
+              projectId={projectId}
+            />
+          ) : null}
           {data.profiles.map((profile) => (
             <ProfileCard
               canManage={data.canManage}
@@ -90,6 +99,51 @@ export function AgentProfiles({ projectId }: { projectId: string }) {
         />
       ) : null}
     </Section>
+  )
+}
+
+/** The project's own agent. It has nothing to edit: it is on or off. */
+function BuiltInCard({
+  agent,
+  canManage,
+  presence,
+  projectId,
+}: {
+  agent: NonNullable<ProfileList['builtIn']>
+  canManage: boolean
+  presence: AgentPresence | undefined
+  projectId: string
+}) {
+  const change = useSwitchBuiltIn(projectId)
+  const toggle = (enabled: boolean) =>
+    change.mutate(
+      { actorId: agent.actorId, enabled },
+      {
+        onSuccess: () =>
+          showToast({
+            title: enabled ? `${agent.name} enabled` : `${agent.name} disabled`,
+            onUndo: () => change.mutate({ actorId: agent.actorId, enabled: !enabled }),
+          }),
+        onError: (error) => toastError(enabled ? `${agent.name} wasn’t enabled` : `${agent.name} wasn’t disabled`, error),
+      },
+    )
+  return (
+    <li className={agent.enabled ? 'aw-profilecard' : 'aw-profilecard is-off'}>
+      <div className="aw-profilecard__head">
+        <AgentMark avatar={null} color={null} name={agent.name} seed={agent.actorId} size={36} />
+        <div className="aw-profilecard__name">
+          <strong>{agent.name}</strong>
+          <span className="aw-profilecard__meta">@{agent.handle}</span>
+        </div>
+      </div>
+      <p className="aw-profilecard__text">Comes with the project. It does the runs nobody picked another agent for.</p>
+      {agent.enabled ? (
+        <PresenceLine presence={presence} projectId={projectId} />
+      ) : (
+        <p className="aw-profilecard__meta">Disabled. It isn’t offered when you type @, and runs need another agent.</p>
+      )}
+      {canManage ? <Switch checked={agent.enabled} disabled={change.isPending} label="Enabled" onChange={toggle} /> : null}
+    </li>
   )
 }
 

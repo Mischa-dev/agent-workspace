@@ -52,6 +52,8 @@ export type ProfileList = {
   canManage: boolean
   /** False until the project has a default agent to copy run access from. */
   ready: boolean
+  /** The project's own agent, which runs what nobody picked an agent for. */
+  builtIn: { actorId: string; name: string; handle: string; enabled: boolean; version: number } | null
 }
 
 export type ProfileInput = {
@@ -129,6 +131,11 @@ export async function updateProfile(projectId: string, profileId: string, input:
     expectedVersion: input.version,
   })
   return done.profile as unknown as AgentProfile
+}
+
+/** The project's own agent is only ever on or off. */
+export function switchBuiltIn(projectId: string, actorId: string, enabled: boolean) {
+  return callOp('agent_profile_set', { projectId, profile: actorId, enabled })
 }
 
 /** Deleted outright when it never did anything; hidden when runs or messages still point at it. */

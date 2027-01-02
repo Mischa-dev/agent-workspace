@@ -157,6 +157,20 @@ pub struct ProfileList {
     /// Whether the project has a default agent to copy run access from;
     /// profiles need one (someone connects an account here first).
     pub ready: bool,
+    /// The project's own agent, which runs what nobody picked an agent for.
+    pub built_in: Option<BuiltInAgent>,
+}
+
+/// The project's own agent (`@agent`). It has no settings of its own: it is
+/// on or off.
+#[derive(Clone, Debug, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuiltInAgent {
+    pub actor_id: Uuid,
+    pub name: String,
+    pub handle: String,
+    pub enabled: bool,
+    pub version: i64,
 }
 
 fn named(harnesses: &Harnesses, mut profile: ProfileView) -> ProfileView {
@@ -206,12 +220,14 @@ pub async fn list_profiles(
         })
         .collect();
     let ready = default_worker(&state.pool, project_id).await?.is_some();
+    let built_in = built_in(crate::db::scoped(&state.pool), project_id).await?;
     Ok(ProfileList {
         profiles,
         templates: templates(),
         harnesses,
         can_manage,
         ready,
+        built_in,
     })
 }
 
@@ -499,6 +515,96 @@ async fn default_worker(
     .bind(project_id)
     .fetch_optional(executor)
     .await?)
+}
+
+/// The project's own agent, the one `default_worker` finds.
+pub(crate) async fn built_in(
+    executor: impl sqlx::PgExecutor<'_>,
+    project_id: Uuid,
+) -> Result<Option<BuiltInAgent>, AppError> {
+    Ok(sqlx::query_as::<_, BuiltInAgent>(
+        r#"
+        SELECT membership.actor_id, membership.display_name AS name, membership.handle,
+               membership.enabled, membership.version
+        FROM execution_workers worker
+        JOIN project_memberships membership
+          ON membership.project_id = worker.project_id AND membership.actor_id = worker.actor_id
+        WHERE worker.project_id = $1
+          AND NOT EXISTS (
+              SELECT 1 FROM agent_profiles profile WHERE profile.execution_worker_id = worker.id
+          )
+        ORDER BY worker.created_at, worker.id
+        LIMIT 1
+        "#,
+    )
+    .bind(project_id)
+    .fetch_optional(executor)
+    .await?)
+}
+
+/// Turn the project's own agent on or off, for someone the caller checked
+/// may manage its settings. Off takes it out of mentions and stops new runs,
+/// as for any agent here; its seat in the project is the switch, so an
+/// account signed in later doesn't turn it back on. Returns the agent and
+/// the audit row's action.
+pub(crate) async fn switch_built_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller_id: Uuid,
+    project_id: Uuid,
+    enabled: bool,
+    version: Option<i64>,
+) -> Result<(BuiltInAgent, &'static str), AppError> {
+    crate::execution_setup::lock_project_setup(transaction, project_id).await?;
+    let current = built_in(&mut **transaction, project_id)
+        .await?
+        .ok_or(AppError::NotFound("agent_profile"))?;
+    if version.is_some_and(|version| version != current.version) {
+        return Err(AppError::Conflict(
+            "agent_profile",
+            "someone changed this agent since you opened it; reload and try again",
+        ));
+    }
+    if enabled
+        && handle_taken(
+            transaction,
+            project_id,
+            &current.handle,
+            Some(current.actor_id),
+        )
+        .await?
+    {
+        return Err(AppError::Conflict(
+            "agent_profile",
+            "someone in this project already has that handle",
+        ));
+    }
+    sqlx::query(
+        r#"
+        UPDATE project_memberships
+        SET enabled = $3,
+            disabled_by_actor_id = CASE WHEN $3 THEN NULL ELSE $4 END,
+            disabled_at = CASE WHEN $3 THEN NULL ELSE now() END,
+            version = version + 1, updated_at = now()
+        WHERE project_id = $1 AND actor_id = $2 AND enabled <> $3
+        "#,
+    )
+    .bind(project_id)
+    .bind(current.actor_id)
+    .bind(enabled)
+    .bind(caller_id)
+    .execute(&mut **transaction)
+    .await?;
+    let now = built_in(&mut **transaction, project_id)
+        .await?
+        .ok_or(AppError::NotFound("agent_profile"))?;
+    Ok((
+        now,
+        if enabled {
+            "agent_profile.enabled"
+        } else {
+            "agent_profile.disabled"
+        },
+    ))
 }
 
 async fn handle_taken(

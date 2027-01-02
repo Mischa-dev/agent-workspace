@@ -176,6 +176,12 @@ pub(crate) struct AgentProfileListValue {
     /// settings, instructions, allowed tools, environment, on or off).
     #[schemars(with = "Vec<serde_json::Map<String, Value>>")]
     pub profiles: Value,
+    /// The project's own agent, which runs what nobody picked an agent for:
+    /// its @handle and whether it is on. Turn it on or off with
+    /// agent_profile_set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub built_in: Option<Value>,
     /// Every agent in the project and what it's doing now: idle, working
     /// (on a task key, in a thread you can see) or waiting for an answer.
     #[schemars(with = "Vec<serde_json::Map<String, Value>>")]
@@ -207,6 +213,7 @@ pub(crate) async fn agent_profile_list(
             crate::agent_profiles::presence(state, principal.actor_id, project_id).await?;
         Ok::<_, AppError>(AgentProfileListValue {
             profiles: json(&list.profiles),
+            built_in: list.built_in.as_ref().map(json),
             agents: json(&presence.agents),
             harnesses: json(&list.harnesses),
             templates: json(&list.templates),
