@@ -749,8 +749,9 @@ async fn a_review_rule_keeps_a_private_one_to_its_people() {
     for who in ["owner", "vera", "pike", "rook"] {
         let got = op(&world, who, "request_get", json!({"requestId": request})).await;
         assert_eq!(got["outcome"], "not_found", "{who}: {got}");
-        for input in [json!({}), json!({"filter": "raised"})] {
+        for input in [json!({}), json!({"role": "raised"})] {
             let list = op(&world, who, "request_list", input).await;
+            assert_eq!(list["outcome"], "ok", "{who}: {list}");
             assert!(!list.to_string().contains(&request), "{who}: {list}");
         }
     }
