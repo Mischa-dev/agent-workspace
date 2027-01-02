@@ -709,6 +709,9 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
     assert_eq!(states(&line).len(), 3, "{line}");
     assert!(states(&line).iter().all(|(_, state)| state == "told"));
     // An open task page is told to read that line again.
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
     let heard = sqlx::query_scalar::<_, String>(
         "SELECT DISTINCT audience FROM events WHERE type = 'task.team_changed' AND thing_id = $1",
     )
