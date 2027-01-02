@@ -1,0 +1,38 @@
+/* An agent's home: its entries (Activity, declared views,
+   modules' entries) and its rows in the sidebar. Tokens only. */
+
+.aw-agent-home {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.aw-agent-home__requests {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.aw-agent-home__new {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* The open agent's rows under its name in the sidebar, as a project's are. */
+.aw-agent-home__action {
+  border: 0;
+  background: none;
+  color: var(--sidebar-fg-muted);
+  cursor: pointer;
+  text-align: left;
+}
+
+.aw-agent-home__action:disabled {
+  cursor: default;
+}
+
+.aw-agent-home__new {
+  width: calc(100% - var(--space-2) - var(--space-8));
+  margin-left: var(--space-8);
+  padding-right: var(--space-2);
+}
