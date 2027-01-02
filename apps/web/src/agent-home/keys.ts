@@ -20,4 +20,6 @@ export const agentHomeKeys = {
     return root === 'op' && name === 'agent_home_get' && input?.agent === agentId
   },
   activity: (agentId: string, workspaceId?: string | null) => opKey('agent_activity_list', { agent: agentId }, workspaceId ?? undefined),
+  /** The poll of Activity's newest page, beside (and refreshed with) the pages themselves. */
+  newestActivity: (agentId: string, workspaceId?: string | null) => [...agentHomeKeys.activity(agentId, workspaceId), 'newest'] as const,
 }

@@ -86,7 +86,7 @@ export default function AgentActivity({ agentId }: AgentHomeViewProps) {
   // Only the newest page is asked for again: older ones don't change, and
   // may be read from archived files.
   useQuery({
-    queryKey: [...key, 'newest'],
+    queryKey: agentHomeKeys.newestActivity(agentId, workspaceId),
     queryFn: async ({ signal }) => {
       const fresh = await read(null, signal)
       queryClient.setQueryData<InfiniteData<Activity, number | null>>(key, (held) => held && withNewest(held, fresh))
