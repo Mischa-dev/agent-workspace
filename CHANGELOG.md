@@ -15,6 +15,11 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **An iPhone and iPad app.** Chats and tasks have screens of their own, and
+  every other page opens inside it as the web app shows it. There is nothing
+  in the App Store: you put it on your own device from a Mac with Xcode
+  (`apps/ios/README.md`). It signs in through the browser and is listed with
+  your other signed-in devices. Nothing to set on the server.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello
