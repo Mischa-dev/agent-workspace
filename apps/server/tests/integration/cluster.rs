@@ -1407,19 +1407,31 @@ async fn write_budget_is_never_exceeded() {
     assert!(accepted <= 240, "{accepted} writes got through");
     assert!(accepted >= 240 - 10 - 5, "only {accepted} got through");
     assert_eq!(accepted + refused, 300);
-    // Operations spend the same budget, so now they're refused too.
+    // Operations spend the same budget. An instance may still hold part of a
+    // chunk, so spend that first: then it refuses them too.
     for index in 0..2 {
-        let (status, body) = cluster
-            .instance(index)
-            .send(browser.request(
-                "POST",
-                "/api/v2/ops/conversation_mark_read",
-                Some(&format!("k5-6-operation-{index}")),
-                json!({"conversationId": channel}),
-            ))
-            .await;
-        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        let mut refused = false;
+        for attempt in 0..20 {
+            let (status, body) = cluster
+                .instance(index)
+                .send(browser.request(
+                    "POST",
+                    "/api/v2/ops/conversation_mark_read",
+                    Some(&format!("k5-6-operation-{index}-{attempt}")),
+                    json!({"conversationId": channel}),
+                ))
+                .await;
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                refused = true;
+                break;
+            }
+            assert_eq!(status, StatusCode::OK, "{body}");
+            accepted += 1;
+        }
+        assert!(refused, "instance {index} still takes operations");
     }
+    // The set-up's two writes and these are the whole budget.
+    assert_eq!(accepted + 2, 240);
     cluster.finish().await;
 }
 
