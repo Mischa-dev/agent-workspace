@@ -484,6 +484,108 @@ async fn own_agent_is_switched_off_and_on(
     assert!(offered().await, "not offered again");
 }
 
+/// An agent switched off or removed before anyone signed in an account
+/// keeps waiting, without undoing the setup of the owner's other projects,
+/// and finishes its own once it is on again (AWD-399).
+#[tokio::test]
+async fn a_switched_off_agent_holds_up_nobody_elses_setup() {
+    let Some(world) = WorldBuilder::default()
+        .project("OFF")
+        .project("WAIT")
+        .project("NEXT")
+        .build("awd399_setup")
+        .await
+    else {
+        return;
+    };
+    let connect = async |project: &str| {
+        send(
+            &world.app,
+            world.owner.browser.request(
+                "POST",
+                &format!(
+                    "/api/v1/projects/{}/execution-profiles",
+                    world.project(project)
+                ),
+                Some(&format!("awd399-{project}")),
+                json!({}),
+            ),
+        )
+        .await
+    };
+    let set = async |more: Value| {
+        let mut input = json!({"projectId": world.project("OFF")});
+        input
+            .as_object_mut()
+            .expect("input")
+            .extend(more.as_object().expect("more").clone());
+        ask(&world, &world.owner, "agent_profile_set", input).await
+    };
+    // Whether the agent is set up, and whether it still waits to be.
+    let setup = async |project: &str, handle: &str| {
+        sqlx::query_as::<_, (bool, bool)>(
+            "SELECT worker.enabled, worker.pending_setup FROM execution_workers worker \
+             JOIN project_memberships seat ON seat.project_id = worker.project_id \
+                                          AND seat.actor_id = worker.actor_id \
+             WHERE worker.project_id = $1::uuid AND seat.handle = $2",
+        )
+        .bind(world.project(project))
+        .bind(handle)
+        .fetch_one(world.pool())
+        .await
+        .expect("worker")
+    };
+    let (waiting, ready) = ((false, true), (true, false));
+
+    for project in ["OFF", "WAIT"] {
+        let (status, body) = connect(project).await;
+        assert!(status.is_success(), "{body}");
+    }
+    for handle in ["paused", "gone"] {
+        set(json!({"name": handle, "handle": handle})).await;
+    }
+    // One that was spoken to is hidden when it's removed, not deleted.
+    let general = channel(&world, world.project("OFF")).await;
+    let gone = sqlx::query_scalar::<_, Uuid>(
+        "SELECT actor_id FROM project_memberships WHERE handle = 'gone' AND role = 'worker'",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("gone");
+    tag(&world, &world.owner, general, gone).await;
+    set(json!({"profile": "@gone", "remove": true})).await;
+    set(json!({"profile": "@paused", "enabled": false})).await;
+    set(json!({"profile": "@agent", "enabled": false})).await;
+    for handle in ["agent", "paused", "gone"] {
+        assert_eq!(setup("OFF", handle).await, waiting, "{handle}");
+    }
+
+    // The owner signs in, then connects the account in a third project.
+    run(
+        &world,
+        "UPDATE provider_accounts SET status = 'available', account_state = 'authenticated' \
+         WHERE owner_actor_id = $1",
+        world.owner.actor,
+    )
+    .await;
+    let (status, body) = connect("NEXT").await;
+    assert!(status.is_success(), "{body}");
+    assert_eq!(setup("NEXT", "agent").await, ready);
+    assert_eq!(setup("WAIT", "agent").await, ready);
+    for handle in ["agent", "paused", "gone"] {
+        assert_eq!(setup("OFF", handle).await, waiting, "{handle}");
+    }
+
+    // Each finishes its own setup when it's switched on, and only its own.
+    set(json!({"profile": "@agent", "enabled": true})).await;
+    assert_eq!(setup("OFF", "agent").await, ready);
+    assert_eq!(setup("OFF", "paused").await, waiting);
+    set(json!({"profile": "@paused", "enabled": true})).await;
+    assert_eq!(setup("OFF", "paused").await, ready);
+    assert_eq!(setup("OFF", "gone").await, waiting);
+    world.finish().await;
+}
+
 /// `person` tags the worker: everyone who reads the channel sees why
 /// nothing came, and "Why?" says the same.
 async fn says_why(world: &Workspace, person: &Person, general: Uuid, worker: Uuid, words: &str) {

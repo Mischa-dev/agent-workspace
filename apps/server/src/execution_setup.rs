@@ -158,29 +158,53 @@ pub async fn ensure_default_worker(
     Ok((worker_actor_id, execution_worker_id))
 }
 
+/// Moves workers still waiting for setup to a signed-in profile of their
+/// project and turns them on. `$which` picks the profiles and workers. One
+/// whose seat is off, or whose account is suspended, keeps waiting: the
+/// database refuses to enable it, and that would undo everyone else's setup
+/// in the same statement. The seat is locked so it can't be switched off
+/// between the two.
+macro_rules! turn_on_waiting_workers {
+    ($which:literal) => {
+        concat!(
+            r#"
+            WITH waiting AS (
+                SELECT worker.id AS worker_id, profile.id AS profile_id,
+                       profile.provider_connection_id
+                FROM execution_workers worker
+                JOIN execution_profiles profile
+                  ON profile.project_id = worker.project_id AND profile.status = 'available'
+                JOIN project_memberships seat
+                  ON seat.project_id = worker.project_id AND seat.actor_id = worker.actor_id
+                JOIN actors account ON account.id = worker.actor_id
+                WHERE worker.pending_setup AND seat.enabled AND account.status = 'active'
+                  AND "#,
+            $which,
+            r#"
+                FOR SHARE OF seat
+            )
+            UPDATE execution_workers worker
+            SET execution_profile_id = waiting.profile_id,
+                provider_connection_id = waiting.provider_connection_id,
+                enabled = true, pending_setup = false,
+                updated_at = now()
+            FROM waiting
+            WHERE worker.id = waiting.worker_id AND worker.pending_setup
+            "#
+        )
+    };
+}
+
 /// Once a profile is signed in and available, a worker in the same project
 /// still waiting for setup switches to it and turns on.
 pub async fn activate_pending_worker(
     pool: &sqlx::PgPool,
     execution_profile_id: Uuid,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        r#"
-        UPDATE execution_workers worker
-        SET execution_profile_id = profile.id,
-            provider_connection_id = profile.provider_connection_id,
-            enabled = true, pending_setup = false,
-            updated_at = now()
-        FROM execution_profiles profile
-        WHERE profile.id = $1
-          AND profile.status = 'available'
-          AND worker.project_id = profile.project_id
-          AND worker.pending_setup
-        "#,
-    )
-    .bind(execution_profile_id)
-    .execute(crate::db::scoped(pool))
-    .await?;
+    sqlx::query(turn_on_waiting_workers!("profile.id = $1"))
+        .bind(execution_profile_id)
+        .execute(crate::db::scoped(pool))
+        .await?;
     Ok(())
 }
 
@@ -190,22 +214,28 @@ pub async fn activate_pending_worker_for_account(
     pool: &sqlx::PgPool,
     provider_account_id: Uuid,
 ) -> Result<(), AppError> {
-    sqlx::query(
-        r#"
-        UPDATE execution_workers worker
-        SET execution_profile_id = profile.id,
-            provider_connection_id = profile.provider_connection_id,
-            enabled = true, pending_setup = false,
-            updated_at = now()
-        FROM execution_profiles profile
-        WHERE profile.provider_account_id = $1
-          AND profile.status = 'available'
-          AND worker.project_id = profile.project_id
-          AND worker.pending_setup
-        "#,
-    )
-    .bind(provider_account_id)
-    .execute(crate::db::scoped(pool))
+    sqlx::query(turn_on_waiting_workers!("profile.provider_account_id = $1"))
+        .bind(provider_account_id)
+        .execute(crate::db::scoped(pool))
+        .await?;
+    Ok(())
+}
+
+/// The setup an agent missed while it was switched off: once its seat is on
+/// again, it takes the first signed-in profile of its project, if there is
+/// one.
+pub async fn finish_missed_setup(
+    transaction: &mut Transaction<'_, Postgres>,
+    project_id: Uuid,
+    worker_actor_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(turn_on_waiting_workers!(
+        "worker.project_id = $1 AND worker.actor_id = $2 \
+         ORDER BY profile.created_at, profile.id LIMIT 1"
+    ))
+    .bind(project_id)
+    .bind(worker_actor_id)
+    .execute(&mut **transaction)
     .await?;
     Ok(())
 }
