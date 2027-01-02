@@ -50,6 +50,7 @@ export const PART_IDS = [
   'talk.plan_with',
   'talk.task_preview',
   'talk.agent_work',
+  'talk.wake_chain',
   'talk.live_answers',
   'talk.while_working',
   'talk.seen_by',

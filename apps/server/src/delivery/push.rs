@@ -585,7 +585,9 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     let due = sqlx::query_as::<_, DueRow>(&format!(
         r#"
         SELECT {columns}, d.attempts, d.reason,
-               (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable
+               (delivery_visible($2, e) AND delivery_still_relevant($2, e)
+                AND NOT (d.reason IN ('following', 'ambient')
+                         AND chain_stopped(e.chain_id))) AS deliverable
         FROM deliveries d
         JOIN events e ON e.position = d.event_position
         WHERE d.connection_id = $1 AND d.state = 'pending' AND d.next_attempt_at <= now()
@@ -1255,6 +1257,7 @@ async fn tell_account(
             audience: crate::events::Audience::Account(connection.account_id),
             payload: json!({ "connectionId": connection.id }),
             actor: None,
+            cause: None,
         },
     )
     .await?;

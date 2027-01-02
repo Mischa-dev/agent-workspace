@@ -258,6 +258,7 @@ async fn tell_view_changed(
         },
         payload: json!({ "collectionId": held.collection_id }),
         actor: Some(actor),
+        cause: None,
     };
     crate::events::emit(tx, event).await?;
     Ok(())

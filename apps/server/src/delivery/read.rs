@@ -210,6 +210,11 @@ pub async fn read_batch(
             .filter(|(_, reason)| reason.is_some())
             .map(|(row, _)| row.event.position)
             .collect(),
+        rows.iter()
+            .zip(&reasons)
+            .filter(|(_, reason)| matches!(reason, Some(Reason::Following | Reason::Ambient)))
+            .map(|(row, _)| row.event.position)
+            .collect(),
     )
     .await?;
     // The modules on where each event happened, read once per place.
@@ -347,11 +352,15 @@ pub(crate) async fn within_limits_at(
 }
 
 /// Of the events at `positions`, those the recipient may see
-/// (`delivery_visible`) that still hold (`delivery_still_relevant`).
+/// (`delivery_visible`) that still hold (`delivery_still_relevant`). Those
+/// in `followed` are heard only because the recipient follows where they
+/// happened, and not while someone has stopped their chain: following a
+/// conversation wakes an agent as surely as being named in it.
 async fn deliverable(
     connection: &mut PgConnection,
     recipient: Uuid,
     positions: Vec<i64>,
+    followed: Vec<i64>,
 ) -> Result<HashSet<i64>, AppError> {
     if positions.is_empty() {
         return Ok(HashSet::new());
@@ -359,10 +368,12 @@ async fn deliverable(
     Ok(sqlx::query_scalar::<_, i64>(
         "SELECT e.position FROM events e \
          WHERE e.position = ANY($2) \
-           AND delivery_visible($1, e) AND delivery_still_relevant($1, e)",
+           AND delivery_visible($1, e) AND delivery_still_relevant($1, e) \
+           AND NOT (e.position = ANY($3) AND chain_stopped(e.chain_id))",
     )
     .bind(recipient)
     .bind(positions)
+    .bind(followed)
     .fetch_all(connection)
     .await?
     .into_iter()
@@ -442,6 +453,10 @@ pub(crate) fn start_call_hears(
         request_id: None,
         payload: serde_json::Value::Null,
         created_at: chrono::Utc::now(),
+        cause_event_id: None,
+        chain_id: None,
+        chain_depth: None,
+        cause_guessed: None,
     };
     start_call_wants(subscriptions, &event, reason)
 }

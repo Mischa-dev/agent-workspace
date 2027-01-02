@@ -124,6 +124,9 @@ pub struct Message {
     pub everyone_hears: bool,
     /// It is about a task somebody has, so it is for them.
     pub on_a_taken_task: bool,
+    /// Someone stopped the chain of cause it was written in: nothing in
+    /// that chain wakes anyone until they let it go on.
+    pub stopped: bool,
 }
 
 impl Message {
@@ -259,6 +262,8 @@ pub enum Skip {
     OnlyWhenTagged,
     /// It said this thread isn't for it.
     SteppedOut,
+    /// Someone stopped the agents that kept waking each other here.
+    Stopped,
 }
 
 impl Skip {
@@ -274,6 +279,7 @@ impl Skip {
             Self::NotAddressed => "not_addressed",
             Self::OnlyWhenTagged => "only_when_tagged",
             Self::SteppedOut => "stepped_out",
+            Self::Stopped => "stopped",
         }
     }
 }
@@ -327,7 +333,8 @@ pub const fn may_ask(
 ///
 /// The order is the order the reasons are shown in: who the account is and
 /// whether it may be asked here come first, then the setting that left the
-/// sender out, then the loop limits, then whether the message was for it.
+/// sender out, then a stop someone pressed, then the loop limits, then
+/// whether the message was for it.
 pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
     if candidate.is_author {
         return Outcome::Skip(Skip::Author);
@@ -346,6 +353,11 @@ pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
     }
     if !sender_allowed(candidate, message) {
         return Outcome::Skip(Skip::SenderNotAllowed);
+    }
+    // A stop holds for notes too: a note that names someone wakes it as
+    // surely as a message does.
+    if message.stopped {
+        return Outcome::Skip(Skip::Stopped);
     }
     // A note taps nobody in front of people, so the loop limits don't
     // count it; it asks only who it addresses, and never requires an answer.
@@ -436,9 +448,56 @@ pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
     }
 }
 
+/// How many times two accounts must each have been woken, and done something
+/// about it, in one chain before people are shown that they keep waking each
+/// other. Two rounds are an ordinary question and its answer.
+pub const TURNS_SHOWN: u32 = 3;
+
+/// Whether the accounts in a chain keep waking each other, from how many
+/// turns each took since a person last set it going: two or more of them
+/// took `TURNS_SHOWN`. It decides what people are shown and never what an
+/// account may do.
+pub fn going_in_circles(turns: &[u32]) -> bool {
+    turns.iter().filter(|turns| **turns >= TURNS_SHOWN).count() >= 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_accounts_three_turns_each_are_shown_as_going_in_circles() {
+        assert!(!going_in_circles(&[]));
+        assert!(!going_in_circles(&[9]));
+        assert!(!going_in_circles(&[9, 2]));
+        assert!(!going_in_circles(&[2, 2, 2, 2]));
+        assert!(going_in_circles(&[3, 3]));
+        assert!(going_in_circles(&[1, 4, 3]));
+    }
+
+    #[test]
+    fn in_a_stopped_chain_nobody_is_asked_by_any_kind_of_message() {
+        for place in [Place::Dm, Place::Group, Place::Channel, Place::Thread] {
+            for note in [false, true] {
+                let stopped = Message {
+                    note,
+                    names_anyone: true,
+                    stopped: true,
+                    ..from_an_agent(place)
+                };
+                let named = Candidate {
+                    named: true,
+                    ..member()
+                };
+                assert_eq!(decide(&stopped, &named), Outcome::Skip(Skip::Stopped));
+                let going = Message {
+                    stopped: false,
+                    ..stopped
+                };
+                assert!(decide(&going, &named).asked());
+            }
+        }
+    }
 
     fn message(place: Place) -> Message {
         Message {
@@ -453,6 +512,7 @@ mod tests {
             just_answered: false,
             everyone_hears: true,
             on_a_taken_task: false,
+            stopped: false,
         }
     }
 

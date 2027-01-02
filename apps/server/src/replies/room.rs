@@ -31,6 +31,7 @@ use super::{NewMessage, Wakeup, author_answers, candidates, notify, wake};
 use crate::{
     conversations::lock_seen_conversation_for,
     error::AppError,
+    events::chain,
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::IdRef,
@@ -482,6 +483,8 @@ async fn may_tell(
         just_answered: false,
         everyone_hears: true,
         on_a_taken_task: false,
+        // Its chain is looked at before anyone is picked (`tell`).
+        stopped: false,
     };
     Ok(candidates(transaction, &message, shape.place, &[account])
         .await?
@@ -542,6 +545,19 @@ async fn tell(
     let Some((message_id, author)) = newest else {
         return Ok(());
     };
+    // Who is told next can be told inside the call of whoever just let it
+    // go. What wakes them is the message, so it goes on that one's chain;
+    // pressing Continue starts afresh, as anything a person does.
+    let acting = chain::current(transaction).await?;
+    let cause = match acting.event {
+        None => acting,
+        Some(_) => chain::of_message(transaction, message_id)
+            .await?
+            .unwrap_or(acting),
+    };
+    if chain::stopped(transaction, cause.chain).await? {
+        return Ok(());
+    }
     // The room chose who looks; whether this account may be asked is its
     // own setting's to say, of whoever asked: the person who named it or
     // set the round going, or the agent whose answer drew it in. A look
@@ -568,14 +584,18 @@ async fn tell(
         r#"
         INSERT INTO reply_requests (
             id, project_id, conversation_id, message_id, agent_actor_id,
-            required, mentioned, chain_depth, room_round, asked_because
+            required, mentioned, chain_depth, room_round, asked_because,
+            cause_event_id, cause_chain_id, cause_depth, cause_guessed
         )
-        VALUES ($1, NULLIF($2, direct_scope_id()), $3, $4, $5, false, $6, $7, $8, $9)
+        VALUES ($1, NULLIF($2, direct_scope_id()), $3, $4, $5, false, $6, $7, $8, $9,
+                $10, $11, $12, $13)
         ON CONFLICT (message_id, agent_actor_id) DO UPDATE SET
             status = 'pending', generation = reply_requests.generation + 1,
             lease_expires_at = NULL, reason = NULL, progress_text = NULL, progress_at = NULL,
             mentioned = EXCLUDED.mentioned, chain_depth = EXCLUDED.chain_depth,
             room_round = EXCLUDED.room_round, asked_because = EXCLUDED.asked_because,
+            cause_event_id = EXCLUDED.cause_event_id, cause_chain_id = EXCLUDED.cause_chain_id,
+            cause_depth = EXCLUDED.cause_depth, cause_guessed = EXCLUDED.cause_guessed,
             -- Asked again: the wait for someone to pick it up starts anew.
             created_at = now(), asked_at = now(), updated_at = now()
         WHERE reply_requests.status IN ('passed', 'superseded', 'expired', 'released', 'cancelled')
@@ -591,6 +611,10 @@ async fn tell(
     .bind(i16::from(notice.depth))
     .bind(i32::try_from(round).unwrap_or(i32::MAX))
     .bind(because.key())
+    .bind(cause.event)
+    .bind(cause.chain)
+    .bind(cause.depth)
+    .bind(cause.guessed)
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some(request_id) = request_id {

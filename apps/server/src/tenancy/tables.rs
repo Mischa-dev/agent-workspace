@@ -63,6 +63,7 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("bug_report_links", ORGANIZATION_ID),
     ("capacity_alert_fires", WORKSPACE_ID),
     ("capacity_alert_rules", ORGANIZATION_ID),
+    ("chain_stops", WORKSPACE_ID),
     ("code_live_sources", WORKSPACE_ID),
     ("code_release_tasks", WORKSPACE_ID),
     ("code_releases", WORKSPACE_ID),

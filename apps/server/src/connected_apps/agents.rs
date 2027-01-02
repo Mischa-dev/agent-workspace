@@ -517,6 +517,7 @@ pub async fn changed(
             audience: crate::events::Audience::Account(person),
             payload: serde_json::json!({ "appId": grant }),
             actor: Some(person),
+            cause: None,
         },
     )
     .await?;

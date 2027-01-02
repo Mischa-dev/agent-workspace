@@ -931,6 +931,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "runtime state of this server (queues, leases, retries)",
             ),
             (
+                "chain_stops",
+                "goes with reply_requests: agents someone stopped waking each other",
+            ),
+            (
                 "reply_work",
                 "goes with reply_requests: what an agent did to answer one",
             ),

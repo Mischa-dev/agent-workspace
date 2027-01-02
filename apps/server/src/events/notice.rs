@@ -1377,6 +1377,7 @@ pub async fn send_on(
             audience: described.audience,
             payload,
             actor: described.actor,
+            cause: None,
         },
     )
     .await?;

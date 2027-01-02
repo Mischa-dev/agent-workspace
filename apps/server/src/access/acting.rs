@@ -22,6 +22,9 @@ pub struct Acting {
     pub request_id: Option<Arc<str>>,
     /// The reply request the call says it is made for (`context`).
     pub answering: Option<Uuid>,
+    /// What woke whoever makes the call, and the chain that belongs to
+    /// (AWD-394). `None` outside a call: each transaction then starts one.
+    pub cause: Option<crate::events::chain::Cause>,
 }
 
 tokio::task_local! {
@@ -47,6 +50,7 @@ impl Acting {
             run: caller.run_id,
             request_id: None,
             answering: None,
+            cause: None,
         }
     }
 
@@ -59,6 +63,12 @@ impl Acting {
     /// The same, made for a reply request addressed to the caller.
     pub fn answering(mut self, reply_request: Option<Uuid>) -> Self {
         self.answering = reply_request;
+        self
+    }
+
+    /// The same, acting on what woke the caller.
+    pub fn caused_by(mut self, cause: crate::events::chain::Cause) -> Self {
+        self.cause = Some(cause);
         self
     }
 }

@@ -257,11 +257,16 @@ async fn begin_scoped(
     // 24 ms running. Nothing here reads enough rows to earn that back. It
     // rides on the statement that sets the scope, for the transaction only
     // (rule 14).
+    //
+    // What the call acts on rides along too (`events::chain`): everything
+    // written in the transaction says what woke whoever writes it.
+    let cause = crate::events::chain::setting();
     match tenancy {
         Some(tenancy) => {
             pool.begin_with(format!(
                 "BEGIN{mode}; SELECT set_config('app.tenancy', '{}', true), \
-                 set_config('app.tenancy_strict', 'on', true), set_config('jit', 'off', true)",
+                 set_config('app.tenancy_strict', 'on', true), set_config('jit', 'off', true), \
+                 set_config('aw.cause', '{cause}', true)",
                 tenancy.setting()
             ))
             .await
@@ -270,7 +275,7 @@ async fn begin_scoped(
             observe_unscoped(caller);
             pool.begin_with(format!(
                 "BEGIN{mode}; SELECT set_config('app.tenancy_strict', 'on', true), \
-                 set_config('jit', 'off', true)"
+                 set_config('jit', 'off', true), set_config('aw.cause', '{cause}', true)"
             ))
             .await
         }

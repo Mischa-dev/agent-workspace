@@ -14,7 +14,11 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::{error::AppError, ops::OpError};
+use crate::{
+    error::AppError,
+    events::chain::{self, Cause},
+    ops::OpError,
+};
 
 /// What a call says it acts on (`context` on any operation).
 #[derive(Debug, Default, Deserialize)]
@@ -66,12 +70,21 @@ pub fn schema() -> Value {
     })
 }
 
-/// The asker `context` names for `caller`, or a refusal naming `context`.
+/// What `context` named: whose asking it was, and the wake the call acts on
+/// (AWD-394).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Named {
+    pub asker: Option<Uuid>,
+    pub cause: Option<Cause>,
+}
+
+/// The asker and the wake `context` names for `caller`, or a refusal naming
+/// `context`.
 pub async fn resolve(
     connection: &mut PgConnection,
     caller: Uuid,
     context: Value,
-) -> Result<Option<Uuid>, OpError> {
+) -> Result<Named, OpError> {
     let context: Context =
         serde_json::from_value(context).map_err(|_| OpError::invalid("context", SHAPE))?;
     let named = [
@@ -86,23 +99,33 @@ pub async fn resolve(
         return Err(OpError::invalid("context", SHAPE));
     }
     let found = if let Some(request) = context.reply_request_id {
-        of_reply_request(connection, caller, request).await
+        of_reply_request(&mut *connection, caller, request).await
     } else if let Some(run) = context.run_id {
-        of_run(connection, caller, run).await
+        of_run(&mut *connection, caller, run).await
     } else if let Some(event) = context.event_id {
-        of_event(connection, caller, event).await
+        of_event(&mut *connection, caller, event).await
     } else {
         Ok(None)
     }
     .map_err(|error| OpError::logged("context", &error))?;
-    match found {
-        Some(asker) => Ok(asker),
-        None => Err(OpError::invalid(
+    let Some(asker) = found else {
+        return Err(OpError::invalid(
             "context",
             "That isn't a reply request addressed to you, one of your runs or an event you \
              were told of.",
-        )),
+        ));
+    };
+    let cause = if let Some(request) = context.reply_request_id {
+        chain::of_request(connection, caller, request).await
+    } else if let Some(run) = context.run_id {
+        chain::of_run(connection, run).await
+    } else if let Some(event) = context.event_id {
+        chain::of_event(connection, event).await
+    } else {
+        Ok(None)
     }
+    .map_err(|error| OpError::logged("context", &error))?;
+    Ok(Named { asker, cause })
 }
 
 /// The asker of a reply request addressed to `caller`: who wrote the
@@ -187,8 +210,9 @@ pub async fn read_bound(
 }
 
 /// What answering reply request `request_id` acts as: the current call,
-/// made for the request's asker when it is addressed to `caller`. Only
-/// recording hangs on it, so a failed lookup leaves the call as it was.
+/// made for the request's asker when it is addressed to `caller`, and acting
+/// on the wake that told them of it. A failed lookup leaves the call as it
+/// was.
 pub async fn acting_for_request(
     state: &crate::AppState,
     caller: Uuid,
@@ -198,14 +222,20 @@ pub async fn acting_for_request(
     let Some(request) = crate::ops::refs::parse_id(request_id) else {
         return acting;
     };
-    if acting.requested_by.is_some() {
+    let says_cause = acting.cause.is_some_and(|cause| cause.said());
+    if acting.requested_by.is_some() && says_cause {
         return acting;
     }
     let Ok(mut connection) = crate::db::scoped_tx(&state.pool).await else {
         return acting;
     };
     if let Ok(Some(asker)) = of_reply_request(&mut connection, caller, request).await {
-        acting.requested_by = asker;
+        acting.requested_by = acting.requested_by.or(asker);
+        if !says_cause
+            && let Ok(Some(cause)) = chain::of_request(&mut connection, caller, request).await
+        {
+            acting.cause = Some(cause);
+        }
     }
     let _ = connection.commit().await;
     acting

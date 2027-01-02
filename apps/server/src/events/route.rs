@@ -90,7 +90,8 @@ pub fn is_event_type(value: &str) -> bool {
 pub fn register_jobs(registry: &mut JobRegistry) {
     registry.register(ROUTE_KIND, |context: JobContext| async move {
         let payload: RoutePayload = context.job.payload_as()?;
-        route(&context.state, &payload)
+        let acting = super::chain::carried(payload.cause.as_deref());
+        crate::access::acting::within(acting, route(&context.state, &payload))
             .await
             .map_err(|error| JobError::retry(error.log_category()))?;
         Ok(())
@@ -230,6 +231,10 @@ pub(crate) struct RoutePayload {
     pub project_id: Uuid,
     pub organization_id: Uuid,
     pub events: Vec<Event>,
+    /// A rule these set off acts on the event (`chain`), as `aw.cause` says
+    /// it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// The events webhooks and rules hear for one logged event; none for most.
@@ -549,6 +554,7 @@ impl super::Consumer for Router {
                         project_id,
                         organization_id,
                         events,
+                        cause: Some(super::chain::Cause::after(event).setting()),
                     })
                     .unique(format!("events.route:{}", event.id)),
             )

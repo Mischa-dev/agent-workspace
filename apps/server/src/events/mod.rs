@@ -15,6 +15,7 @@
 pub mod activity;
 pub mod archive;
 pub mod catalog;
+pub mod chain;
 pub mod consumer;
 pub mod notice;
 mod route;
@@ -210,6 +211,9 @@ pub struct NewEvent<'a> {
     pub payload: serde_json::Value,
     /// Who acted, when the transaction's context doesn't say.
     pub actor: Option<Uuid>,
+    /// What it follows from, when that isn't what the transaction acts on:
+    /// a wake held back and sent later, inside somebody else's call.
+    pub cause: Option<chain::Cause>,
 }
 
 impl<'a> NewEvent<'a> {
@@ -230,6 +234,7 @@ impl<'a> NewEvent<'a> {
             audience: Audience::Space,
             payload: serde_json::json!({}),
             actor: None,
+            cause: None,
         }
     }
 
@@ -260,6 +265,11 @@ impl<'a> NewEvent<'a> {
 
     pub fn actor(mut self, actor: Uuid) -> Self {
         self.actor = Some(actor);
+        self
+    }
+
+    pub fn cause(mut self, cause: Option<chain::Cause>) -> Self {
+        self.cause = cause;
         self
     }
 
@@ -330,7 +340,7 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
             thing_version, type, class, changes, audience, conversation_id,
             conversation_restricted, audience_account_id, actor_account_id,
             via_credential_id, requested_by_account_id, run_id, request_id,
-            payload
+            payload, cause_event_id, chain_id, chain_depth, cause_guessed
         )
         SELECT $1, COALESCE($2, project.organization_id), $3, $4, $5, $6,
                $7, $8, $9, $10, $11,
@@ -344,8 +354,12 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
                current_requested_by(),
                NULLIF(current_setting('aw.run', true), '')::uuid,
                NULLIF(current_setting('aw.request_id', true), ''),
-               $17
-        FROM (SELECT 1) AS one
+               $17,
+               NULLIF(split_part(cause.says, ':', 1), '')::uuid,
+               NULLIF(split_part(cause.says, ':', 2), '')::uuid,
+               NULLIF(split_part(cause.says, ':', 3), '')::smallint,
+               split_part(cause.says, ':', 4) = 't'
+        FROM (SELECT COALESCE($18, current_setting('aw.cause', true)) AS says) AS cause
         LEFT JOIN projects project ON project.id = $3
         -- visibility: only the root and its restriction are read, to route the event
         LEFT JOIN conversations conversation ON conversation.id = $12
@@ -369,6 +383,7 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
     .bind(account)
     .bind(event.actor)
     .bind(&event.payload)
+    .bind(event.cause.map(|cause| cause.setting()))
     .execute(&mut *connection)
     .await?;
     Ok(event.id)
@@ -402,6 +417,14 @@ pub struct LoggedEvent {
     pub request_id: Option<String>,
     pub payload: serde_json::Value,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    /// The event its actor was acting on, if one woke it (`chain`).
+    pub cause_event_id: Option<Uuid>,
+    /// The chain it is part of; none on what was logged before AWD-394.
+    pub chain_id: Option<Uuid>,
+    /// How many wakes deep in the chain its actor was.
+    pub chain_depth: Option<i16>,
+    /// The cause was worked out, not said.
+    pub cause_guessed: Option<bool>,
 }
 
 impl LoggedEvent {
@@ -417,7 +440,8 @@ impl LoggedEvent {
 pub(crate) const LOGGED_EVENT_COLUMNS: &str = "position, id, workspace_id, space_id, thing_id, \
     thing_kind, access_thing_id, thing_version, type, class, changes, audience, conversation_id, \
     conversation_restricted, audience_account_id, actor_account_id, via_credential_id, \
-    requested_by_account_id, run_id, request_id, payload, created_at";
+    requested_by_account_id, run_id, request_id, payload, created_at, cause_event_id, chain_id, \
+    chain_depth, cause_guessed";
 
 /// Unfiltered read by position, for the live tail and the consumers only
 /// (K5.4, K3.3). Never answers an account: readers that do re-check access.

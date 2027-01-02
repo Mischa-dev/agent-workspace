@@ -528,6 +528,7 @@ pub(crate) async fn changed(
             audience: crate::events::Audience::Account(delivery.account_id),
             payload: serde_json::json!({ "connectionId": delivery.id }),
             actor: None,
+            cause: None,
         },
     )
     .await?;
