@@ -51,6 +51,42 @@ function useSeconds(from: string | null | undefined) {
   return Number.isFinite(start) ? Math.max(0, (now - start) / 1_000) : null
 }
 
+const NOTHING_BESIDE: readonly AnswerInProgress[] = []
+
+/** The words of an answer written beside the one its row is about. */
+function WordsBeside({ request }: { request: AnswerInProgress }) {
+  const heard = useLiveReply(request.id)
+  const now = answerNow(
+    { generation: request.generation ?? 0, draft: request.draft ?? null, progress: null, steps: [], stepCount: 0 },
+    heard,
+  )
+  const words = useFlowing(request.because === 'joins_in' ? '' : now.text)
+  return words ? <LiveWords words={words} /> : null
+}
+
+/** Not read out word by word: the finished message is announced. */
+function LiveWords({ words }: { words: string }) {
+  return (
+    <div aria-live="off" className="aw-msg__body aw-live__words">
+      <Markdown className="aw-content" source={words} />
+    </div>
+  )
+}
+
+/**
+ * One row an agent, whatever number of messages it is answering here
+ * (AWD-381): the request it last said something about leads.
+ */
+function byAgent(requests: readonly ReplyRequest[]) {
+  const rows = new Map<string, ReplyRequest[]>()
+  for (const request of requests) rows.set(request.agent.id, [...(rows.get(request.agent.id) ?? []), request])
+  const told = (request: ReplyRequest) => (request.progressAt ? Date.parse(request.progressAt) : 0)
+  return [...rows.values()].map((row) => row.reduce((lead, request) => (told(request) > told(lead) ? request : lead))).map((lead) => ({
+    lead,
+    beside: (rows.get(lead.agent.id) ?? []).filter((request) => request !== lead),
+  }))
+}
+
 /** What a live answer needs to know of its request. */
 export type AnswerInProgress = Pick<ReplyRequest, 'id' | 'agent' | 'generation' | 'draft' | 'progress' | 'steps' | 'stepCount' | 'claimedAt' | 'because'>
 
@@ -61,12 +97,15 @@ export type AnswerInProgress = Pick<ReplyRequest, 'id' | 'agent' | 'generation' 
  */
 export function LiveAnswer({
   asks,
+  beside = NOTHING_BESIDE,
   onStop,
   request,
   stepsOpen = false,
 }: {
   /** It has a question open here: what it is doing is waiting. */
   asks: 'you' | 'someone' | null
+  /** What else it answers here at the same time: in this row too, stopped with it. */
+  beside?: readonly AnswerInProgress[]
   onStop?: (requestId: string) => Promise<unknown>
   request: AnswerInProgress
   /** Its steps show from the start, where someone came to watch. */
@@ -133,7 +172,7 @@ export function LiveAnswer({
               onClick={() => {
                 setStopping(true)
                 setError(null)
-                onStop(request.id)
+                Promise.all([request, ...beside].map((each) => onStop(each.id)))
                   .catch((reason: unknown) => setError(`${agent.displayName} wasn’t stopped. ${describeError(reason).message}`))
                   .finally(() => setStopping(false))
               }}
@@ -154,12 +193,10 @@ export function LiveAnswer({
             <LiveSteps requestId={request.id} steps={now.steps} total={now.stepCount} />
           </div>
         ) : null}
-        {words ? (
-          // Not read out word by word: the finished message is announced.
-          <div aria-live="off" className="aw-msg__body aw-live__words">
-            <Markdown className="aw-content" source={words} />
-          </div>
-        ) : null}
+        {words ? <LiveWords words={words} /> : null}
+        {beside.map((each) => (
+          <WordsBeside key={each.id} request={each} />
+        ))}
       </div>
     </article>
   )
@@ -245,14 +282,15 @@ export function LiveAnswers({
 }) {
   return (
     <>
-      {requests.map((request) => {
-        const own = questions.filter((question) => question.raisedBy === request.agent.id)
+      {byAgent(requests).map(({ lead, beside }) => {
+        const own = questions.filter((question) => question.raisedBy === lead.agent.id)
         return (
           <LiveAnswer
             asks={own.length ? (own.some((question) => question.mayAnswer) ? 'you' : 'someone') : null}
-            key={`${request.id}:${request.generation ?? 0}`}
+            beside={beside}
+            key={lead.agent.id}
             onStop={onStop}
-            request={request}
+            request={lead}
           />
         )
       })}

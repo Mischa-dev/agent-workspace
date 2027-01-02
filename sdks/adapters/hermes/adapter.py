@@ -137,6 +137,9 @@ DISPLAY_DEFAULTS = {
     "long_running_notifications": False,
     "busy_ack_detail": False,
     "busy_steer_ack_enabled": False,
+    # Newer Hermes: what it tells whoever runs it (a plugin that didn't
+    # update, its own database) is in its log, not in people's chats.
+    "suppress_warning_notifications": True,
 }
 # The coroutines Hermes sends tool lines and "still working" messages from.
 # Here both are the status line and its steps.
@@ -156,6 +159,8 @@ INTERIM_SEND = "_interim_send"
 # What starts the ids given for things that never were messages: a progress
 # line of Hermes's, a step, a card.
 EATEN, STEP, CARD = "progress:", "step:", "card:"
+# Between a request's id and how often it was handed over again.
+AGAIN = "#"
 # The request whose handing over is running in this task. A command Hermes
 # answers inline sends from here; a turn's task inherits its own request.
 _HANDING_OVER: contextvars.ContextVar[Optional["Held"]] = contextvars.ContextVar(
@@ -1629,11 +1634,15 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         await self._tell(held, [])
 
+    def _held_of(self, event: MessageEvent) -> Optional[Held]:
+        """The request a turn of Hermes's is for."""
+        return self._held.get((event.message_id or "").split(AGAIN)[0])
+
     async def on_processing_start(self, event: MessageEvent) -> None:
         """Hermes starts a turn for a request: the conversation's answers go to
         it now. For a follow-up Hermes queued, this is when its turn comes,
         possibly inside the turn before it, which is still open."""
-        held = self._held.get(event.message_id or "")
+        held = self._held_of(event)
         if held is None or held.finished:
             return
         # A stopped one that Hermes runs anyway takes over too, so its output
@@ -1647,7 +1656,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         await self._catch_up(held, event)
 
     async def on_processing_complete(self, event: MessageEvent, outcome) -> None:
-        held = self._held.get(event.message_id or "")
+        held = self._held_of(event)
         if held is None:
             return
         self._took_the_offer(held, event)
@@ -1905,7 +1914,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                         message_type=MessageType.TEXT,
                         source=event.source,
                         raw_message=event.raw_message,
-                        message_id=held.request_id,
+                        # Newer Hermes takes one text per id, for good.
+                        message_id=f"{held.request_id}{AGAIN}{held.looks}",
                         timestamp=datetime.datetime.now(datetime.timezone.utc),
                     )
                 )
