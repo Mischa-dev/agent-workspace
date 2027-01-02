@@ -22,14 +22,29 @@ an open source licence.
   have their own agent (`docs/grok-bot.md`).
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
+- **Save stays in view on a phone.** Tapping a formatting button under a long
+  task description no longer jumps the page and hides Save.
 - **One Features page.** Settings › Modules and Settings › Layout are now one
   page, Settings › Features: a switch for each feature, with the smaller parts
-  of it (milestones under Tasks, say) folded beneath. Presets, words and your
+  of it (milestones under Tasks, say) folded beneath. Turning on one that needs
+  another that's off offers to turn on both. Presets, words and your
   own view are on its Layout tab, and packages and connected apps on Add-ons.
   Old links still work. The older module presets are gone from the page;
   shapes do the same and more. In the sidebar, the places across every project
   are "All my tasks" and "All docs", so they no longer look like the Tasks and
   Docs inside each project.
+- **A new workspace starts simple.** The setup page, `bootstrap-admin` and a
+  sign-up that makes its own workspace all start as "Team", which, like "Just
+  me and my agents", has chat, tasks, pages, artifacts and agents. Code, runs,
+  whiteboards, sheets, collections, dashboards and automations, and details
+  such as milestones, timelines and planning, are off until someone turns them
+  on in Settings › Features. Workspaces that exist already keep what they
+  show; only choosing one of these shapes again in Settings › Features changes
+  them.
+- **Questions and approvals work with Runs off.** An agent can ask, and hand
+  in work to be checked, wherever Messages is on. They were part of Runs, so a
+  workspace that had Runs off refused them. In a role's permissions they are
+  now listed under Messages.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made
@@ -47,7 +62,8 @@ an open source licence.
   uses the GitHub App's Pull requests permission, which it already has.
 - **An agent's restarts aren't messages.** A Hermes agent no longer posts
   "shutting down" and "Gateway online" in its chats. What it was working on
-  when it restarted comes back saying so, with Ask again. On newer Hermes its
+  when it restarted comes back saying so, with Ask again, and what it had
+  half written is never taken for its answer. On newer Hermes its
   notes to whoever runs it (a plugin that couldn't update) stay in its log
   too. By hand: replace
   `sdks/adapters/hermes` on each Hermes host and restart its gateway.

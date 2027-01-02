@@ -33,7 +33,7 @@ const view = (layout: Layout | null, version: number) =>
 function server(onLayout: (attempt: number) => void = () => undefined) {
   let attempt = 0
   callOp.mockImplementation(async (name: string) => {
-    if (name === 'workspace_update') return { linksEnded: 0 }
+    if (name === 'workspace_update') return { linksEnded: 0, modulesOff: [] }
     attempt += 1
     onLayout(attempt)
     return {}
@@ -112,6 +112,47 @@ describe('FeatureList, turning on a feature the layout hides', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1))
     expect(showToast.mock.calls[0][0]).toMatchObject({ tone: 'danger', title: 'The feature didn’t change' })
     expect(layoutSaves()).toHaveLength(0)
+  })
+})
+
+const code: ModuleView = { id: 'code', name: 'Code', description: 'Repositories.', switchable: true, on: false, switchedOn: false, needs: [] }
+const runs: ModuleView = { id: 'runs', name: 'Runs', description: 'Agents at work.', switchable: true, on: false, switchedOn: false, needs: ['code'] }
+const switches = () => callOp.mock.calls.filter(([name]) => name === 'workspace_update').map(([, input]) => input.modules)
+
+describe('FeatureList, turning on a feature that needs one that is off', () => {
+  const show = (modules: ModuleView[]) => renderPiece(<FeatureList layout={view(null, 3)} manage modules={modules} organizationId="w1" />)
+
+  it('asks first, then turns on both in one save', async () => {
+    server()
+    show([code, runs])
+    fireEvent.click(screen.getByLabelText('Runs'))
+    expect(screen.getByText(/Runs needs Code, which is off/)).toBeTruthy()
+    expect(switches()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on both' }))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'success', title: 'Code and Runs are on' })))
+    expect(switches()).toEqual([{ code: true, runs: true }])
+  })
+
+  it('changes nothing when you cancel', () => {
+    server()
+    show([code, runs])
+    fireEvent.click(screen.getByLabelText('Runs'))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(switches()).toEqual([])
+    expect(showToast).not.toHaveBeenCalled()
+  })
+
+  it('doesn’t show a feature as on while what it needs is off', () => {
+    show([code, { ...runs, switchedOn: true }])
+    expect(screen.getByLabelText('Runs').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('says so when someone turned off what it needs in the meantime', async () => {
+    callOp.mockResolvedValue({ linksEnded: 0, modulesOff: ['code'] })
+    show([{ ...code, on: true, switchedOn: true }, runs])
+    fireEvent.click(screen.getByLabelText('Runs'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1))
+    expect(showToast.mock.calls[0][0]).toMatchObject({ tone: 'danger', title: 'Runs isn’t working yet' })
   })
 })
 

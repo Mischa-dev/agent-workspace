@@ -14,10 +14,11 @@ import { can } from '../auth/can'
 import { useHomeExperience, useProjectExperience, type Experience } from '../experience/layout'
 import { conversationTitle, openDm, useDirectOverview } from '../direct/api'
 import { projectLocationHref } from '../projects/locations'
-import { projectSettingsHref } from '../settings/paths'
+import { projectSettingsHref, workspaceSettingsHref } from '../settings/paths'
 import { useProjects, useSwitchProject, useUpdateProjectNavigation } from '../projects/hooks'
 import type { PaletteEntry } from '../modules/define'
 import { moduleSwitchable, ownerOf } from '../modules/ownership'
+import { MODULE_IDS, moduleName } from '../modules/names'
 import { moduleOfPath } from '../modules/pageOwners'
 import { paletteEntries } from '../modules/registry'
 import { ProjectInitials } from '../projects/ProjectInitials'
@@ -348,6 +349,8 @@ export function CommandPalette() {
       ...paletteEntries('workspace').filter((entry) => !entry.part || homeExperience.shows(entry.part)).map((entry) => ({ ...paletteItem(entry), group: 'Go to', onSelect: go(entry.path) })),
       { id: 'g:search', group: 'Go to', label: 'Search', icon: 'search', shortcut: '/', onSelect: go('/search') },
       { id: 'g:appearance', group: 'Go to', label: 'Appearance', icon: 'palette', shortcut: 'G A', keywords: ['theme', 'colors', 'density', 'text size'], onSelect: go('/settings/account/appearance') },
+      // Found by the name of anything that's off, too: this is where it's turned on.
+      { id: 'g:features', group: 'Go to', label: 'Features', icon: 'settings', hint: 'Workspace settings', keywords: ['modules', 'turn on', 'turn off', 'layout', ...MODULE_IDS.filter((module) => !homeExperience.moduleOn(module)).map(moduleName)], onSelect: go(workspaceSettingsHref('features')) },
       { id: 'g:settings', group: 'Go to', label: 'Settings', icon: 'settings', keywords: ['account', 'profile', 'workspace', 'security', 'tokens'], onSelect: go('/settings') },
     )
 
@@ -486,6 +489,7 @@ export function CommandPalette() {
         !quiet.has(item.group) &&
         !(item.id.startsWith('p:') && !projectFirst.has(item.id)) &&
         item.id !== 'a:setup' &&
+        item.id !== 'g:features' &&
         !item.id.startsWith('a:create-task:') &&
         !item.id.startsWith('a:pause-notifications:'),
     )

@@ -272,27 +272,27 @@ pub static RUN_CANCEL_ASKED: EventType = addressed(
 );
 pub static REQUEST_RAISED: EventType = fact(
     "request.raised",
-    "runs",
+    "messages",
     Some("request"),
     "Someone asked for an answer or an approval",
 )
 .automatable();
 pub static REQUEST_ANSWERED: EventType = fact(
     "request.answered",
-    "runs",
+    "messages",
     Some("request"),
     "A request was answered",
 )
 .automatable();
 pub static REQUEST_CANCELLED: EventType = fact(
     "request.cancelled",
-    "runs",
+    "messages",
     Some("request"),
     "A request was withdrawn",
 );
 pub static REQUEST_EXPIRED: EventType = fact(
     "request.expired",
-    "runs",
+    "messages",
     Some("request"),
     "A request went unanswered until it expired",
 );
