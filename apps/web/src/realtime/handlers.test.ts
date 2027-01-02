@@ -226,9 +226,9 @@ describe('per-event handlers', () => {
   it('built and connected modules refetch the module lists', () => {
     const ids = (type: string) => touchesFor(event(type, {}), cacheContext(new QueryClient())).map((touch) => touch.id)
     for (const type of ['module.created', 'module.updated', 'module.switched', 'module.removed']) {
-      expect(ids(type)).toEqual(['op:module_list', 'op:module_get'])
+      expect(ids(type)).toEqual(['op:module_list', 'op:module_get', 'op:module_panel_list'])
     }
-    expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
+    expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list', 'op:module_panel_list'])
   })
 
   it('who new projects start with reads again in the workspace it changed in', () => {
