@@ -28,8 +28,9 @@ pub fn register_ops(registry: &mut Registry) {
 
 /// The most machines one account keeps in a workspace.
 const MOST_MACHINES: i64 = 20;
-/// The largest report kept, in bytes of JSON.
-const LARGEST_REPORT: usize = 200 * 1024;
+/// The largest report kept, measured as the table stores it (its check is
+/// `pg_column_size(report) <= 262144`), so a report that passes here is kept.
+const LARGEST_REPORT: i32 = 256 * 1024;
 /// The report formats this view draws. Others are refused, so a view never
 /// meets a shape it can't read.
 const FORMATS: &[&str] = &["machine-report/1"];
@@ -64,18 +65,32 @@ const SELECT: &str = "SELECT id, account_id, name, report, \
     to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS reported_at \
     FROM agent_machines";
 
-/// The account a call acts on: the caller's own, or one it manages.
+/// The account a call acts on: the caller's own, or one it manages. A shared
+/// agent held to whoever asked it (K1.25) also needs them to manage that
+/// account, or its own report would reach anyone who can ask it.
 async fn account_for(call: &mut OpCall<'_>, account: Option<Uuid>) -> Result<Uuid, OpError> {
     let caller = call.ctx.caller.clone();
-    let Some(account) = account.filter(|id| *id != caller.account_id) else {
-        return Ok(caller.account_id);
-    };
+    let account = account.unwrap_or(caller.account_id);
+    // Someone who can't manage it doesn't learn whether it reports a machine.
+    let hidden = || OpError::not_found("That account");
     let tx = call.tx().await?;
-    match access::may_manage_account(tx, &caller, account).await? {
-        Ok(_) => Ok(account),
-        // Someone who can't manage it doesn't learn whether it reports a machine.
-        Err(_) => Err(OpError::not_found("That account")),
+    if account != caller.account_id
+        && access::may_manage_account(tx, &caller, account)
+            .await?
+            .is_err()
+    {
+        return Err(hidden());
     }
+    if let Some(requester) = crate::replies::asker::read_bound(tx, caller.account_id).await? {
+        let asker = access::Caller::person(requester, caller.kind);
+        if access::may_manage_account(tx, &asker, account)
+            .await?
+            .is_err()
+        {
+            return Err(hidden());
+        }
+    }
+    Ok(account)
 }
 
 /// Says a machine of an agent's changed: ids only, so a view can look again.
@@ -131,14 +146,15 @@ pub struct MachineReportInput {
 
 impl Targeted for MachineReportInput {
     fn target(&self) -> Target {
-        Target::Account
+        // In this workspace, as a member, with Agent homes on.
+        Target::Workspace(None)
     }
 }
 
 impl Operation for MachineReport {
     const NAME: &'static str = "machine_report";
     const KIND: OpKind = OpKind::Create;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["machine.changed"];
@@ -173,12 +189,26 @@ impl Operation for MachineReport {
                 "Give the report's format: \"format\": \"machine-report/1\".",
             ));
         }
-        if serde_json::to_vec(&input.report).map_or(usize::MAX, |bytes| bytes.len())
-            > LARGEST_REPORT
-        {
+        // The database can't keep a NUL character in text: say so, rather than
+        // failing the write.
+        if serde_json::to_string(&input.report).map_or(true, |text| text.contains("\\u0000")) {
             return Err(OpError::invalid(
                 "report",
-                "The report is too large: keep it under 200 KB (shorter lists, fewer log lines).",
+                "The report holds a NUL character (\\u0000), which can't be kept. Leave it out.",
+            ));
+        }
+        let stored: i32 = {
+            let tx = call.tx().await?;
+            sqlx::query_scalar("SELECT pg_column_size($1::jsonb)")
+                .bind(&input.report)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(AppError::from)?
+        };
+        if stored > LARGEST_REPORT {
+            return Err(OpError::invalid(
+                "report",
+                "The report is too large: keep it under 256 KB as stored (shorter lists, fewer log lines).",
             ));
         }
         let workspace_id = call.ctx.workspace_id;
@@ -245,7 +275,8 @@ pub struct MachineListInput {
 
 impl Targeted for MachineListInput {
     fn target(&self) -> Target {
-        Target::Account
+        // In this workspace, as a member, with Agent homes on.
+        Target::Workspace(None)
     }
 }
 
@@ -259,7 +290,7 @@ pub struct MachineListOutput {
 impl Operation for MachineList {
     const NAME: &'static str = "machine_list";
     const KIND: OpKind = OpKind::Query;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "An agent's machines";
@@ -278,7 +309,11 @@ impl Operation for MachineList {
         let workspace_id = call.ctx.workspace_id;
         let tx = call.tx().await?;
         let machines = sqlx::query_as::<_, MachineView>(&format!(
-            "{SELECT} WHERE workspace_id = $1 AND account_id = $2 ORDER BY reported_at DESC, name"
+            "{SELECT} WHERE workspace_id = $1 AND account_id = $2 \
+             AND EXISTS (SELECT 1 FROM actors a WHERE a.id = account_id AND a.status = 'active') \
+             AND EXISTS (SELECT 1 FROM organization_memberships m \
+                         WHERE m.organization_id = workspace_id AND m.actor_id = account_id AND m.enabled) \
+             ORDER BY reported_at DESC, name"
         ))
         .bind(workspace_id)
         .bind(account)
@@ -305,7 +340,8 @@ pub struct MachineDeleteInput {
 
 impl Targeted for MachineDeleteInput {
     fn target(&self) -> Target {
-        Target::Account
+        // In this workspace, as a member, with Agent homes on.
+        Target::Workspace(None)
     }
 }
 
@@ -318,7 +354,7 @@ pub struct MachineDeleteOutput {
 impl Operation for MachineDelete {
     const NAME: &'static str = "machine_delete";
     const KIND: OpKind = OpKind::Change;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["machine.changed"];
@@ -357,4 +393,20 @@ impl Operation for MachineDelete {
             forgotten: id.is_some(),
         })
     }
+}
+
+/// Drops every report an account sent in a workspace, when it leaves it. The
+/// reports are the latest state of its machines, not history; a new report
+/// brings one back if it is let in again.
+pub(crate) async fn forget_account(
+    tx: &mut sqlx::PgConnection,
+    workspace_id: Uuid,
+    account: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM agent_machines WHERE workspace_id = $1 AND account_id = $2")
+        .bind(workspace_id)
+        .bind(account)
+        .execute(tx)
+        .await?;
+    Ok(())
 }

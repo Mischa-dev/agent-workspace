@@ -1090,7 +1090,7 @@ pub static AGENT_SETUP_CHANGED: EventType = signal(
 /// Machine view of its home): ids only, the report stays in its row.
 pub static MACHINE_CHANGED: EventType = signal(
     "machine.changed",
-    "agents",
+    "agent_home",
     None,
     "An agent's machine report arrived or was forgotten",
 );

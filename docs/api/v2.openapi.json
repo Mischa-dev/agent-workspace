@@ -129478,7 +129478,7 @@
         },
         "summary": "Forget a machine",
         "tags": [
-          "agents"
+          "agent_home"
         ],
         "x-operation-kind": "change"
       }
@@ -129816,7 +129816,7 @@
         },
         "summary": "An agent's machines",
         "tags": [
-          "agents"
+          "agent_home"
         ],
         "x-operation-kind": "query"
       }
@@ -130179,7 +130179,7 @@
         },
         "summary": "Report the machine you run on",
         "tags": [
-          "agents"
+          "agent_home"
         ],
         "x-operation-kind": "create"
       }

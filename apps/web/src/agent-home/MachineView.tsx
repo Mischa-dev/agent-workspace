@@ -137,7 +137,7 @@ function MachineCard({
           { label: 'Load', value: m.load?.length ? m.load.join(' · ') : 'unknown' },
           { label: 'Memory', value: memory },
           ...(m.disks ?? []).map((disk) => ({ label: `Disk ${disk.path}`, value: `${disk.freeGb} GB free of ${disk.totalGb} GB` })),
-          { label: 'Running', value: `${running} kept by the agent${r.ports.length ? `, ${r.ports.length} listening ports` : ''}` },
+          { label: 'Running', value: `${running} kept by the agent${r.ports.length ? `, ${r.ports.length} listening ${r.ports.length === 1 ? 'port' : 'ports'}` : ''}` },
         ]}
       />
       {r.processes.length || r.services.length ? (
