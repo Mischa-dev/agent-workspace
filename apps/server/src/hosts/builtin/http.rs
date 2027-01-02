@@ -645,6 +645,16 @@ pub(crate) async fn select_run_setup_for(
             });
         }
     };
+    if worker_id.is_none()
+        && crate::agent_profiles::built_in(&mut **transaction, project_id)
+            .await?
+            .is_some_and(|agent| !agent.enabled)
+    {
+        return Err(AppError::Conflict(
+            "agent_profile",
+            "this project's own agent is turned off; pick another agent or turn it on in the project's settings",
+        ));
+    }
     sqlx::query_as::<_, RunSetup>(
         r#"
         SELECT r.id AS repository_id,

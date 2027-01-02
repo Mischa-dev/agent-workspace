@@ -7,6 +7,7 @@ import {
   deleteProfile,
   listPresence,
   listProfiles,
+  switchBuiltIn,
   updateProfile,
   type ProfileInput,
 } from './api'
@@ -41,6 +42,14 @@ export function useUpdateProfile(projectId: string) {
   const refresh = useRefresh(projectId)
   return useMutation({
     mutationFn: ({ input, profileId }: { profileId: string; input: ProfileInput & { version: number } }) => updateProfile(projectId, profileId, input),
+    onSuccess: refresh,
+  })
+}
+
+export function useSwitchBuiltIn(projectId: string) {
+  const refresh = useRefresh(projectId)
+  return useMutation({
+    mutationFn: ({ actorId, enabled }: { actorId: string; enabled: boolean }) => switchBuiltIn(projectId, actorId, enabled),
     onSuccess: refresh,
   })
 }

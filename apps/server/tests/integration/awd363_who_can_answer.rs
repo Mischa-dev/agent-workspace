@@ -346,7 +346,132 @@ async fn a_tag_that_starts_nothing_says_why_under_the_message() {
     )
     .await;
     says_why(&world, otto, general, worker, "can't start runs").await;
+
+    own_agent_is_switched_off_and_on(&world, lena, &work, general, worker).await;
     world.finish().await;
+}
+
+/// The project's own agent leaves the @ list and starts nothing until it is
+/// turned on again (AWD-399).
+async fn own_agent_is_switched_off_and_on(
+    world: &Workspace,
+    lena: &Person,
+    work: &str,
+    general: Uuid,
+    worker: Uuid,
+) {
+    let switch = async |person: &Person, more: Value| {
+        let mut input = json!({"projectId": work, "profile": "@agent"});
+        input
+            .as_object_mut()
+            .expect("input")
+            .extend(more.as_object().expect("more").clone());
+        person
+            .browser
+            .op_in(&world.app, world.organization, "agent_profile_set", input)
+            .await
+    };
+    let offered = async || {
+        let (status, body) = send(
+            &world.app,
+            lena.browser.request(
+                "GET",
+                &format!("/api/v1/projects/{work}/mentionable-actors?q=agent"),
+                None,
+                Value::Null,
+            ),
+        )
+        .await;
+        assert!(status.is_success(), "{body}");
+        let ready = ask(world, lena, "agent_ready_list", json!({"spaceId": work})).await;
+        let named = |list: &Value, key: &str| {
+            list.as_array()
+                .expect("agents")
+                .iter()
+                .any(|agent| agent[key] == json!(worker))
+        };
+        let (mentions, ready) = (
+            named(&body["actors"], "id"),
+            named(&ready["agents"], "accountId"),
+        );
+        assert_eq!(mentions, ready, "the two lists differ: {body}");
+        mentions
+    };
+    assert!(offered().await);
+
+    // Whoever manages the project's settings decides, and only on or off.
+    let (status, body) = switch(lena, json!({"enabled": false})).await;
+    assert!(status.is_client_error(), "a member turned it off: {body}");
+    let (status, body) = switch(&world.owner, json!({"enabled": false, "name": "Robot"})).await;
+    assert!(status.is_client_error(), "{body}");
+    let (status, body) = switch(&world.owner, json!({"remove": true})).await;
+    assert!(status.is_client_error(), "{body}");
+    assert!(offered().await, "a refused change did something");
+
+    let (status, body) = switch(&world.owner, json!({"enabled": false})).await;
+    assert!(status.is_success(), "{body}");
+    assert_eq!(body["profile"]["enabled"], false, "{body}");
+    assert!(!offered().await, "still offered");
+    let listed = ask(
+        world,
+        &world.owner,
+        "agent_profile_list",
+        json!({"spaceId": work}),
+    )
+    .await;
+    assert_eq!(listed["builtIn"]["enabled"], false, "{listed}");
+
+    // Typed by hand all the same, it starts nothing, and a run nobody picked
+    // an agent for says why it can't.
+    let launches = async || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM launches")
+            .fetch_one(world.pool())
+            .await
+            .expect("launches")
+    };
+    let before = launches().await;
+    let _ = lena
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "message_send",
+            json!({"conversationId": general, "text": "@agent please look"}),
+        )
+        .await;
+    run_jobs(world).await;
+    assert_eq!(launches().await, before, "a tag of it launched");
+    let (status, body) = lena
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "run_start",
+            json!({"threadId": general, "prompt": "Look at the parser"}),
+        )
+        .await;
+    assert!(
+        status.is_client_error() && body.to_string().contains("turned off"),
+        "{body}"
+    );
+
+    // Someone connecting an account later doesn't turn it back on.
+    let (status, body) = send(
+        &world.app,
+        lena.browser.request(
+            "POST",
+            &format!("/api/v1/projects/{work}/execution-profiles"),
+            Some("awd399-profile"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    assert!(!offered().await, "an account turned it back on");
+
+    let (status, body) = switch(&world.owner, json!({"enabled": true})).await;
+    assert!(status.is_success(), "{body}");
+    assert!(offered().await, "not offered again");
 }
 
 /// `person` tags the worker: everyone who reads the channel sees why

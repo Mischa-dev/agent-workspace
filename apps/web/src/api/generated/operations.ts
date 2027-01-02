@@ -1276,7 +1276,7 @@ export type AgentPlaceSetOutput = { agent: string; link?: SetupLink | null }
 
 export type AgentProfileListInput = { projectId?: string | null }
 
-export type AgentProfileListOutput = { agents: Array<Record<string, unknown>>; harnesses: Array<Record<string, unknown>>; profiles: Array<Record<string, unknown>>; templates: Array<Record<string, unknown>> }
+export type AgentProfileListOutput = { agents: Array<Record<string, unknown>>; builtIn?: Record<string, unknown> | null; harnesses: Array<Record<string, unknown>>; profiles: Array<Record<string, unknown>>; templates: Array<Record<string, unknown>> }
 
 export type AgentProfileSetInput = { allowedTools?: string[] | null; avatar?: string | null; color?: string | null; description?: string | null; enabled?: boolean | null; environmentId?: string | null; expectedVersion?: number | null; handle?: string | null; harness?: string | null; instructions?: string | null; name?: string | null; profile?: string | null; projectId: string; remove?: boolean | null; runDefaults?: Record<string, unknown> | null; template?: string | null }
 

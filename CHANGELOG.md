@@ -20,6 +20,9 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **A project's own agent can be turned off.** Settings › Agents in a project
+  now shows its built-in agent (`@agent`) with a switch. Off, it isn't offered
+  when you type @, and runs need another agent. Turn it back on there.
 - **A request that ends early can't break later ones.** When a caller went
   away while its database transaction was starting, the connection could go
   back to the pool inside that transaction, and requests that got it failed

@@ -82,6 +82,9 @@ pub async fn ensure_default_worker(
           FROM project_memberships pm
          WHERE pm.project_id = $1
            AND lower(pm.handle) = 'agent'
+         -- One turned off keeps its handle, which another agent may then take.
+         ORDER BY pm.created_at, pm.id
+         LIMIT 1
         "#,
     )
     .bind(project_id)

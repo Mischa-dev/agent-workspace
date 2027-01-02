@@ -30,7 +30,8 @@ pub(crate) struct AgentProfileWriteArguments {
     /// The project's ID, link or key (such as "AWD").
     pub project_id: String,
     /// An agent to change or remove, by ID or @handle (agent_profile_list).
-    /// Leave it out to make one.
+    /// Leave it out to make one. The project's own agent (builtIn there) can
+    /// only be turned on or off.
     pub profile: Option<String>,
     /// For a new agent: start from a template (agent_profile_list's
     /// templates, such as "reviewer"); what you give replaces its own.
@@ -111,6 +112,32 @@ async fn find_profile(
     }
 }
 
+/// Whether the call turns an agent on or off and asks for nothing else.
+fn only_the_switch(arguments: &AgentProfileWriteArguments) -> Option<bool> {
+    let AgentProfileWriteArguments {
+        project_id: _,
+        profile: _,
+        expected_version: _,
+        enabled,
+        template: None,
+        name: None,
+        handle: None,
+        avatar: None,
+        color: None,
+        description: None,
+        harness: None,
+        run_defaults: None,
+        instructions: None,
+        allowed_tools: None,
+        environment_id: None,
+        remove: None | Some(false),
+    } = arguments
+    else {
+        return None;
+    };
+    *enabled
+}
+
 /// A text argument that clears with an empty string.
 fn nullable<T>(
     given: Option<&str>,
@@ -174,7 +201,50 @@ pub(crate) async fn agent_profile_write(
             None => None,
             Some(wanted) => match find_profile(&mut transaction, project_id, wanted).await? {
                 Some(id) => Some(id),
-                None => return Ok(ToolResult::not_found("That agent")),
+                None => {
+                    let built_in = agent_profiles::built_in(&mut *transaction, project_id)
+                        .await?
+                        .filter(|agent| {
+                            let wanted = wanted.trim();
+                            agent.actor_id.to_string() == wanted
+                                || agent
+                                    .handle
+                                    .eq_ignore_ascii_case(wanted.trim_start_matches('@'))
+                        });
+                    if built_in.is_none() {
+                        return Ok(ToolResult::not_found("That agent"));
+                    }
+                    let Some(enabled) = only_the_switch(&arguments) else {
+                        return Ok(ToolResult::invalid(
+                            "profile",
+                            "This is the project's own agent: it can only be turned on or off. \
+                             Pass enabled and nothing else, or make an agent of your own.",
+                        ));
+                    };
+                    let (agent, action) = agent_profiles::switch_built_in(
+                        &mut transaction,
+                        principal.actor_id,
+                        project_id,
+                        enabled,
+                        arguments.expected_version,
+                    )
+                    .await?;
+                    insert_audit(
+                        &mut transaction,
+                        principal,
+                        project_id,
+                        action,
+                        "account",
+                        agent.actor_id,
+                        serde_json::json!({ "handle": agent.handle }),
+                    )
+                    .await?;
+                    transaction.commit().await?;
+                    return Ok(ToolResult::ok(AgentProfileWriteValue {
+                        done: "changed".to_owned(),
+                        profile: Some(serde_json::to_value(agent).unwrap_or(Value::Null)),
+                    }));
+                }
             },
         };
         let (done, profile_id, action, metadata) = match existing {
