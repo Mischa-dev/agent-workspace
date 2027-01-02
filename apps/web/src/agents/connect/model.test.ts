@@ -63,6 +63,24 @@ describe('a new agent’s hello', () => {
     expect(helloStage(settings({ helloAnsweredAt: '2026-12-21T00:00:00Z' }))).toBe('done')
   })
 
+  it('for an app that runs when it’s called, is done only when a call started it', () => {
+    const call = { help: 'Open the routine.', set: false, proven: false }
+    const app = (startCall: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+      settings({ kind: 'app', startCall: { ...call, ...startCall }, ...more }, 'online')
+    expect(helloStage(settings({ kind: 'nothing', startCall: call }))).toBe('signing_in')
+    // It answered while someone was talking to it there, which proves nothing.
+    expect(helloStage(app({}, { helloAnsweredAt: '2027-01-01T00:00:00Z' }))).toBe('calling')
+    expect(helloStage(app({ set: true }, { helloAnsweredAt: '2027-01-01T00:00:00Z' }))).toBe('starting')
+    expect(helloStage(app({ set: true, proven: true }))).toBe('done')
+    const at = { linkEndsAt: null, now: 1_000_000, waitedMs: 0 }
+    expect(whatHoldsItUp(app({}), { ...at, waitedMs: PATIENCE_MS })).toBeNull()
+    expect(whatHoldsItUp(app({ set: true }), at)).toBeNull()
+    expect(whatHoldsItUp(app({ set: true }), { ...at, waitedMs: PATIENCE_MS })?.fix).toBe('ask_again')
+    const failed = whatHoldsItUp(app({ set: true, problem: 'the receiver refused the call' }), at)
+    expect(failed?.fix).toBe('start_call')
+    expect(failed?.words).toContain('the receiver refused the call. Check')
+  })
+
   const at = { linkEndsAt: null, now: 1_000_000, waitedMs: 0 }
   it('says nothing while most would still be starting', () => {
     expect(whatHoldsItUp(settings({ kind: 'app' }), at)).toBeNull()

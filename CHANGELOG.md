@@ -15,6 +15,11 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
+  else** offer Grok Bot: one message sets up its connection and its routine,
+  then the page asks for the routine's webhook address and key and says hello
+  by calling it. Setup is done when the Bot answers. Several Bots can each
+  have their own agent (`docs/grok-bot.md`).
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made

@@ -124,6 +124,48 @@ describe('adding an agent', () => {
     expect(calls.find((call) => call.op === 'agent_create')?.input).toMatchObject({ handle: 'mara', instructions: 'Be kind.' })
   })
 
+  it('in an app that runs when it’s called asks for its start call, then says hello by it', async () => {
+    let signedIn = false
+    let called = false
+    const startCall = () => ({ help: 'Open the routine.', set: called, proven: called })
+    const calls = serve({
+      host_list: { hosts: [] },
+      agent_recipe_list: { recipes: [{ id: 'bot', title: 'Bot app' }] },
+      agent_create: { accountId: 'a1', link: { url: 'https://workspace.test/connect/agent/abc', app: 'bot', expiresAt: '2036-01-01T00:00:00Z' } },
+      agent_settings_get: () => ({
+        ...settingsOf({ kind: signedIn ? 'app' : 'nothing', name: 'Bot app', startCall: startCall(), helloAnsweredAt: signedIn ? '2027-01-01T00:00:00Z' : undefined }),
+      }),
+      agent_hello_ask: { agent: 'a1', conversationId: 'd1', messageId: 'm1' },
+      connection_list: { connections: [] },
+      connection_create: () => {
+        called = true
+        return { connection: { id: 'k1' } }
+      },
+    })
+    show({ preset: { name: 'Mara' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the app' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Mara' }))
+    expect(await screen.findByText('Waiting for it to sign in')).toBeVisible()
+    expect(screen.queryByLabelText('Address to call')).toBeNull()
+    signedIn = true
+    // Its hello was answered in the app; it still has to be called.
+    fireEvent.change(await screen.findByLabelText('Address to call', {}, { timeout: 4000 }), { target: { value: 'https://bot.example.test/hook/1' } })
+    expect(screen.getByText(/Open the routine\./)).toBeVisible()
+    expect(screen.queryByText('Mara said hello')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Secret'), { target: { value: 'shh' } })
+    const hellos = () => calls.filter((call) => call.op === 'agent_hello_ask').length
+    expect(hellos()).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Save start call' }))
+    expect(await screen.findByText('Mara said hello', {}, { timeout: 4000 })).toBeVisible()
+    expect(hellos()).toBe(2)
+    expect(calls.find((call) => call.op === 'connection_create')?.input).toMatchObject({
+      account: 'a1',
+      webhookUrl: 'https://bot.example.test/hook/1',
+      webhookShape: 'call',
+      startCall: { authHeader: 'Authorization', secret: 'shh' },
+    })
+  })
+
   it('hands the new agent over unsaid to when the page around it goes on from there', async () => {
     const url = 'https://workspace.test/connect/agent/abc'
     const calls = serve({

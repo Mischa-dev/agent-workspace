@@ -175,6 +175,75 @@ pub struct AgentRunsOn {
     /// When it answered: it hears, reads and writes. None: not yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hello_answered_at: Option<String>,
+    /// For an app that only runs when it's called: the start call that does
+    /// it. Left out for one that keeps itself running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_call: Option<AppStartCall>,
+}
+
+/// The start call of an app that only runs when it's called.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AppStartCall {
+    /// Where the app shows the address and the key to call it with.
+    pub help: String,
+    /// Whether one is set and on. Without one the agent hears nothing while
+    /// it isn't running.
+    pub set: bool,
+    /// Whether a call went through since it was last asked to say hello,
+    /// and it has answered: the call starts it.
+    pub proven: bool,
+    /// Why the last call didn't go through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// The start call of the app the agent was set up in, or `None` when that
+/// app doesn't need one. The sign-in its setup link made has the app's id
+/// as its name, before it was ever used.
+pub(super) async fn start_call(
+    connection: &mut PgConnection,
+    workspace_id: Uuid,
+    account_id: Uuid,
+) -> Result<Option<AppStartCall>, AppError> {
+    let apps = sqlx::query_scalar::<_, String>(
+        "SELECT client_name FROM account_credentials \
+         WHERE actor_id = $1 AND status = 'active' ORDER BY created_at DESC, id DESC",
+    )
+    .bind(account_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    let Some(help) = apps
+        .iter()
+        .find_map(|app| crate::agent_plugin::recipe(app)?.start_call)
+    else {
+        return Ok(None);
+    };
+    let call = sqlx::query_as::<_, (bool, bool, Option<String>)>(
+        r#"
+        SELECT call.state = 'active' AND (call.expires_at IS NULL OR call.expires_at > now()),
+               COALESCE(call.last_delivered_at >= hello.asked_at
+                        AND hello.answered_at >= hello.asked_at, false),
+               COALESCE(call.last_error, call.disabled_reason)
+        FROM agent_connections call
+        LEFT JOIN agent_hellos hello ON hello.account_id = call.account_id
+        WHERE call.account_id = $1 AND call.state <> 'removed' AND call.push_shape = 'call'
+          AND call.webhook_url IS NOT NULL
+          AND (call.reaches_all OR call.home_workspace_id = $2)
+        ORDER BY call.state = 'active' DESC, call.created_at DESC, call.id LIMIT 1
+        "#,
+    )
+    .bind(account_id)
+    .bind(workspace_id)
+    .fetch_optional(connection)
+    .await?;
+    let (set, proven, problem) = call.unwrap_or((false, false, None));
+    Ok(Some(AppStartCall {
+        help,
+        set,
+        proven: set && proven,
+        problem,
+    }))
 }
 
 #[derive(sqlx::FromRow)]
@@ -191,6 +260,7 @@ struct PlaceRow {
 /// Where the agent runs. The caller has checked who is reading.
 pub(crate) async fn runs_on(
     connection: &mut PgConnection,
+    workspace_id: Uuid,
     account_id: Uuid,
 ) -> Result<AgentRunsOn, AppError> {
     let seconds =
@@ -217,6 +287,7 @@ pub(crate) async fn runs_on(
         connection_space_id: connection_row.map(|(_, space)| space),
         hello_asked_at: hello.and_then(|hello| hello.asked_at).map(seconds),
         hello_answered_at: hello.and_then(|hello| hello.answered_at).map(seconds),
+        start_call: None,
     };
     // A linked computer first: it holds the agent's only sign-in.
     let place = sqlx::query_as::<_, PlaceRow>(
@@ -263,6 +334,7 @@ pub(crate) async fn runs_on(
         runs_on.in_touch = place.in_touch;
         return Ok(runs_on);
     }
+    runs_on.start_call = start_call(connection, workspace_id, account_id).await?;
     // The sign-in it used last, by the name it was made with.
     let sign_in = sqlx::query_as::<_, (String, bool)>(
         "SELECT client_name, COALESCE(last_used_at > now() - interval '10 minutes', false) \

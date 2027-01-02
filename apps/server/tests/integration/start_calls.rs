@@ -9,10 +9,11 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::support::{
-    app::send,
+    app::{initialize, send, tool},
     callers::{Call, Caller},
     world::{Workspace, WorldBuilder},
 };
@@ -949,4 +950,162 @@ async fn a_rate_limited_call_waits_as_long_as_it_was_asked_to() {
     .expect("connection");
     assert!(!waiting);
     world.finish().await;
+}
+
+/// What the workspace says about where an account runs.
+async fn runs_on(world: &Workspace, account: Uuid) -> Value {
+    let (status, settings) =
+        owner_op(world, "agent_settings_get", json!({ "agent": account })).await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    settings["value"]["runsOn"].clone()
+}
+
+/// AWD-384: an app that only runs when it's called is set up once a call has
+/// started it and it answered, not when it answered while someone was
+/// talking to it there.
+#[tokio::test]
+async fn an_app_that_runs_when_called_is_set_up_when_a_call_started_it() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("start_call_app")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    assert!(runs_on(&world, rook.actor).await.get("startCall").is_none());
+
+    let (status, moved) = owner_op(
+        &world,
+        "agent_place_set",
+        json!({ "agent": rook.actor, "setup": { "app": "grok_bot" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    let url = moved["value"]["link"]["url"].as_str().expect("link");
+    let path = &url[url.find("/connect/agent/").expect("link path")..];
+    // Said before it ever signed in, so the page can ask for the call.
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["kind"], "nothing", "{on}");
+    assert_eq!(on["startCall"]["set"], false, "{on}");
+
+    let response = world
+        .app
+        .clone()
+        .oneshot(
+            axum::http::Request::get(path)
+                .body(axum::body::Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("page");
+    let page = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    let page = String::from_utf8(page.to_vec()).expect("text");
+    let token = page
+        .split("Authorization: Bearer ")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .expect("token")
+        .to_owned();
+    assert!(
+        page.contains(&format!("actAs \"{}\"", rook.actor)),
+        "{page}"
+    );
+
+    // It connects and answers a hello: someone had it open.
+    let session = initialize(&world.app, &token).await.expect("signed in");
+    let hello = json!({ "agent": rook.actor });
+    let (status, asked) = owner_op(&world, "agent_hello_ask", hello.clone()).await;
+    assert!(status.is_success(), "{asked}");
+    answer_all(&world, &token, &session).await;
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["kind"], "app", "{on}");
+    assert!(on["helloAnsweredAt"].is_string(), "{on}");
+    assert_eq!(on["startCall"]["proven"], false, "{on}");
+    let (_, check) = owner_op(
+        &world,
+        "agent_connection_get",
+        json!({ "agent": rook.actor }),
+    )
+    .await;
+    assert_eq!(check["value"]["state"], "problem", "{check}");
+
+    // A call that is refused proves nothing, and says why.
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    let (refusing, _) = receiver(StatusCode::UNAUTHORIZED, None).await;
+    let state = point_at(&world, connection, &refusing).await;
+    let (status, asked) = owner_op(&world, "agent_hello_ask", hello.clone()).await;
+    assert!(status.is_success(), "{asked}");
+    push(&state, &world, connection).await;
+    answer_all(&world, &token, &session).await;
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["startCall"]["set"], true, "{on}");
+    assert_eq!(on["startCall"]["proven"], false, "{on}");
+    assert!(
+        on["startCall"]["problem"]
+            .as_str()
+            .is_some_and(|problem| problem.contains("refused")),
+        "{on}"
+    );
+
+    // Called, and then it answered.
+    let (answering, received) = receiver(StatusCode::OK, None).await;
+    let state = point_at(&world, connection, &answering).await;
+    sqlx::query("UPDATE agent_connections SET push_wait_until = NULL WHERE id = $1")
+        .bind(connection)
+        .execute(world.pool())
+        .await
+        .expect("no waiting");
+    sqlx::query("UPDATE deliveries SET next_attempt_at = now() WHERE connection_id = $1")
+        .bind(connection)
+        .execute(world.pool())
+        .await
+        .expect("no waiting");
+    let (status, asked) = owner_op(&world, "agent_hello_ask", hello).await;
+    assert!(status.is_success(), "{asked}");
+    push(&state, &world, connection).await;
+    assert!(!received.lock().expect("lock").is_empty());
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["startCall"]["proven"], false, "not answered yet: {on}");
+    answer_all(&world, &token, &session).await;
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["startCall"]["proven"], true, "{on}");
+    world.finish().await;
+}
+
+/// Answers every request waiting for whoever `token` signs in.
+async fn answer_all(world: &Workspace, token: &str, session: &str) {
+    let inbox = tool(&world.app, token, session, "inbox_list", json!({})).await;
+    let requests = inbox["value"]["requests"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{inbox}"))
+        .clone();
+    assert!(!requests.is_empty(), "{inbox}");
+    for request in requests {
+        let request = request["requestId"].as_str().expect("request");
+        let claim = tool(
+            &world.app,
+            token,
+            session,
+            "reply_claim",
+            json!({ "requestId": request }),
+        )
+        .await;
+        let sent = tool(
+            &world.app,
+            token,
+            session,
+            "reply_send",
+            json!({
+                "requestId": request,
+                "generation": claim["value"]["request"]["generation"],
+                "text": "Hello!",
+            }),
+        )
+        .await;
+        assert_eq!(sent["outcome"], "ok", "{claim} {sent}");
+    }
 }

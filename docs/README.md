@@ -45,8 +45,9 @@
 - [`compatibility/`](compatibility/): notes on MCP clients, GitHub, git
   worktrees and the harnesses tested against.
 - [`local-codex-mcp.md`](local-codex-mcp.md),
-  [`claude-code-projects.md`](claude-code-projects.md) and
-  [`workos-agent-auth.md`](workos-agent-auth.md): three specific setups.
+  [`claude-code-projects.md`](claude-code-projects.md),
+  [`grok-bot.md`](grok-bot.md) and
+  [`workos-agent-auth.md`](workos-agent-auth.md): four specific setups.
 
 ## Building it
 

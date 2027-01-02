@@ -94,13 +94,21 @@ export function freeHandle(handle: string, taken: ReadonlySet<string>): string {
   }
 }
 
-export type HelloStage = 'signing_in' | 'starting' | 'answering' | 'done'
+export type HelloStage = 'signing_in' | 'calling' | 'starting' | 'answering' | 'done'
 
 /**
  * How far a new agent has come: it signs in, then it answers. A linked
- * computer signs it in and starts it, so there the two are one step.
+ * computer signs it in and starts it, so there the two are one step. An app
+ * that only runs when it's called needs its start call in between, and is
+ * done when a call has started it: before that, its answer only says that
+ * someone was talking to it there.
  */
 export function helloStage(settings: Pick<OpOutput<'agent_settings_get'>, 'reach' | 'runsOn'> | undefined): HelloStage {
+  const call = settings?.runsOn?.startCall
+  if (call) {
+    if (call.set) return call.proven ? 'done' : 'starting'
+    return settings.runsOn?.kind === 'app' ? 'calling' : 'signing_in'
+  }
   if (settings?.runsOn?.helloAnsweredAt) return 'done'
   if (settings?.runsOn?.kind === 'computer') return 'starting'
   return settings?.reach === 'online' ? 'answering' : 'signing_in'
@@ -109,7 +117,7 @@ export function helloStage(settings: Pick<OpOutput<'agent_settings_get'>, 'reach
 export type HoldUp = {
   /** What is in the way, as far as anyone can tell. */
   words: string
-  fix: 'new_message' | 'ask_again' | null
+  fix: 'new_message' | 'ask_again' | 'start_call' | null
 }
 
 /** How long signing in and answering may take before anything is said about it. */
@@ -146,6 +154,10 @@ export function whatHoldsItUp(
   if (on?.kind === 'computer' && !on.inTouch) {
     return { words: `${on.name} isn’t in touch. Check that it’s on and online; ${settings.displayName} starts as soon as it is.`, fix: null }
   }
+  if (stage === 'calling') return null
+  if (on?.startCall?.set && on.startCall.problem) {
+    return { words: `Calling it failed: ${on.startCall.problem.replace(/\.$/, '')}. Check that it isn’t paused there, and that the address and secret are right.`, fix: 'start_call' }
+  }
   if (stage === 'signing_in' && linkEndsAt && Date.parse(linkEndsAt) <= now) {
     return { words: 'The message ran out before anything used it.', fix: 'new_message' }
   }
@@ -156,6 +168,12 @@ export function whatHoldsItUp(
   if (stage === 'answering') {
     return {
       words: `${settings.displayName} signed in but hasn’t answered. It may only listen while it’s open; on a linked computer it’s kept awake.`,
+      fix: 'ask_again',
+    }
+  }
+  if (stage === 'starting' && on?.startCall) {
+    return {
+      words: `${settings.displayName} hasn’t answered its call yet. Look at what it did there: it may have stopped at a question.`,
       fix: 'ask_again',
     }
   }

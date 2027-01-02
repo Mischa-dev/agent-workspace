@@ -99,7 +99,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
   const experience = useHomeExperience()
   const startCallShown = experience.shows('workspace.start_calls')
   // For whoever manages it, "Where it runs" says what is wrong with its computer and how to mend it.
-  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host'
+  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host' || Boolean(settings.runsOn?.startCall)
   const silent = !told && (settings.reach === 'offline' || settings.reach === 'never_connected')
   const chat = useDirectOverview().data?.conversations.find(
     (conversation) => conversation.kind === 'dm' && conversation.members.some((member) => member.id === settings.agent),
