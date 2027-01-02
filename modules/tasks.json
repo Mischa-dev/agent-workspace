@@ -167,6 +167,7 @@
     }
   ],
   "web": { "folder": "work-items" },
+  "place": "area.tasks",
   "slots": {
     "pages": [
       "/new-task",

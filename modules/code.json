@@ -63,6 +63,7 @@
   ],
   "links": [{ "kind": "about", "from": "pull_request", "to": "task" }],
   "embeds": [],
+  "place": "area.code",
   "slots": {
     "pages": [],
     "parts": ["area.code", "task.pull_requests"],

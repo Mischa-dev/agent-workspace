@@ -3,7 +3,7 @@
   "id": "shapes.team",
   "version": "1.0.0",
   "name": "Team",
-  "description": "A team working together: chat, projects, tasks, pages and agents. Code, runs, whiteboards, sheets and the rest wait in Modules until you want them.",
+  "description": "A team working together: chat, projects, tasks, pages and agents. Code, runs, whiteboards, sheets and the rest wait in Features until you want them.",
   "publisher": {
     "name": "Agent Workspace"
   },
@@ -57,7 +57,7 @@
       "key": "start_here",
       "body": {
         "title": "Start here",
-        "markdown": "Welcome. This is your team's first project: talk in #general, add tasks, and keep notes in pages. When you want more, turn on code, whiteboards, sheets and the rest in Settings › Modules, and show milestones, timelines and more task details in Settings › Layout.\n"
+        "markdown": "Welcome. This is your team's first project: talk in #general, add tasks, and keep notes in pages. When you want more, turn on code, whiteboards, sheets, milestones and the rest in Settings › Features.\n"
       }
     }
   ]

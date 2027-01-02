@@ -23,7 +23,7 @@ function envelope(type: string, payload: Record<string, unknown>): RealtimeEnvel
 }
 
 describe('a space’s module switches from the realtime socket', () => {
-  it('refetches the project list, that space’s layout and Settings › Modules, nothing else', () => {
+  it('refetches the project list, that space’s layout and Settings › Features, nothing else', () => {
     const queryClient = new QueryClient()
     const keys = [
       ['projects'],

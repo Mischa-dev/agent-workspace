@@ -19,7 +19,7 @@ use super::support::{
 /// Words a Friends workspace mustn't show (module ids and tool prefixes).
 const NOT_FOR_FRIENDS: [&str; 4] = ["task", "project", "agent", "run"];
 
-/// What Team and "Just me" start with. The rest waits in Settings › Modules:
+/// What Team and "Just me" start with. The rest waits in Settings › Features:
 /// a module added here shows to everyone who sets up a server.
 const TEAM_STARTS_WITH: [&str; 9] = [
     "messages",
@@ -451,8 +451,9 @@ fn the_starter_pages_say_where_to_turn_more_on() {
             .and_then(|part| part.body.clone())
             .expect("start_here");
         let text = page["markdown"].as_str().expect("markdown");
-        for place in ["Settings › Modules", "Settings › Layout"] {
-            assert!(text.contains(place), "{name} doesn't name {place}");
-        }
+        assert!(
+            text.contains("Settings › Features"),
+            "{name} doesn't say where the rest is"
+        );
     }
 }

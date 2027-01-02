@@ -187,6 +187,10 @@ pub struct Manifest {
     pub links: Vec<LinkDecl>,
     #[serde(default)]
     pub embeds: Vec<EmbedDecl>,
+    /// The layout part that is its own place in a project, one of
+    /// `slots.parts`: turning the module on shows it where a layout hid it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
     #[serde(default)]
     pub slots: Slots,
     /// Its web app part (M1.4): the folder under `apps/web/src` whose

@@ -101,7 +101,7 @@ docker compose exec app agent-workspace-server bootstrap-admin \
 ```
 
 Its workspace starts the way the setup page's "Team" does: chat, tasks,
-pages, artifacts and agents. Settings › Modules turns on the rest.
+pages, artifacts and agents. Settings › Features turns on the rest.
 
 ## Check it
 

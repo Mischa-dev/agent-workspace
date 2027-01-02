@@ -3,7 +3,7 @@
   "id": "shapes.just_me",
   "version": "1.0.0",
   "name": "Just me and my agents",
-  "description": "You and the agents you work with: chat, projects, tasks and pages, with no prompts to invite people. Code, runs and the rest wait in Modules until you want them.",
+  "description": "You and the agents you work with: chat, projects, tasks and pages, with no prompts to invite people. Code, runs and the rest wait in Features until you want them.",
   "publisher": {
     "name": "Agent Workspace"
   },
@@ -57,7 +57,7 @@
       "key": "start_here",
       "body": {
         "title": "Start here",
-        "markdown": "This space is yours. Bring your agents in, hand them tasks and follow what they do. Invite people whenever you like. When you want more, turn on code, whiteboards, sheets and the rest in Settings › Modules, and show milestones, timelines and more task details in Settings › Layout.\n"
+        "markdown": "This space is yours. Bring your agents in, hand them tasks and follow what they do. Invite people whenever you like. When you want more, turn on code, whiteboards, sheets, milestones and the rest in Settings › Features.\n"
       }
     }
   ]
