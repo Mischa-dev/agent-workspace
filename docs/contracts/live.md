@@ -308,6 +308,11 @@ In process, publishing is a function call. A separate live service takes
 - `position` marks a durable frame. Durable frames arrive in position order,
   and a repeat (a publish sent twice) is dropped.
 - `exceptAccount` keeps a frame from the account's own connections.
+- `kept` marks a durable frame that was cut to the accounts able to open
+  what it names when it was published (a restricted page, folder or
+  collection). It is sent to open connections as it happens and never
+  replayed: a connection whose ticket starts before one is answered
+  `resync` and resumes through `api`, which asks who may see it as of now.
 
 The server sends durable frames from one `work` process holding the
 `live.publisher` lease. Its cursor is stored, so a new holder carries on

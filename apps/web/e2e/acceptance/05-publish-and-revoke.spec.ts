@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { spaceHref, workspaceHref } from '../../src/app/href'
 import { at } from '../addresses'
 import { storageStatePath } from '../environment'
-import { APPEARANCE, teammate } from '../support/acceptance'
+import { APPEARANCE, teammate, withoutIds } from '../support/acceptance'
 import { freshSpace, look } from '../support/review'
 
 // AWD-340, acceptance scenario 5. One of each kind that can be published (a
@@ -131,7 +131,7 @@ test('5. one of each kind is published and revoked; nothing behind the public vi
   await look(visitor, 'acceptance-5-public-page')
   const pageOut = await publicJson('page')
   expect(pageOut.status).toBe(200)
-  for (const hidden of ['4200', '2810', 'SUM', 'Stage left', 'Night shift', 'Nudge a line']) expect(pageOut.text).not.toContain(hidden)
+  for (const hidden of ['4200', '2810', 'SUM', 'Stage left', 'Night shift', 'Nudge a line']) expect(withoutIds(pageOut.text)).not.toContain(hidden)
 
   // Files: the picture the page shows comes through the link; nothing else does, and nothing comes without the link.
   const picture = `/api/v1/public/things/${token('page')}/files/${seating.fileId}`
@@ -171,7 +171,8 @@ test('5. one of each kind is published and revoked; nothing behind the public vi
   const frameAddress = (await shell.getAttribute('src')) ?? ''
   expect((await visitor.request.get(frameAddress)).status()).toBe(200)
   const toolOut = await publicJson('artifact')
-  for (const hidden of ['4200', '2810', 'Catering', sheet.id]) expect(toolOut.text).not.toContain(hidden)
+  for (const hidden of ['4200', '2810', 'Catering']) expect(withoutIds(toolOut.text)).not.toContain(hidden)
+  expect(toolOut.text).not.toContain(sheet.id)
   await look(visitor, 'acceptance-5-public-artifact')
 
   // Publishing put none of it in search, for the visitor or for a colleague outside the space.

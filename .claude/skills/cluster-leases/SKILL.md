@@ -25,9 +25,8 @@ depends on how often the heartbeat runs.
 cargo test -p agent-workspace-kernel cluster::
 ```
 
-About ten seconds: the kernel crate builds without the server. No
-database. CI runs it with the other Rust tests. The fixes it led to are
-also checked against PostgreSQL in
+About ten seconds, with no server build and no database. The fixes it led to
+are also checked against PostgreSQL in
 `apps/server/tests/integration/cluster.rs` (the tests under "AWD-245").
 
 ## What it covers
@@ -48,18 +47,12 @@ also checked against PostgreSQL in
 | "hears a lease it no longer holds was renewed, and lets it go" | `beat` releasing a lease that was given up while the renewal ran |
 | "release reaches the database" / "never reaches the database" | `leases::release`, which only ends the token it names |
 
-Last confirmed against the code at the commit that added this skill
-(AWD-245). When `cluster/mod.rs` or `cluster/leases.rs` has changed since
-then, read the change against this table before trusting a pass.
+Before trusting a pass, read your change against this table, and fix a row
+that no longer matches.
 
-The model keeps how long ago each thing happened, in thirds of a lease, up
-to a whole lease (older changes nothing), so it has no last moment and
-covers a run of any length; the lease is taken up to four times. It
-refuses to run if a timing stops being a whole number of thirds (change
-`TICK`). It assumes what the code assumes: an instance's clock and the
-database's run at the same rate, a holder wakes on time to give a lease up,
-cancelled work stops at once, a statement whose call failed doesn't run
-later, and one instance asks for a lease one call at a time.
+The header of `model.rs` says how the model counts time and what it assumes.
+It refuses to run if a timing stops being a whole number of thirds of a
+lease (change `TICK`).
 
 It does not cover `fence` (the second check a write under a lease makes in
 its own transaction, which is what protects a write if an assumption
@@ -71,27 +64,9 @@ kernel functions in a simpler loop of its own (one task that takes, renews
 by taking again, and stops at `sure_for` from the last statement that was
 answered in time). The model is not of that loop; keep it to the rule.
 
-## What it found
-
-All fixed in AWD-245; each has a test in the model that turns the fix off
-and shows two instances at work.
-
-- **An answer to a take was trusted however late it came.** The lease
-  could run out on the way and be taken by the other instance before the
-  answer started work here.
-- **Every lease was trusted from the start of the last good heartbeat,**
-  even a lease that heartbeat never renewed because it was taken while the
-  heartbeat ran. It was trusted for up to a third of a lease longer than it
-  had. Now each lease is counted on from its own last statement.
-- **Taking your own unexpired lease again kept its token.** A release
-  still on its way for the earlier holding then ended the new one in the
-  database while its work went on.
-- **A renewal renewed by name.** One sent for a holding since let go could
-  renew the lease taken again after it, find nobody held it yet, and
-  release it just before the take's answer started work. Nothing has to
-  fail for this one; a slow renewal is enough.
-- **A wrong timing it replays:** a holder that counts on its lease for
-  its whole life is still at work when the other instance may take it.
+The fields of `Cluster` in `model.rs` are the rules it holds to, each with
+the bug it stopped. A test turns each one off and shows two instances at
+work.
 
 ## Reading a failure
 
@@ -111,7 +86,7 @@ then the state it ends in. Spans are in thirds of a lease:
   ends in World { row: Some(Row { holder: 1, token: 2, left: 3 }), instances: [Instance { worker: Working { token: 1, sure_since: 3 }, … }, Instance { worker: Working { token: 2, sure_since: 3 }, … }], … }
 ```
 
-(That one is the first finding: a late answer trusted.)
+(That one is a late answer trusted.)
 
 Two instances `Working` at once is the harm. So is one `Working` under a
 token that isn't the row's, or whose row has less than one third `left`:

@@ -158,8 +158,7 @@ function NextBody({ projectId }: { projectId: string }) {
                   {task.priority !== 'no_priority' && !task.reasons.some((reason) => /priority/i.test(reason)) ? (
                     <span className={`aw-ai-priority aw-ai-priority--${task.priority}`}>{priorityLabel(task.priority as WorkItemPriority)}</span>
                   ) : null}
-                  {task.milestoneName ? <span>{task.milestoneName}</span> : null}
-                  {task.assigneeName ? <span>{task.assigneeName}</span> : null}
+                  {task.milestoneName || task.assigneeName ? <span>{[task.milestoneName, task.assigneeName].filter(Boolean).join(' · ')}</span> : null}
                   {task.claimed ? <StatusChip icon="lock" tone="agent">Claimed</StatusChip> : null}
                 </div>
                 {task.reasons.length ? <p className="aw-ai-rank__why">{task.reasons.join(' · ')}</p> : null}

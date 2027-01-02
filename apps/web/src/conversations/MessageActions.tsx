@@ -303,6 +303,7 @@ export function useMessageActions({
             else onChanged(saved)
           }}
           searchActors={searchActors}
+          spaceId={direct ? undefined : projectId}
           searchWorkItems={searchWorkItems}
         />
       </div>

@@ -82,6 +82,37 @@ samp {
   outline-offset: var(--focus-offset);
 }
 
+/* What opens in place says so with one chevron, never the browser's own
+   triangle. A summary that draws its own icon opts out by having one. */
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary:not(:has(> .aw-icon))::before {
+  content: '';
+  display: inline-block;
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  margin-inline: 0.15em 0.6em;
+  border: solid currentcolor;
+  border-width: 0 0.11em 0.11em 0;
+  opacity: 0.8;
+  translate: 0 -0.12em;
+  rotate: -45deg;
+  transition: rotate var(--duration-fast) var(--ease-out);
+}
+
+details[open] > summary:not(:has(> .aw-icon))::before {
+  translate: 0 -0.2em;
+  rotate: 45deg;
+}
+
 .visually-hidden,
 .sr-only,
 .aw-sr-only {

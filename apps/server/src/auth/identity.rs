@@ -52,6 +52,32 @@ pub async fn session_valid(
     }
 }
 
+/// Whether the session a link began from can still vouch for it: what
+/// every request checks of a session, beyond its being live (which
+/// `resolve` checks under lock). A password session ends when passwords are
+/// turned off, and a provider's session when that provider is.
+pub(crate) async fn link_session_usable(
+    state: &AppState,
+    session_id: Uuid,
+) -> Result<bool, AppError> {
+    let row = crate::db::scoped_one(&state.pool, async |connection| {
+        sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            "SELECT sign_in_method, identity_issuer FROM sessions WHERE id = $1",
+        )
+        .bind(session_id)
+        .fetch_optional(connection)
+        .await
+    })
+    .await?;
+    let Some((method, issuer)) = row else {
+        return Ok(false);
+    };
+    if method.as_deref() == Some("password") && !state.config.sign_in.password {
+        return Ok(false);
+    }
+    session_valid(state, session_id, issuer.as_deref()).await
+}
+
 /// What a provider vouched for at one sign-in.
 pub struct Verified {
     pub subject: String,
@@ -219,14 +245,19 @@ pub(crate) async fn resolve(
     // a provider that isn't trusted for that in general.
     let offered = match email_owner {
         Some(owner) if linked_to.is_none() && !provider.trust_email => {
-            sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1 FROM sign_in_link_offers \
-                 WHERE issuer = $1 AND user_id = $2 AND expires_at > now())",
+            // Held until this sign-in commits, so an operator withdrawing
+            // the offer meanwhile waits, and a withdrawal that came first
+            // leaves nothing to find.
+            sqlx::query_scalar::<_, i32>(
+                "SELECT 1 FROM sign_in_link_offers \
+                 WHERE issuer = $1 AND user_id = $2 AND expires_at > now() \
+                 FOR UPDATE",
             )
             .bind(&provider.issuer)
             .bind(owner)
-            .fetch_one(&mut **transaction)
+            .fetch_optional(&mut **transaction)
             .await?
+            .is_some()
         }
         _ => false,
     };
@@ -242,7 +273,7 @@ pub(crate) async fn resolve(
     let (user_id, linked_by) = match outcome {
         Outcome::Refused(refused) => return Ok(Err(refused)),
         Outcome::SignIn(user_id) => {
-            sqlx::query(
+            let signed_in = sqlx::query(
                 "UPDATE sign_in_identities SET last_sign_in_at = now(), \
                      email = COALESCE($3, email), \
                      email_verified = CASE WHEN $3 IS NULL THEN email_verified ELSE $4 END \
@@ -254,6 +285,11 @@ pub(crate) async fn resolve(
             .bind(verified.email_verified)
             .execute(&mut **transaction)
             .await?;
+            // Unlinked since it was read: no session for an identity
+            // that's gone.
+            if signed_in.rows_affected() != 1 {
+                return Ok(Err(Refused::Unlinked));
+            }
             return Ok(Ok((user_id, false)));
         }
         Outcome::Link(user_id, by) => (user_id, by),
@@ -575,7 +611,10 @@ pub(super) async fn audit(
 }
 
 /// Ends every live session `user_id` began through `issuer`, and tells the
-/// live connections. Returns the sessions ended.
+/// live connections. Returns the sessions ended. With a provider session
+/// too, only that one, and, for a named account, any of its sessions from
+/// before sessions kept the provider's reference: those can't be told
+/// apart, so a logout naming the account ends them all.
 pub(crate) async fn end_sessions(
     connection: &mut PgConnection,
     issuer: &str,
@@ -586,7 +625,8 @@ pub(crate) async fn end_sessions(
         "UPDATE sessions SET revoked_at = now(), updated_at = now() \
          WHERE identity_issuer = $1 AND revoked_at IS NULL \
            AND ($2::uuid IS NULL OR user_id = $2) \
-           AND ($3::text IS NULL OR provider_session_id = $3) \
+           AND ($3::text IS NULL OR provider_session_id = $3 \
+                OR ($2::uuid IS NOT NULL AND provider_session_id IS NULL)) \
          RETURNING id",
     )
     .bind(issuer)
@@ -630,9 +670,12 @@ pub(crate) async fn take_picture(
         let Some(account) = account else {
             return Ok(());
         };
+        // Never a private address: whoever can edit their picture at the
+        // provider names it, so the server's allowance for its own
+        // integrations doesn't reach this (AWD-336 review).
         let client = crate::outbound::client_for(
             &url,
-            state.config.allow_private_addresses,
+            false,
             crate::outbound::Timeouts {
                 connect: std::time::Duration::from_secs(5),
                 total: Some(std::time::Duration::from_secs(10)),

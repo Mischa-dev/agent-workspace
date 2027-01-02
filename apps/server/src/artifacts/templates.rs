@@ -63,7 +63,7 @@ const TEMPLATES: &[Template] = &[
                       responses.",
         guidance: "Ask one thing, with a few choices that don't overlap, each a few words. Use \
                    results: managers when the tally shouldn't sway or expose anyone. A \
-                   scratch artifact takes no votes: make it with retention kept.",
+                   scratch artifact takes no votes.",
         example: poll_example,
         script: include_str!("templates/poll.js"),
         schema: schema_of::<PollInputs>,
@@ -77,7 +77,7 @@ const TEMPLATES: &[Template] = &[
                       read responses can list, and that an automation can act on.",
         guidance: "Ask only for what will be used, and mark few fields required. A field's id is \
                    the key of its value in every response, so name it for whoever reads the \
-                   data. A scratch artifact takes no responses: make it with retention kept.",
+                   data. A scratch artifact takes no responses.",
         example: form_example,
         script: include_str!("templates/form.js"),
         schema: schema_of::<FormInputs>,

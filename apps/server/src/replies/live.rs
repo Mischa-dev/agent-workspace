@@ -376,6 +376,7 @@ pub(crate) async fn hold(
     reach: &crate::access::Bounds,
 ) -> Result<Option<Held>, AppError> {
     Ok(sqlx::query_as::<_, Held>(
+        &format!(
         r#"
         SELECT request.id AS request_id, request.agent_actor_id AS agent_id,
                request.generation, request.workspace_id,
@@ -385,7 +386,7 @@ pub(crate) async fn hold(
                COALESCE(parent.visibility, place.visibility) <> 'project' AS restricted,
                request.progress_at, request.lease_expires_at
         FROM reply_requests request
-        JOIN conversations place ON place.id = COALESCE(request.thread_id, request.conversation_id)
+        JOIN conversations place ON place.id = {answers_in}
         LEFT JOIN conversations parent ON parent.id = place.parent_channel_id
         WHERE request.id = $1 AND request.agent_actor_id = $2
           AND ($3::integer IS NULL OR request.generation = $3)
@@ -396,6 +397,8 @@ pub(crate) async fn hold(
           AND credential_reaches(request.project_id, request.conversation_id, $4::uuid[], $5::uuid[])
         FOR UPDATE OF request
         "#,
+            answers_in = super::place::ANSWERS_IN,
+        ),
     )
     .bind(request_id)
     .bind(agent_id)
@@ -640,10 +643,10 @@ pub(crate) async fn work_of(
     request_id: Uuid,
     viewer: Uuid,
 ) -> Result<Option<ReplyWork>, AppError> {
-    let Some(row) = sqlx::query_as::<_, ReplyWorkRow>(
+    let Some(row) = sqlx::query_as::<_, ReplyWorkRow>(&format!(
         r#"
         SELECT request.agent_actor_id,
-               COALESCE(request.thread_id, request.conversation_id) AS answers_in,
+               {answers_in} AS answers_in,
                request.status, request.generation,
                CASE WHEN request.status = 'claimed' THEN request.progress_text END
                    AS progress_text,
@@ -656,7 +659,8 @@ pub(crate) async fn work_of(
         LEFT JOIN messages answer ON answer.id = request.reply_message_id
         WHERE request.id = $1 AND conversation_visible_to(request.conversation_id, $2)
         "#,
-    )
+        answers_in = super::place::ANSWERS_IN,
+    ))
     .bind(request_id)
     .bind(viewer)
     .fetch_optional(&mut **transaction)

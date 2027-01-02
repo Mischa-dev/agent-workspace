@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { opQuery, useOp } from '../../api/ops'
 import { useWorkspaceId } from '../../app/workspace'
 import { setupMessage } from '../../external-agents/api'
+import { StartCallForm } from '../../external-agents/AgentStartCall'
 import { Avatar, Banner, Button, Dots, Icon, describeError, formatTime } from '../../ui'
 import { CommandLine } from './CommandLine'
 import type { Added } from './create'
@@ -12,6 +13,7 @@ import './connect.css'
 
 const STAGE_WORDS: Record<HelloStage, (name: string) => string> = {
   signing_in: () => 'Waiting for it to sign in',
+  calling: () => 'Signed in. One step left',
   starting: (name) => `Starting it. Waiting for ${name} to say hello`,
   answering: (name) => `Signed in. Waiting for ${name} to say hello`,
   done: (name) => `${name} said hello`,
@@ -20,7 +22,8 @@ const STAGE_WORDS: Record<HelloStage, (name: string) => string> = {
 /**
  * A new agent until it says hello, which is when its setup is done
  * (AWD-351). While it hasn't, this says how far it has come, and once that
- * takes too long, what is in the way and what to press.
+ * takes too long, what is in the way and what to press. An app that only
+ * runs when it's called gets its start call here, and hears hello again by it.
  */
 export function Hello({ added, onDone }: { added: Added; onDone: (accountId: string) => void }) {
   const workspaceId = useWorkspaceId() ?? undefined
@@ -29,7 +32,7 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
   const [hello, setHello] = useState(added.hello)
   const settings = useQuery({
     ...opQuery('agent_settings_get', { agent: added.accountId }, { workspaceId }),
-    refetchInterval: ({ state: { data } }) => (data?.runsOn?.helloAnsweredAt ? false : 2000),
+    refetchInterval: ({ state: { data } }) => (helloStage(data) === 'done' ? false : 2000),
   })
   const askAgain = useOp('agent_hello_ask', {
     workspaceId,
@@ -48,6 +51,11 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
     },
   })
   const stage = helloStage(settings.data)
+  const [changing, setChanging] = useState(false)
+  const startCall = settings.data?.runsOn?.startCall
+  const asksCall = Boolean(startCall) && (stage === 'calling' || changing)
+  // One that was set before is changed, not added to.
+  const connections = useQuery({ ...opQuery('connection_list', { account: added.accountId }, { workspaceId }), enabled: asksCall, retry: false })
   const told = useRef(false)
   useEffect(() => {
     if (stage !== 'done' || told.current) return
@@ -73,7 +81,7 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
         <div>
           <strong>{added.name}</strong>
           <p className="aw-hello__state" role="status">
-            {stage === 'done' ? <Icon name="check" size={16} /> : <Dots />} {STAGE_WORDS[stage](added.name)}
+            {stage === 'done' ? <Icon name="check" size={16} /> : stage === 'calling' ? null : <Dots />} {STAGE_WORDS[stage](added.name)}
           </p>
         </div>
       </div>
@@ -96,7 +104,31 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
           </p>
         </div>
       ) : null}
-      {holdUp ? (
+      {startCall && asksCall ? (
+        <div className="aw-connect__link" data-part="agent-start-call">
+          <p>
+            {added.name} only runs when it’s called. Give the workspace the address to call, and it starts whenever someone asks it
+            something. {startCall.help}
+          </p>
+          {connections.data ? (
+            <StartCallForm
+              accountId={added.accountId}
+              call={connections.data.connections.find((connection) => connection.webhookShape === 'call' && connection.webhookUrl)}
+              onClose={changing ? () => setChanging(false) : undefined}
+              onSaved={() => askAgain.mutate({ agent: added.accountId })}
+              plain
+            />
+          ) : connections.isError ? (
+            <Banner onRetry={() => void connections.refetch()} tone="warning">
+              {`We couldn’t look up its start call. ${describeError(connections.error).message}`}
+            </Banner>
+          ) : null}
+          <p className="aw-quiet">
+            Each call starts a run there, which may cost something. Its “Speaks up” setting decides how often it’s called.
+          </p>
+        </div>
+      ) : null}
+      {holdUp && !changing ? (
         <Banner
           action={
             <>
@@ -109,6 +141,16 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
                 <Button busy={askAgain.isPending} onClick={() => askAgain.mutate({ agent: added.accountId })} size="sm">
                   Say hello again
                 </Button>
+              ) : null}
+              {holdUp.fix === 'start_call' ? (
+                <>
+                  <Button onClick={() => setChanging(true)} size="sm">
+                    Change the address
+                  </Button>
+                  <Button busy={askAgain.isPending} onClick={() => askAgain.mutate({ agent: added.accountId })} size="sm" variant="ghost">
+                    Say hello again
+                  </Button>
+                </>
               ) : null}
             </>
           }

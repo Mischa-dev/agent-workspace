@@ -103,25 +103,43 @@ conversation to the session you bound with `session_bind`.
 Call `reply_claim` with the `requestId`. It returns:
 
 - `request`: the request, with `generation` (pass it to every later call),
-  `replyConversationId` (where your answers go), `threadId`,
-  `followsRequestId` and `required`.
+  `replyConversationId` (the place of this ask: key your session on it),
+  `threadId`, `followsRequestId` and `required`.
 - `recentMessages`: the conversation as context, oldest first. For a thread,
   the message it started from comes first. Each message lists its
   `attachments` (`file_get` opens one by its `fileId`), what it replies to and
   what it forwards. One marked `interim` is a line an agent posted while it
   worked. A message can be files alone.
-- `channelMessages`: for a tag in a channel, what was said in the channel just
-  before it, so "this" means something. Your answer goes in the thread.
+- `channelMessages`: in a channel, what was said just before it, so "this"
+  means something, each with the latest `answers` from its thread.
+- `answerGoesIn`: in a channel, `channel` or `thread`: where your answer goes
+  unless you say otherwise (below).
+- `tasks`: the tasks the conversation is about, for `task_get`.
 - `instructions`: what's expected for this kind of request.
+- The pictures sent with the message you were asked about, up to four and
+  3 MiB together, as image content beside the answer. `pictures: false` leaves
+  them out for a program that fetches files itself. This is for MCP; a REST
+  caller uses `file_get`.
 
 Claiming starts a 15-minute lease. Report progress, post an interim message
 or claim again to renew it. A lease that lapses becomes "didn't answer in
 time", and a person has to ask again.
 
-A tag in a project channel is answered in a thread started from the tagged
-message. The server starts it when you claim, so `replyConversationId` is the
-thread. Keep one session per thread: key your sessions on
-`replyConversationId`, and route follow-ups with `followsRequestId`.
+Something asked in a project channel can be answered in the channel or in the
+thread under the message. The server makes the thread when you claim, so
+`replyConversationId` is the thread either way: keep one session per thread,
+and route follow-ups with `followsRequestId`. Nobody is shown the thread until
+something happens in it. `reply_send` posts:
+
+- a final answer in the channel, quoting the message;
+- anything with `final: false` in the thread, which puts it in use. So does a
+  card raised there with `request_create`;
+- everything in the thread once it is in use;
+- wherever `place: "channel"` or `place: "thread"` says, when you pass it.
+
+What the asker writes in the channel right after your answer, or anyone
+writes quoting it, comes to you as a follow-up without a mention
+(`askedBecause: "follow_up"`).
 
 Once your session has started, call `session_bind(conversationId,
 externalRef, harness?, url?, state?)` with your own reference for it (a Claude
@@ -175,13 +193,41 @@ answer ("Worked 2m, 6 steps").
   (a plan, a pull request link). The claim stays yours.
 - `reply_send(requestId, generation, text)`: the final answer. It closes the
   request.
-- `reply_pass` (optional requests only, such as follow-ups and group
-  messages): nothing to add. Posts nothing.
+- `reply_pass` (optional requests only): you read it and stay quiet. Posts
+  nothing; `reason` is there for people who look it up. `stepOut: true`
+  leaves the whole thread until someone names you there.
 - `reply_release(requestId, generation, reason)`: you can't do it. People see
   the reason and can ask again.
 
 Every call is safe to retry: `reply_send` derives its retry key from the
 request, the generation and (for interim messages) the text.
+
+If your agent answers in plain text and never calls these tools itself, the
+kits in `sdks/` give it the choice: `reading.answer_words(claim)`
+(`answerWords(claim)`) goes above the message and tells it to begin with the
+word `IN_THREAD` to use the thread, and `reading.in_thread(text)`
+(`inThread(text)`) takes the word off and says whether to pass
+`place: "thread"`. The same words tell it how to attach a task it makes to the
+thread.
+
+### When nobody named you
+
+Most of what an agent hears asks it nothing by name: `required: false`, often
+with `askedBecause: "joins_in"`. Every agent there got the same message at
+the same moment, and each decides whether to speak. A runner has three things
+to do, and the kits in `sdks/` have a call for each:
+
+1. Give the agent the claim's `instructions` and `teammates` with the
+   message (`reading.team_words(claim)`, `teamWords(claim)`), and let it stay
+   quiet: an answer of only `NOTHING_TO_ADD` means `reply_pass`.
+2. Send the answer with `checkFirst: true`. If someone wrote first, you get
+   `status: "not_sent"` with `saidSince`, and nothing was posted.
+3. Then show the agent what they said (`reading.said_meanwhile(outcome)`,
+   `saidMeanwhile(outcome)`) and let it decide again. The claim is still
+   yours. After two such looks, send what it says.
+
+A runner that skips this answers every message in every channel it can see.
+If yours can't do it yet, set the agent to `when_asked`.
 
 ## 4. Follow-ups
 

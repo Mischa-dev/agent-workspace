@@ -1,0 +1,53 @@
+/* On a phone the box is one row at rest: +, the words, send. What waits to go
+   with them stands above. */
+.aw-composer.aw-composer--row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.aw-composer--row > :is(.aw-composer__formats, .aw-uploads, .aw-composer__links) {
+  grid-column: 1 / -1;
+}
+
+.aw-composer--row > .aw-composer__formats {
+  grid-row: 1;
+}
+
+.aw-composer--row > .aw-uploads {
+  grid-row: 2;
+}
+
+.aw-composer--row > .aw-composer__links {
+  grid-row: 3;
+}
+
+.aw-composer--row > textarea {
+  grid-area: 4 / 2;
+  min-height: 44px;
+  padding: var(--space-2-5) var(--space-1);
+}
+
+.aw-composer--row > .aw-composer__bar {
+  display: contents;
+}
+
+.aw-composer--row .aw-composer__tools {
+  grid-area: 4 / 1;
+  overflow: visible;
+}
+
+.aw-composer--row .aw-composer__end {
+  grid-area: 4 / 3;
+}
+
+.aw-composer--row :is(.aw-composer__tools, .aw-composer__end) {
+  min-height: 44px;
+}
+
+/* Clear of the corner it sits in; the gap around it is still its to press. */
+.aw-composer--row .aw-composer__send {
+  width: 40px;
+  height: 36px;
+  margin: var(--space-1);
+}

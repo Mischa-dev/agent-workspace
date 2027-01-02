@@ -37,3 +37,32 @@ it('views a second picture above a task and returns to the picture that opened i
   expect(task).not.toHaveAttribute('inert')
   expect(closeTask).not.toHaveBeenCalled()
 })
+
+it('plays a video in place, keeps its download, and falls back to the download card when it cannot play', () => {
+  const [video, notes] = normalizeFiles([
+    { id: '019fb8b0-0000-7000-8000-000000000010', name: 'clip.mp4', contentType: 'video/mp4', size: 2048, media: 'video' },
+    { id: '019fb8b0-0000-7000-8000-000000000011', name: 'notes.txt', contentType: 'text/plain', size: 12 },
+  ])
+  expect(video?.media).toBe('video')
+  expect(notes?.media).toBeNull()
+  const { container } = render(<Attachments files={[video!, notes!]} />)
+  const player = container.querySelector('video')
+  expect(player).not.toBeNull()
+  expect(player).toHaveAttribute('controls')
+  expect(player).toHaveAttribute('playsinline')
+  expect(player).toHaveAttribute('aria-label', 'clip.mp4')
+  expect(player?.getAttribute('src')).toMatch(/\/api\/v1\/files\/019fb8b0-0000-7000-8000-000000000010\/content$/)
+  expect(screen.getByRole('link', { name: 'Download clip.mp4' }).getAttribute('href')).toMatch(/content\?download=1$/)
+  // Only the video plays; the text file stays a card.
+  expect(container.querySelectorAll('video, audio')).toHaveLength(1)
+
+  fireEvent.error(player!)
+  expect(container.querySelector('video')).toBeNull()
+  expect(screen.getByText('2.0 KB · Can’t play here, download to watch')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Download clip.mp4' })).toHaveAttribute('download', 'clip.mp4')
+})
+
+it('ignores a media kind the server never sends', () => {
+  const [file] = normalizeFiles([{ id: '019fb8b0-0000-7000-8000-000000000012', name: 'x.bin', contentType: 'application/octet-stream', media: 'script' }])
+  expect(file?.media).toBeNull()
+})

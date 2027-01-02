@@ -1,6 +1,6 @@
 import { agentKeys } from '../../agents/keys'
 import { queryKeys } from '../../api/queryKeys'
-import { direct, inbox, opAnswers, payloadId, rail, type Handler } from './touches'
+import { direct, inbox, opAnswers, opAnswersIn, payloadId, rail, type Handler } from './touches'
 
 // Membership, notifications and account managers.
 
@@ -96,6 +96,12 @@ const themesChanged: Handler = (event) => {
   ]
 }
 
+/** Who new projects start with changed: that workspace's list, on the Members page and a new project's. */
+const usualMembersChanged: Handler = (event) => {
+  const workspaceId = payloadId(event, 'workspaceId', 'workspace_id')
+  return [workspaceId ? opAnswersIn('usual_member_list', workspaceId) : opAnswers('usual_member_list')]
+}
+
 /** Someone's status changed: the names that show it read it again. */
 const statusChanged: Handler = () => [{ id: 'statuses', filters: { queryKey: queryKeys.statuses } }]
 
@@ -118,6 +124,7 @@ export const peopleHandlers: Record<string, Handler> = {
   'guards.changed': ownList('guard_list'),
   // A workspace's budgets changed (A2.14): the lists of them read again.
   'budgets.changed': ownList('budget_list'),
+  'usual_members.changed': usualMembersChanged,
   'dm_rules.changed': dmRulesChanged,
   'account.profile_changed': profileChanged,
   'account.status_changed': statusChanged,

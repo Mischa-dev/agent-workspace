@@ -80,7 +80,6 @@ export function WhiteboardsPage() {
               New whiteboard
             </Button>
           }
-          icon="whiteboard"
           title="Whiteboards" />
         <div className="aw-boards__filters">
           <TextField
@@ -196,7 +195,7 @@ function BoardDetails({ board }: { board: Whiteboard }) {
     <>
       <p className="aw-boardcard__meta">
         <StatusChip icon={board.projectId ? 'lock' : 'users'} tone="muted">
-          {board.projectName ?? board.organizationName}
+          <span className="aw-chip__text">{board.projectName ?? board.organizationName}</span>
         </StatusChip>
         {board.linkCount > 0 ? (
           <StatusChip icon="link" tone="muted">

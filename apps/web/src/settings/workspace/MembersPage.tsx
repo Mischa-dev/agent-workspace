@@ -57,6 +57,7 @@ import {
   type RolesResponse,
   type WorkspaceRoleView,
 } from './roles'
+import { UsualMembers } from './UsualMembers'
 import '../../styles/pages.css'
 
 const INVITATION_TONES: Record<WorkspaceInvitation['status'], ChipTone> = {
@@ -177,6 +178,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
       <Section
         actions={total > 8 ? (
           <TextField
+            compact
             aria-label="Find a member"
             className="aw-settings__filter"
             onChange={(event) => setSearch(event.target.value)}
@@ -209,6 +211,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
                   <>
                     {member.capabilities.assignRole && roles.data ? (
                       <SelectField
+                        compact
                         aria-label={`Role for ${member.displayName}`}
                         className="aw-field--inline"
                         disabled={assign.isPending}
@@ -280,6 +283,9 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
           </p>
         )}
       </Section>
+      {manager && projectsOn && experience.shows('workspace.usual_members') && members.data ? (
+        <UsualMembers agentsOn={agentsOn} members={members.data.members} workspaceId={organizationId} />
+      ) : null}
       {limiting && roles.data ? (
         <AppsDialog
           member={limiting}

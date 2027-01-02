@@ -22,8 +22,9 @@ from agent_workspace_link.programs import acp, claude_code, codex, hermes
 from agent_workspace_link.programs.base import CannotResume, Found, Program, Session, Setup
 from agent_workspace_link.service import Launchd, Systemd, search_path
 from agent_workspace_link.state import AgentHome, LinkHome, slug
-from agent_workspace_link.talk import NOTHING, Talk, prompt_of, split_answer
-from agent_workspace_runner import HttpResponse, Runner
+from agent_workspace_link.talk import Talk, prompt_of, split_answer
+from agent_workspace_runner import HttpResponse, NotSent, Runner
+from agent_workspace_runner.reading import NOTHING_TO_ADD
 
 FAKE = str(Path(__file__).with_name("fake_programs.py"))
 
@@ -54,6 +55,9 @@ class Context:
             "recentMessages": [{"id": f"m-{request_id}", "author": "Ana", "authorId": "ana", "text": text}],
         }
         self.request_id = request_id
+        self.optional = not required
+        # What others wrote before an answer that looks first, one look each.
+        self.wrote_first = []
         self.session_ref = None
         self.stopped = threading.Event()
         self.allow = allow
@@ -74,11 +78,17 @@ class Context:
         self.asks.append((title, detail))
         return "allow" if self.allow else "deny"
 
-    def reply(self, text):
+    def reply(self, text, check_first=False):
+        self.look(check_first)
         self.replies.append(text)
 
-    def interim(self, text):
+    def interim(self, text, check_first=False):
+        self.look(check_first)
         self.interims.append(text)
+
+    def look(self, check_first):
+        if check_first and self.wrote_first:
+            raise NotSent({"saidSince": [{"id": "o", "author": "Rook", "authorId": "rook", "text": self.wrote_first.pop(0)}]})
 
     def pass_(self, reason=None):
         self.passed = True
@@ -222,8 +232,8 @@ class Words(unittest.TestCase):
 
     def test_an_optional_request_may_go_unanswered(self):
         message = {"id": "1", "author": "Ana", "authorId": "ana", "text": "hm"}
-        self.assertIn(NOTHING, prompt_of(self.claim(message, required=False), "otto", None))
-        self.assertNotIn(NOTHING, prompt_of(self.claim(message), "otto", None))
+        self.assertIn(NOTHING_TO_ADD, prompt_of(self.claim(message, required=False), "otto", None))
+        self.assertNotIn(NOTHING_TO_ADD, prompt_of(self.claim(message), "otto", None))
 
     def test_long_answers_are_cut_at_paragraphs(self):
         text = "\n\n".join(["word " * 1_000] * 9)
@@ -354,10 +364,24 @@ class Agents(unittest.TestCase):
         self.assertEqual(context.released, "Nobody is signed in to it.")
 
     def test_nothing_to_add_is_a_pass_only_when_optional(self):
-        program = Answering(lambda prompt, talk: NOTHING)
+        program = Answering(lambda prompt, talk: NOTHING_TO_ADD)
         optional = Context(required=False)
         self.agent(program).take(optional)
         self.assertTrue(optional.passed)
+
+    def test_an_answer_nobody_asked_it_for_gives_way_and_it_decides_again(self):
+        answers = iter(["The disk is full.", "It fills up again on Sunday."])
+        program = Answering(lambda prompt, talk: next(answers))
+        context = Context(required=False)
+        context.wrote_first = ["The disk was full."]
+        self.agent(program).take(context)
+        self.assertIn("The disk was full.", program.prompts[1])
+        self.assertEqual((context.replies, context.passed, len(program.sessions)), (["It fills up again on Sunday."], False, 1))
+        # Asked by name, it answers whatever others wrote.
+        asked = Context()
+        asked.wrote_first = ["Me too."]
+        self.agent(Answering()).take(asked)
+        self.assertEqual(asked.replies, ["Done"])
 
     def test_settings_apply_from_the_next_message(self):
         program = Answering()

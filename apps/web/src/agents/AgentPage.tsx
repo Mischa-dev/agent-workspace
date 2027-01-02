@@ -49,19 +49,19 @@ type SpeaksUp = 'when_asked' | 'joins_in' | 'only_when_tagged'
 
 const SPEAKS_UP: { value: SpeaksUp; label: string; description: string }[] = [
   {
-    value: 'when_asked',
-    label: 'When asked',
-    description: 'Answers DMs, mentions, groups it is in, and threads it is already working in. The usual choice.',
+    value: 'joins_in',
+    label: 'Part of the team',
+    description: 'Hears what people write in the projects it works in and decides for itself: answers, takes the work, or stays quiet. The usual choice.',
   },
   {
-    value: 'joins_in',
-    label: 'Joins in',
-    description: 'Also hears new messages in the channels of projects it works in, and speaks up when it has something useful.',
+    value: 'when_asked',
+    label: 'When it’s involved',
+    description: 'Hears DMs, mentions, groups it is in, and threads and tasks it is already part of. Nothing else reaches it.',
   },
   {
     value: 'only_when_tagged',
-    label: 'Only when tagged',
-    description: 'Only answers DMs and messages that name it. Quietest; good for agents that cost a lot to run.',
+    label: 'Only when called',
+    description: 'Hears DMs and messages that name it, and nothing else. Good for a personal agent, or one that costs a lot to run.',
   },
 ]
 
@@ -99,7 +99,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
   const experience = useHomeExperience()
   const startCallShown = experience.shows('workspace.start_calls')
   // For whoever manages it, "Where it runs" says what is wrong with its computer and how to mend it.
-  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host'
+  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host' || Boolean(settings.runsOn?.startCall)
   const silent = !told && (settings.reach === 'offline' || settings.reach === 'never_connected')
   const chat = useDirectOverview().data?.conversations.find(
     (conversation) => conversation.kind === 'dm' && conversation.members.some((member) => member.id === settings.agent),

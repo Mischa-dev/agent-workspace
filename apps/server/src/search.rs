@@ -1460,7 +1460,7 @@ where
         r#"
         SELECT project_id FROM project_memberships
         WHERE actor_id = $1 AND project_id = ANY($2) AND enabled
-          AND role_allows(role, role_id, $3)
+          AND space_seat_allows($1, project_id, $3)
         "#,
     )
     .bind(viewer)

@@ -89,6 +89,7 @@
     }
   ],
   "web": { "folder": "memory" },
+  "place": "area.pages",
   "slots": {
     "pages": ["/pages", "/projects/:projectId/pages", "/projects/:projectId/pages/:pageId", "/projects/:projectId/decisions"],
     "parts": ["area.pages", "area.decisions", "page.live_editing", "page.comments", "page.import_export", "page.nesting", "page.links", "page.recent_edits", "page.move", "page.sharing", "page.outline", "talk.channel_memory", "channel.tabs"],

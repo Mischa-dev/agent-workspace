@@ -141,9 +141,7 @@ pub async fn task_links(
     // project, where they can reach it. An app's agent limit is applied to
     // the rows by the caller (mcp::planning::visible_links).
     let visible = "((item.project_id = $3 OR actor_can_access_project($4, $5, item.project_id)) \
-         AND EXISTS (SELECT 1 FROM project_memberships sees_task \
-             WHERE sees_task.project_id = item.project_id AND sees_task.actor_id = $4 \
-               AND sees_task.enabled AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view')))";
+         AND space_seat_allows($4, item.project_id, 'tasks.view'))";
     let blocked_by = sqlx::query_as::<_, TaskRef>(&format!(
         r#"SELECT {TASK_REF_COLUMNS}
         FROM task_dependencies dependency

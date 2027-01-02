@@ -399,6 +399,20 @@
     "kind": "query",
     "long": false,
     "module": "agents",
+    "name": "agent_ready_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See which agents can answer you now"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
     "name": "agent_recipe_list",
     "permission": null,
     "preview": false,
@@ -829,6 +843,22 @@
     "preview": true,
     "proposable": false,
     "title": "Move an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_publish",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Put an artifact on a pull request"
   },
   {
     "automation": false,
@@ -1809,7 +1839,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Ambient mode here"
+    "title": "What agents hear here"
   },
   {
     "automation": true,
@@ -1825,7 +1855,7 @@
     "permission": "replies.steer",
     "preview": false,
     "proposable": false,
-    "title": "Set ambient mode"
+    "title": "Set what an agent hears here"
   },
   {
     "automation": true,
@@ -6670,7 +6700,8 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "space.created"
+      "space.created",
+      "space.member.changed"
     ],
     "idempotent": true,
     "kind": "create",
@@ -7415,6 +7446,22 @@
     "title": "Move task"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "tasks",
+    "name": "task_offer",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Tell the team about a task"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -8024,6 +8071,52 @@
     "preview": false,
     "proposable": false,
     "title": "Usage windows"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List who new projects start with"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "usual_members.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_remove",
+    "permission": "members.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "usual_members.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "usual_member_set",
+    "permission": "members.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Add an account to every new project"
   },
   {
     "automation": true,

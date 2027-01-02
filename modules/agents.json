@@ -59,6 +59,7 @@
     "agent_setup_report": "change",
     "agent_setup_get": "query",
     "agent_settings_get": "query",
+    "agent_ready_list": "query",
     "agent_settings_set": "change",
     "connection_delivery_list": "query",
     "connection_redeliver": "change",
@@ -92,6 +93,7 @@
   "links": [],
   "embeds": [],
   "web": { "folder": "agents" },
+  "place": "area.agents",
   "slots": {
     "pages": ["/messages/agents", "/messages/agents/new", "/messages/agents/:accountId", "/assistant"],
     "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "talk.plan_with", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "workspace.agent_connection", "task.wakes", "workspace.assistant", "home.handover", "task.live_work", "workspace.computers", "workspace.agent_controls"],
@@ -103,6 +105,6 @@
     "slash": ["tag"],
     "setup": ["agent", "hello"]
   },
-  "settings": ["replies.*"],
+  "settings": ["replies.*", "team.*"],
   "nouns": []
 }

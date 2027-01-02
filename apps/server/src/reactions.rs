@@ -395,9 +395,9 @@ pub(crate) async fn set_reaction(
     if project_hint.is_some_and(|project_id| project_id != conversation.place()) {
         return Err(AppError::NotFound("message").into());
     }
-    let removed = sqlx::query_scalar::<_, bool>(
+    let (removed, author) = sqlx::query_as::<_, (bool, Uuid)>(
         r#"
-        SELECT removed_at IS NOT NULL
+        SELECT removed_at IS NOT NULL, author_actor_id
         FROM messages
         WHERE id = $1 AND conversation_id = $2 AND project_id IS NOT DISTINCT FROM $3
         "#,
@@ -476,12 +476,95 @@ pub(crate) async fn set_reaction(
             }),
         )
         .await?;
+        if reacted && author != actor.actor_id {
+            tell_author(
+                transaction,
+                &conversation,
+                message_id,
+                author,
+                actor.actor_id,
+            )
+            .await?;
+        }
     }
     Ok(ReactionOutcome {
         conversation,
         changed,
         picked,
     })
+}
+
+/// The message's author hears of a reaction to it (AWD-335), as an agent's
+/// harness hears of one on other platforms. Ids only: which reaction is
+/// read when it is delivered (`delivery::envelope`), so one taken back in
+/// the meantime is never told.
+async fn tell_author(
+    transaction: &mut Transaction<'_, Postgres>,
+    conversation: &ConversationAccessRow,
+    message_id: Uuid,
+    author: Uuid,
+    actor_id: Uuid,
+) -> Result<(), AppError> {
+    crate::events::emit(
+        transaction,
+        crate::events::NewEvent::thing(
+            &crate::events::catalog::MESSAGE_REACTED,
+            conversation.place(),
+            "message",
+            message_id,
+        )
+        .access_thing(conversation.id)
+        .audience(crate::events::Audience::Account(author))
+        .actor(actor_id)
+        .payload(serde_json::json!({
+            "conversationId": conversation.id,
+            "messageId": message_id,
+        })),
+    )
+    .await?;
+    Ok(())
+}
+
+/// The reactions each of these accounts has on each of these messages now,
+/// by (message, account), as a delivered event names them: a standard one by
+/// its name, a workspace's own by its id.
+pub(crate) async fn given(
+    connection: &mut sqlx::PgConnection,
+    given: &[(Uuid, Uuid)],
+) -> Result<HashMap<(Uuid, Uuid), Vec<serde_json::Value>>, AppError> {
+    let mut found = HashMap::<_, Vec<_>>::new();
+    if given.is_empty() {
+        return Ok(found);
+    }
+    let (messages, accounts): (Vec<Uuid>, Vec<Uuid>) = given.iter().copied().unzip();
+    let rows = sqlx::query_as::<_, (Uuid, Uuid, String, Option<Uuid>)>(
+        r#"
+        -- visibility: each message is one whose event was just checked
+        -- against its reader (`delivery_visible`).
+        SELECT reaction.message_id, reaction.actor_id, reaction.emoji, reaction.custom_emoji_id
+        FROM message_reactions reaction
+        JOIN (SELECT DISTINCT * FROM unnest($1::uuid[], $2::uuid[]) AS pair(message_id, actor_id))
+          asked USING (message_id, actor_id)
+        ORDER BY reaction.created_at, reaction.emoji
+        "#,
+    )
+    .bind(&messages)
+    .bind(&accounts)
+    .fetch_all(connection)
+    .await?;
+    for (message, account, emoji, custom) in rows {
+        found
+            .entry((message, account))
+            .or_default()
+            .push(match custom {
+                Some(id) => serde_json::json!({ "customEmojiId": id }),
+                None => serde_json::json!({
+                    "name": by_emoji(&emoji).map(|choice| choice.name),
+                    "emoji": emoji,
+                }),
+            });
+    }
+    Ok(found)
 }
 
 #[derive(FromRow)]

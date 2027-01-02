@@ -18,6 +18,7 @@ use std::{sync::Arc, time::Duration};
 
 use sqlx::PgPool;
 use tokio::sync::{Notify, watch};
+use uuid::Uuid;
 
 use crate::error::AppError;
 
@@ -64,7 +65,7 @@ async fn step_here(pool: &PgPool) -> Result<u64, AppError> {
         }
         Err(error) => return Err(error.into()),
     };
-    let moved = sqlx::query_scalar::<_, i64>(
+    let (moved, workspaces) = sqlx::query_as::<_, (i64, Vec<Uuid>)>(
         r#"
         WITH batch AS (
             DELETE FROM event_staging
@@ -84,9 +85,12 @@ async fn step_here(pool: &PgPool) -> Result<u64, AppError> {
                    actor_account_id, via_credential_id, requested_by_account_id, run_id,
                    request_id, payload, created_at
             FROM batch
-            RETURNING 1
+            RETURNING workspace_id
         )
-        SELECT count(*) FROM moved
+        SELECT count(*),
+               COALESCE(array_agg(DISTINCT workspace_id)
+                            FILTER (WHERE workspace_id IS NOT NULL), ARRAY[]::uuid[])
+        FROM moved
         "#,
     )
     .bind(base)
@@ -98,9 +102,10 @@ async fn step_here(pool: &PgPool) -> Result<u64, AppError> {
             .bind(base + moved)
             .execute(&mut *transaction)
             .await?;
-        // Delivered at commit: the tails (K5.4) wake on it.
-        sqlx::query("SELECT pg_notify(realtime_channel('events'), $1::text)")
-            .bind(base + moved - 1)
+        // Delivered at commit: the tails (K5.4) wake on it, and the reads
+        // waiting on one of these workspaces.
+        sqlx::query("SELECT pg_notify(realtime_channel('events'), $1)")
+            .bind(crate::realtime::wake::announcement(&workspaces))
             .execute(&mut *transaction)
             .await?;
     }

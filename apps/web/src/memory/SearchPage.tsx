@@ -367,8 +367,8 @@ export function SearchPage() {
             <RowList flat label="Results">
               {hits.map((hit) => {
                 const { status, title } = titleAndStatus(hit)
-                const context = new Set([oneProject ? null : hit.projectName, hit.conversationName, hit.author])
-                context.delete(title)
+                // A message's title already says who wrote it and where, so those aren't said again.
+                const context = new Set([oneProject ? null : hit.projectName, hit.conversationName, hit.author].filter((name) => name && !title.includes(name)))
                 return (
                   <Row
                     className="aw-row--link"

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { spaceHref } from '../../src/app/href'
 import { at } from '../addresses'
 import { storageStatePath, webOrigin } from '../environment'
-import { APPEARANCE, agentIn, notBuilt } from '../support/acceptance'
+import { APPEARANCE, agentIn, notBuilt, withoutIds } from '../support/acceptance'
 import { freshSpace, look } from '../support/review'
 
 // AWD-340, acceptance scenario 3. A draft begins in My space, beside things
@@ -80,7 +80,7 @@ test('3. a draft in My space gets an agent’s help, is copied into a project, b
     await finch.call('page_create', { projectId: mine.id, title: `Left by Finch ${tag}`, body: 'Hello.' }),
   ]) {
     expect(refused.outcome, JSON.stringify(refused).slice(0, 300)).not.toBe('ok')
-    expect(JSON.stringify(refused)).not.toContain('4100')
+    expect(withoutIds(JSON.stringify(refused))).not.toContain('4100')
   }
   for (const words of [payTitle, '4100', `Savings ${tag}`]) {
     const found = await finch.call('workspace_search', { query: words })

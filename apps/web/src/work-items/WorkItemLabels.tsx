@@ -5,13 +5,24 @@ import { chipsThatFit } from './labelFit'
 import type { WorkItemLabel } from './types'
 import '../styles/work.css'
 
+/** The narrowest a cut chip still says something, and what a sibling that can shrink is left with. */
+const LEAST_CHIP = 56
+const YIELDS_TO = 72
+
+/** A chip's width with its whole name, also while the name is cut. */
+function naturalWidth(chip: HTMLElement) {
+  const name = chip.querySelector<HTMLElement>('.aw-label__name')
+  const cut = chip.style.maxWidth && name ? name.scrollWidth - name.clientWidth : 0
+  return chip.getBoundingClientRect().width + Math.max(0, cut)
+}
+
 /**
  * Measures how many whole chips fit beside their siblings in the parent row,
  * and keeps that count as the row resizes. Chips that don't fit stay in the
  * list, out of the flow and invisible, so they can still be measured.
  */
 function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | null>, total: number, limit: number, key: string) {
-  const [fitted, setFitted] = useState({ count: limit, room: true })
+  const [fitted, setFitted] = useState<{ count: number; room: boolean; squeeze?: number }>({ count: limit, room: true })
   useLayoutEffect(() => {
     const element = list.current
     const parent = element?.parentElement
@@ -21,15 +32,26 @@ function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | nul
       const more = element.querySelector<HTMLElement>('[data-more]')
       const parentStyle = getComputedStyle(parent)
       const parentGap = parseFloat(parentStyle.columnGap) || 0
-      const siblings = [...parent.children].filter((child) => child !== element).map((child) => child.getBoundingClientRect().width)
+      // A sibling that can give way (who a task waits on) counts at the least it
+      // needs. Counting what it takes now would swing with each answer.
+      const siblings = [...parent.children]
+        .filter((child) => child !== element)
+        .map((child) => {
+          const width = child.getBoundingClientRect().width
+          return getComputedStyle(child).flexShrink === '0' ? width : Math.min(width, YIELDS_TO)
+        })
       const besides = siblings.reduce((sum, width) => sum + (width ? width + parentGap : 0), 0)
       const inner = parent.clientWidth - (parseFloat(parentStyle.paddingLeft) || 0) - (parseFloat(parentStyle.paddingRight) || 0)
       const gap = parseFloat(getComputedStyle(element).columnGap) || 0
-      const widths = chips.map((chip) => chip.getBoundingClientRect().width)
+      const widths = chips.map(naturalWidth)
       const moreWidth = more?.getBoundingClientRect().width ?? 0
       const count = chipsThatFit(widths, inner - besides, gap, moreWidth, limit)
-      // Not even "+N" fits beside a crowded row: show nothing rather than half a chip.
-      setFitted({ count, room: count > 0 || inner - besides + 0.5 >= moreWidth })
+      const room = inner - besides
+      // No chip fits whole: the first one is cut with an ellipsis, since a "+1"
+      // on its own says nothing. With no room for that either, show nothing.
+      const squeeze = room - (widths.length > 1 ? gap + moreWidth : 0)
+      if (count === 0 && limit > 0 && squeeze >= LEAST_CHIP) setFitted({ count: 1, room: true, squeeze: Math.floor(squeeze) })
+      else setFitted({ count, room: count > 0 || room + 0.5 >= moreWidth })
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return undefined
@@ -38,7 +60,7 @@ function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | nul
     for (const sibling of parent.children) if (sibling !== element) observer.observe(sibling)
     return () => observer.disconnect()
   }, [enabled, key, limit, list, total])
-  return enabled ? { count: Math.min(fitted.count, limit), room: fitted.room } : { count: limit, room: true }
+  return enabled ? { ...fitted, count: Math.min(fitted.count, limit) } : { count: limit, room: true, squeeze: undefined }
 }
 
 /**
@@ -50,7 +72,7 @@ function useFittedCount(enabled: boolean, list: RefObject<HTMLUListElement | nul
 export function WorkItemLabels({ fit = false, labels, max }: { fit?: boolean; labels: WorkItemLabel[]; max?: number }) {
   const list = useRef<HTMLUListElement>(null)
   const limit = max === undefined ? labels.length : Math.min(max, labels.length)
-  const { count: shownCount, room } = useFittedCount(fit, list, labels.length, limit, labels.map((label) => `${label.id}:${label.name}`).join('|'))
+  const { count: shownCount, room, squeeze } = useFittedCount(fit, list, labels.length, limit, labels.map((label) => `${label.id}:${label.name}`).join('|'))
   if (labels.length === 0) return null
   const hidden = labels.slice(shownCount)
   const names = hidden.map((label) => label.name).join(', ')
@@ -58,7 +80,7 @@ export function WorkItemLabels({ fit = false, labels, max }: { fit?: boolean; la
     <ul aria-label="Labels" className={fit ? 'aw-labels is-fitted' : 'aw-labels'} ref={list}>
       {labels.map((label, index) =>
         index < shownCount || fit ? (
-          <li aria-hidden={index >= shownCount || undefined} className={index < shownCount ? 'aw-label' : 'aw-label is-overflow'} data-chip="" key={label.id}>
+          <li aria-hidden={index >= shownCount || undefined} className={index < shownCount ? 'aw-label' : 'aw-label is-overflow'} data-chip="" key={label.id} style={index === 0 && squeeze ? { maxWidth: squeeze } : undefined}>
             <span aria-hidden className="aw-label__dot" style={{ backgroundColor: label.color }} />
             <span className="aw-label__name">{label.name}</span>
           </li>

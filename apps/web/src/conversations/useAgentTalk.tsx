@@ -1,21 +1,20 @@
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { isConnectionError } from '../app/localDrafts'
-import { SegmentedControl } from '../ui'
 import { stopReplyRequest } from './api'
 import type { ComposerSubmission } from './composerModel'
 import { LiveAnswers, OpenQuestion, SettledQuestion } from './LiveAnswers'
+import type { SendMode, SendModes } from './sendModesModel'
 import { answeringHere, groupReplyRequests } from './replyStatusModel'
-import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, ReplyRequest, WhileWorking } from './types'
+import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, HeardAgent, ReplyRequest } from './types'
 import './live.css'
 
 /** A line that stands among the messages, by when it happened. */
 export type TimelineNote = { id: string; at: string; node: ReactNode }
 
 const NO_REQUESTS: ReplyRequest[] = []
+const NOBODY: HeardAgent[] = []
 const NO_QUESTIONS: ConversationRequest[] = []
-
-type Mode = WhileWorking | 'stop'
 
 const later = (one: string, other: string | undefined) => (other && Date.parse(other) > Date.parse(one) ? other : one)
 
@@ -34,22 +33,25 @@ export function useAgentTalk({
   send,
   showsAnswers,
   showsModes,
+  showsSeen,
   stops = true,
 }: {
   canPost: boolean
   conversationId: string
   entries: readonly ConversationTimelineEntry[]
-  page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests'> | null | undefined
+  page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests' | 'heard'> | null | undefined
   refetch: () => Promise<unknown>
   send: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
   /** Layout part `talk.live_answers`. */
   showsAnswers: boolean
   /** Layout part `talk.while_working`. */
   showsModes: boolean
+  /** Layout part `talk.seen_by`. */
+  showsSeen: boolean
   /** Off where one Stop ends the whole round (a casual group). */
   stops?: boolean
 }) {
-  const [chosen, setChosen] = useState<{ conversationId: string; mode: Mode } | null>(null)
+  const [chosen, setChosen] = useState<{ conversationId: string; mode: SendMode } | null>(null)
   const replyRequests = page?.replyRequests ?? NO_REQUESTS
   const requests = page?.requests ?? NO_QUESTIONS
 
@@ -66,6 +68,14 @@ export function useAgentTalk({
     () => groupReplyRequests(showsAnswers ? replyRequests.filter((request) => !answeringHere(request, conversationId)) : replyRequests),
     [conversationId, replyRequests, showsAnswers],
   )
+  const heard = page?.heard ?? NOBODY
+  // Only the latest message says who heard it, and only while nobody answered.
+  const seen = useMemo(() => {
+    const latest = entries.filter((entry) => entry.message && !entry.message.removed).at(-1)?.message?.id
+    if (!showsSeen || !latest || replyRequests.some((request) => request.messageId === latest && request.status === 'replied')) return null
+    const agents = heard.filter((agent) => agent.messageId === latest)
+    return agents.length ? { messageId: latest, agents } : null
+  }, [entries, replyRequests, showsSeen, heard])
   // A run's requests are shown with its run (ApprovalCard).
   const open = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
   // Work to check stands under the message that holds it, once that is loaded.
@@ -98,9 +108,12 @@ export function useAgentTalk({
   )
 
   const stop = (requestId: string) => stopReplyRequest(requestId).then(refetch)
-  const choosing = showsModes && canPost && working.length > 0
-  const mode: Mode = choosing && chosen?.conversationId === conversationId ? chosen.mode : 'steer'
-  const names = [...new Set(working.map((request) => request.agent.displayName))]
+  // What is written in a channel meanwhile is a message of its own there: the
+  // choice is for a place where it reaches the work.
+  const steered = working.filter((request) => !request.threadId || request.threadId === conversationId)
+  const choosing = showsModes && canPost && steered.length > 0
+  const mode: SendMode = choosing && chosen?.conversationId === conversationId ? chosen.mode : 'steer'
+  const names = [...new Set(steered.map((request) => request.agent.displayName))]
   const who = names.length === 1 ? names[0] : `${names.length} agents`
 
   const submit = async (submission: ComposerSubmission, source?: 'queue') => {
@@ -109,7 +122,7 @@ export function useAgentTalk({
     // One message is meant that way; what is typed next is told at once.
     setChosen(null)
     try {
-      if (mode === 'stop') for (const request of working) await stopReplyRequest(request.id)
+      if (mode === 'stop') for (const request of steered) await stopReplyRequest(request.id)
       await send(submission, source)
     } catch (error) {
       // Back in the box, it is still meant that way. One kept for the
@@ -134,26 +147,14 @@ export function useAgentTalk({
     liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${open.map((question) => question.id).join()}`,
     /** Settled questions, for `TimelineEntries`. */
     notes,
+    /** The latest message and who heard it, until someone answers. */
+    seen,
     /** Statuses under the messages they're about. */
     requestsByMessage,
     submit,
     /** For the message box: goes with each message, kept with one that waits for the connection. */
     whileWorking: choosing && mode !== 'stop' ? mode : undefined,
-    /** Above the message box while an agent works here. */
-    toolbar: choosing ? (
-      <div className="aw-while" data-part="while-working">
-        <span className="aw-while__label">While {who} work{names.length === 1 ? 's' : ''}</span>
-        <SegmentedControl<Mode>
-          label={`How your message reaches ${who}`}
-          onChange={(next) => setChosen({ conversationId, mode: next })}
-          options={[
-            { value: 'steer', label: 'Tell it now' },
-            { value: 'queue', label: 'Do next' },
-            { value: 'stop', label: 'Stop and send' },
-          ]}
-          value={mode}
-        />
-      </div>
-    ) : null,
+    /** For the message box while an agent works here: how what is sent reaches it. */
+    modes: choosing ? ({ who, several: names.length > 1, value: mode, onChange: (next) => setChosen({ conversationId, mode: next }) } satisfies SendModes) : undefined,
   }
 }

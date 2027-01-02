@@ -385,16 +385,28 @@ async fn finish_callback(
     }
     *step = "account";
     let verified = verified(&auth.user, claims.sid);
-    let mut tx = crate::db::scoped_tx(&state.pool).await?;
-    let user_id = resolve_identity(&mut tx, provider, &verified, &attempt).await?;
-    *step = "session";
-    let established = identity::establish(state, headers, &mut tx, provider, &verified, user_id)
-        .await?
-        .ok_or(AppError::Forbidden)?;
-    // WorkOS sessions are checked with WorkOS and last a day here.
-    sqlx::query("UPDATE sessions SET absolute_expires_at=now()+interval '24 hours',idle_expires_at=now()+interval '24 hours' WHERE id=$1")
-        .bind(established.principal.session_id).execute(&mut *tx).await?;
-    tx.commit().await?;
+    if let Some(session) = attempt.link_session_id
+        && !identity::link_session_usable(state, session).await?
+    {
+        return Err(AppError::AuthenticationRequired);
+    }
+    // Accounts are server-wide, and a first link can join the workspaces
+    // the provider's rules name: the same scope an OpenID Connect sign-in
+    // has.
+    let established = crate::tenancy::system("auth.workos", async {
+        let mut tx = crate::db::scoped_tx(&state.pool).await?;
+        let user_id = resolve_identity(&mut tx, provider, &verified, &attempt).await?;
+        let established =
+            identity::establish(state, headers, &mut tx, provider, &verified, user_id)
+                .await?
+                .ok_or(AppError::Forbidden)?;
+        // WorkOS sessions are checked with WorkOS and last a day here.
+        sqlx::query("UPDATE sessions SET absolute_expires_at=now()+interval '24 hours',idle_expires_at=now()+interval '24 hours' WHERE id=$1")
+            .bind(established.principal.session_id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok::<_, AppError>(established)
+    })
+    .await?;
     // Someone who left an app's connect screen to sign in goes back to it,
     // through the web app's sign-in page: the session cookie is SameSite
     // Strict, so it isn't sent on a redirect chain that began at WorkOS. The

@@ -6,7 +6,7 @@ import { Button, ConfirmDialog, ErrorState, Icon, ListSkeleton, StatusChip, type
 import { refreshAfterTemplate } from './api'
 import './templates.css'
 
-// M1.17: what a workspace is for. First run asks it; Settings › Modules can
+// M1.17: what a workspace is for. First run asks it; Settings › Features can
 // change it later. A shape turns modules on and off, sets the starting
 // layout and adds starter channels and pages; it never deletes anything.
 

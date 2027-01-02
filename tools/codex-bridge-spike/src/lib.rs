@@ -115,6 +115,12 @@ impl CodexBridge {
             .arg("app-server")
             .arg("--listen")
             .arg("stdio://")
+            // Codex fetches its whole plugin catalogue and rewrites it on
+            // disk (hundreds of megabytes) each time it starts, and the pool
+            // starts a process for every look at an account's usage. Only the
+            // catalogue goes: plugins the account has installed still load.
+            .arg("-c")
+            .arg("features.remote_plugin=false")
             .current_dir(&config.cwd)
             .env_clear()
             .env("CODEX_HOME", &config.codex_home)

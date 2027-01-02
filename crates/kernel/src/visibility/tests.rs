@@ -455,6 +455,40 @@ fn a_task_is_seen_by_members_of_its_space_whose_seat_sees_tasks() {
 }
 
 #[test]
+fn a_group_given_a_role_in_a_space_lets_its_people_see_the_tasks_there() {
+    let mut world = world();
+    for (id, space) in [(400, HOME), (401, CLOSED)] {
+        world.tasks.push(Task { id, space });
+    }
+    let given = |account, role_id| GroupRole {
+        space: CLOSED,
+        account,
+        role_id,
+    };
+    // Kit's own seat doesn't see tasks; the group's role does, in that
+    // space only. Cal is in the group with no seat, Gus is switched off.
+    world
+        .group_roles
+        .extend([given(KIT, MEMBER), given(CAL, MEMBER), given(GUS, MEMBER)]);
+    assert_eq!(seeing(&world, Subject::Task, 401), [BEN, KIT]);
+    assert_eq!(seeing(&world, Subject::Task, 400), [BEN]);
+    // A group's role that doesn't see tasks adds nothing, nor does the
+    // owner role, nor one nobody knows.
+    for role_id in [NO_TASKS, OWNER, 999] {
+        world.group_roles = vec![given(KIT, role_id)];
+        assert_eq!(seeing(&world, Subject::Task, 401), [BEN]);
+    }
+    // A run's own worker seat takes nothing from a group.
+    world.group_roles = vec![given(KIT, MEMBER)];
+    for seat in &mut world.space_members {
+        if seat.account == KIT {
+            seat.role = MembershipRole::Worker;
+        }
+    }
+    assert_eq!(seeing(&world, Subject::Task, 401), [BEN]);
+}
+
+#[test]
 fn a_record_is_seen_like_a_task_only_in_a_collection_that_acts_like_tasks() {
     let mut world = world();
     world.collections.extend([

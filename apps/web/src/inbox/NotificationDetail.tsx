@@ -183,11 +183,11 @@ export function NotificationDetail({
             Launch
           </ButtonLink>
         ) : null}
-        <Button icon={view === 'archived' ? 'undo' : 'archive'} onClick={onArchive}>
+        <Button icon={view === 'archived' ? 'undo' : 'archive'} onClick={onArchive} variant="ghost">
           {view === 'archived' ? 'Restore' : 'Archive'}
         </Button>
         {view === 'snoozed' ? (
-          <Button icon="undo" onClick={onUnsnooze}>
+          <Button icon="undo" onClick={onUnsnooze} variant="ghost">
             Unsnooze
           </Button>
         ) : view !== 'archived' ? (
@@ -195,7 +195,7 @@ export function NotificationDetail({
             items={snoozeMenu(onSnooze)}
             label="Snooze until"
             trigger={
-              <Button data-snooze="one" icon="clock" iconEnd="chevron-down">
+              <Button data-snooze="one" icon="clock" iconEnd="chevron-down" variant="ghost">
                 Snooze
               </Button>
             }

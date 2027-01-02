@@ -166,7 +166,7 @@ describe('per-event handlers', () => {
       'channel timeline',
     ])
     expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual(
-      sorted(['channel timeline', 'channel why', 'direct']),
+      sorted(['channel timeline', 'channel why', 'direct', 'sidebar', 'thread board']),
     )
     expect(await replay(event('conversation.read', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['sidebar', 'rail']),
@@ -229,6 +229,11 @@ describe('per-event handlers', () => {
       expect(ids(type)).toEqual(['op:module_list', 'op:module_get'])
     }
     expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
+  })
+
+  it('who new projects start with reads again in the workspace it changed in', () => {
+    const [touch] = touchesFor(event('usual_members.changed', { workspaceId: WS }), cacheContext(new QueryClient()))
+    expect(touch.id).toBe(`op:usual_member_list:${WS}`)
   })
 
   it('a module change names its workspace, and only that workspace reads again', () => {

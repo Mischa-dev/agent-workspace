@@ -149,7 +149,7 @@ pub async fn read_batch(
                COALESCE(e.type = 'message.created' AND EXISTS (
                    SELECT 1 FROM conversation_agent_settings s
                    WHERE s.conversation_id = e.conversation_id AND s.account_id = $1
-                     AND s.ambient), false) AS ambient,
+                     AND s.joins_in), false) AS ambient,
                COALESCE(e.thing_kind::text = 'request' AND EXISTS (
                    SELECT 1 FROM requests r
                    WHERE r.id = e.thing_id AND r.raised_by_account_id = $1), false) AS raiser,

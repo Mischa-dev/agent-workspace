@@ -151,7 +151,7 @@ export function RunsPage({ project }: { project?: Project } = {}) {
   return (
     <>
       <div className="aw-page aw-runs">
-        <PageHeader icon="activity" title="Runs" />
+        <PageHeader icon={projectId ? 'activity' : undefined} title="Runs" />
         {project ? <RememberPlace location={{ kind: 'runs' }} project={project} /> : null}
         {projectId ? <LaunchQueue projectId={projectId} /> : null}
         <div className="aw-runs__filters">
@@ -218,7 +218,7 @@ export function RunsPage({ project }: { project?: Project } = {}) {
         {list.length > 0 ? (
           <RowList className="aw-runs__list" flat label="Runs" ref={rows}>
             {list.map((run) => (
-              <RunRow key={run.id} run={run} usage={usage} />
+              <RunRow key={run.id} oneProject={Boolean(projectId)} run={run} usage={usage} />
             ))}
           </RowList>
         ) : null}
@@ -235,7 +235,7 @@ export function RunsPage({ project }: { project?: Project } = {}) {
   )
 }
 
-function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
+function RunRow({ oneProject, run, usage }: { oneProject: boolean; run: RunLine; usage: boolean }) {
   const status = runStatus(run.state)
   const quiet = livenessLabel(run)
   const cost = usage ? costText(run.cost, run.currency, run.costConfidence) : null
@@ -254,10 +254,10 @@ function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
     <Row
       className="aw-row--link aw-runs__row"
       meta={
-        <>
+        <span className="aw-row__metaline aw-wrap">
           <span>{run.agentName}</span>
           {task ? <span>{task}</span> : null}
-          {run.projectName ? <span>{run.projectName}</span> : null}
+          {run.projectName && !oneProject ? <span>{run.projectName}</span> : null}
           {run.causeKind !== 'manual' && cause !== run.taskKey ? <span>{cause}</span> : null}
           {run.hostName || run.builtin ? <span>{hostLabel(run)}</span> : null}
           {tokens > 0 ? <span>{formatTokens(tokens)} tokens</span> : null}
@@ -265,7 +265,7 @@ function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
           <time dateTime={run.createdAt} title={formatFullDate(run.createdAt)}>
             {formatRelative(run.createdAt)}
           </time>
-        </>
+        </span>
       }
       title={
         <RowLabel

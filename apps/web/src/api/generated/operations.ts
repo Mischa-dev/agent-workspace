@@ -20,6 +20,8 @@ export type Envelope<T> =
 
 export type About = { id: string; kind: string }
 
+export type AboutTask = { id: string; key: string; status: string; title: string }
+
 export type AcceptanceCriterionProjection = { completed: boolean; id: string; position: number; text: string }
 
 export type AccountLine = { accountId: string; bankedResets?: number | null; connected: boolean; harness: string; name: string; readyTasks: number; windows: WindowLine[] }
@@ -52,9 +54,9 @@ export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: str
 
 export type AgentRunView = { conversationId?: string | null; createdAt: string; finishedAt?: string | null; id: string; spaceId?: string | null; state: string; statusLine?: string | null; taskId?: string | null; title: string; waitingOnRequestId?: string | null }
 
-export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null }
+export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null; startCall?: AppStartCall | null }
 
-export type AgentSettingsView = { accountId: string; ambient: boolean; displayName: string; handle: string; replyCooldownSeconds: number }
+export type AgentSettingsView = { accountId: string; displayName: string; handle: string; hearsEverything: boolean; setHere?: boolean | null }
 
 export type AgentSetup = { app?: string | null; computer?: OnComputer | null }
 
@@ -68,7 +70,11 @@ export type Align = "left" | "center" | "right"
 
 export type AnswerEntry = { columns: string[]; durationMs?: number | null; error?: string | null; parameters: unknown; ranAt?: string | null; reviewed: boolean; rowCount: number; rows: unknown[]; running: boolean; truncated: boolean }
 
+export type AnswerPlace = "channel" | "thread"
+
 export type AppAgent = { accountId: string; actAs: string; agentConnectionId: string; handle: string; name: string; paused: boolean }
+
+export type AppStartCall = { help: string; problem?: string | null; proven: boolean; set: boolean }
 
 export type ArchiveParts = "archive" | "keep"
 
@@ -99,6 +105,8 @@ export type ArtifactFileView = { byteSize: number; contentType: string; path: st
 export type ArtifactHostInterface = { script: string; usage: string; version: number }
 
 export type ArtifactManifest = { bindings?: ArtifactBinding[]; entry?: string; interface?: number; polls?: ArtifactPoll[]; responses?: ArtifactResponseChannel[]; state?: boolean }
+
+export type ArtifactOnPullRequest = { commit?: string | null; number: number; publishedAt: string; publishedByName: string; repository: string; revision: number; url: string }
 
 export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; labels?: Record<string, string>; results?: ArtifactPollResults; title?: string | null }
 
@@ -242,9 +250,9 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
+export type ContextMessage = { answers?: ThreadAnswer[]; at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
-export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
+export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; tasks?: AboutTask[]; url: string }
 
 export type ConversationFile = { contentType: string; createdAt: string; height?: number | null; id: string; messageId: string; name: string; size: number; width?: number | null }
 
@@ -358,7 +366,7 @@ export type FileSourceThing = "page" | "sheet"
 
 export type FileStore = { description: string; moduleId: string; name: string; problem?: string | null; takesFiles: boolean }
 
-export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
+export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; size: number; width?: number | null }
 
 export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "greaterThan" | "lessThan" | "atLeast" | "atMost" | "empty" | "notEmpty") | "oneOf"
 
@@ -442,7 +450,7 @@ export type InitiativeField = { name: string; type: string; value: unknown }
 
 export type InitiativeMilestone = { archived: boolean; completed: number; id: string; name: string; scope: number; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null }
 
-export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
+export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
 
 export type InlineAutomation = { collection?: string | null; rule: unknown }
 
@@ -550,6 +558,8 @@ export type Mark = "still_right" | "out_of_date" | "report" | "not_report"
 
 export type MeasureOp = "count" | "sum" | "average" | "min" | "max"
 
+export type MediaKind = "video" | "audio"
+
 export type MemberLine = { active: boolean; actorId: string; handle: string; joinedAt: string; kind: string; name: string; role: string; version: number }
 
 export type MemberRef = { handle: string; id: string; kind: string; name: string }
@@ -608,11 +618,15 @@ export type NewTask = { acceptanceCriteria?: string[]; assignee?: string | null;
 
 export type NextTask = { key: string; priority: string; taskId: string; title: string; url: string; why: string[] }
 
+export type NotReady = "turned_off" | "never_connected" | "not_running" | "takes_no_requests" | "not_for_you" | "cant_start_runs" | "no_account" | "no_repository" | "not_picking_up"
+
 export type NotificationLine = { at: string; count: number; id: string; kind: string; preview?: string | null; project: string; read: boolean; snoozedUntil?: string | null; subject: string; subjectId: string; subjectKind: string; title: string; untilActivity?: boolean; url: string }
 
 export type NotificationPointer = { about: string; aboutId: string; at: string; id: string; kind: string; title: string }
 
 export type Offer = { hostId: string; hostName: string; offer: Record<string, unknown> }
+
+export type OfferFor = "work" | "check"
 
 export type OnComputer = { hostAgentRef: string; hostId: string }
 
@@ -692,6 +706,8 @@ export type PlanItem = { action: string; existingId?: string | null; key: string
 
 export type PlannedTask = { id: string; key: string; parentId?: string | null; title: string }
 
+export type PresentTeammate = { about?: string | null; handle: string; manages?: boolean; name: string; now?: string | null }
+
 export type PresetWord = { many: string; one: string }
 
 export type PressedStep = { operation: string; value: unknown }
@@ -735,6 +751,8 @@ export type RaisedRequestOutput = { activityId: string; clientRequestId?: string
 export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
 
 export type ReactionSummary = { byYou: boolean; count: number; customEmojiId?: string | null; emoji: string; name: string; people: string[] }
+
+export type ReadyAgent = { about?: string | null; accountId: string; canAnswer: boolean; handle: string; lastSeenAt?: string | null; name: string; reach: Reach; reason?: string | null; why?: NotReady | null }
 
 export type ReadyLine = { count: number; space: string; spaceId: string; top: string }
 
@@ -948,7 +966,7 @@ export type SidebarItem = { conversationId: string; hidden: boolean; kind: strin
 
 export type SidebarSection = { collapsed: boolean; id: string; items: SidebarItem[]; kind: string; name: string; position: number; show: string; sort: string; version: number }
 
-export type SkillLine = { description: string; name: string; pageId: string; stale: boolean; title: string; updatedAt: string; version: number }
+export type SkillLine = { description: string; name: string; pageId?: string | null; stale: boolean; title: string; updatedAt?: string | null; version?: number | null }
 
 export type SkippedLine = { project: string; reason: string }
 
@@ -974,7 +992,7 @@ export type SpaceLine = { name: string; spaceId: string }
 
 export type SpaceShape = { channels?: ShapeChannel[]; kind?: string | null; pages?: ShapePage[] }
 
-export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceView = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
@@ -1072,6 +1090,8 @@ export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: strin
 
 export type ThingOwner = { id: string; name: string }
 
+export type ThreadAnswer = { author: string; text: string }
+
 export type ThreadItem = { id: string; lastActivityAt: string; messageCount: number; name: string; outcome?: string | null; status: string; unread: boolean }
 
 export type ThreadLine = { anchorFound: boolean; blockId?: string | null; comments: CommentLine[]; id: string; quote?: string | null; resolved: boolean; resolvedBy?: string | null }
@@ -1101,6 +1121,10 @@ export type UnreadLine = { conversationId: string; kind: string; name: string; s
 export type UpdateOffer = { health: string; healthLabel: string; id: string; offeredAt: string; offeredBy?: Person | null; text: string }
 
 export type UpdatedTask = { archived: boolean; changedFields?: string[]; id: string; index: number; key: string; status: string; url: string; version: number }
+
+export type UsualMemberView = { accountId: string; handle: string; kind: string; name: string; role: string }
+
+export type UsualRole = "member" | "viewer"
 
 export type ValidationRule = ({ allow: "list"; choices: string[] } | { allow: "checkbox" } | ({ allow: "number"; max?: number | null; min?: number | null; whole?: boolean }) | ({ allow: "date"; from?: string | null; to?: string | null }) | ({ allow: "textLength"; max?: number | null; min?: number | null })) & ({ hint?: string | null; range: string; strict?: boolean })
 
@@ -1300,6 +1324,10 @@ export type AgentProfileSetInput = { allowedTools?: string[] | null; avatar?: st
 
 export type AgentProfileSetOutput = { done: string; profile?: Record<string, unknown> | null }
 
+export type AgentReadyListInput = { accounts?: string[] | null; spaceId?: string | null }
+
+export type AgentReadyListOutput = { agents: ReadyAgent[] }
+
 export type AgentRecipeListInput = Record<string, never>
 
 export type AgentRecipeListOutput = { recipes: RecipeView[] }
@@ -1386,11 +1414,11 @@ export type AppLimitSetOutput = { accountId: string; managed: boolean; permissio
 
 export type ArtifactArchiveInput = { artifactId: string }
 
-export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactCreateInput = { expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateInput | null; title: string }
 
-export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactDataGetInput = { artifactId: string; bindings?: string[] | null; revision?: number | null }
 
@@ -1398,11 +1426,11 @@ export type ArtifactDataGetOutput = { artifactId: string; bindings: ArtifactBind
 
 export type ArtifactDuplicateInput = { artifactId: string; retention?: ArtifactRetention | null; title?: string | null; toSpaceId?: string | null }
 
-export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactGetInput = { artifactId: string; includeFiles?: boolean; includeSource?: boolean; revision?: number | null }
 
-export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactHistoryInput = { artifactId: string; limit?: number | null }
 
@@ -1415,6 +1443,10 @@ export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; 
 export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
 
 export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience; linksEnded: number }
+
+export type ArtifactPublishInput = { artifactId: string; pullRequest: string; revision?: number | null }
+
+export type ArtifactPublishOutput = { commit?: string | null; revision: number; url: string; warnings: string[] }
 
 export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null; review?: string | null }
 
@@ -1430,7 +1462,7 @@ export type ArtifactResponseSendOutput = { channel: string; responseId: string }
 
 export type ArtifactRestoreInput = { artifactId: string; keep?: boolean }
 
-export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactStateSetInput = { artifactId: string; key: string; value?: unknown }
 
@@ -1442,7 +1474,7 @@ export type ArtifactTemplateListOutput = { brandPacks: ArtifactBrandPack[]; host
 
 export type ArtifactUpdateInput = { artifactId: string; expectedRevision?: number | null; expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; removeFiles?: string[] | null; replaceFiles?: boolean; restoreRevision?: number | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; summary?: string | null; template?: ArtifactTemplateInput | null; title?: string | null }
 
-export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null; pullRequests?: ArtifactOnPullRequest[] }
 
 export type ArtifactViewStartInput = { artifactId: string; revision?: number | null }
 
@@ -1672,9 +1704,9 @@ export type ConversationAgentSettingsListInput = { conversation: string }
 
 export type ConversationAgentSettingsListOutput = { accounts: AgentSettingsView[] }
 
-export type ConversationAgentSettingsSetInput = { account: string; ambient?: boolean | null; conversation: string; replyCooldownSeconds?: number | null }
+export type ConversationAgentSettingsSetInput = { account: string; conversation: string; hearsEverything?: boolean | null }
 
-export type ConversationAgentSettingsSetOutput = { accountId: string; ambient: boolean; displayName: string; handle: string; replyCooldownSeconds: number }
+export type ConversationAgentSettingsSetOutput = { accountId: string; displayName: string; handle: string; hearsEverything: boolean; setHere?: boolean | null }
 
 export type ConversationContinueInput = { conversationId: string }
 
@@ -1962,7 +1994,7 @@ export type FileDeleteOutput = { fileId: string; removed: boolean }
 
 export type FileGetInput = { fileId: string; link?: boolean | null }
 
-export type FileGetOutput = { commentId?: string | null; contentType: string; dataBase64?: string | null; downloadExpiresAt?: string | null; downloadUrl?: string | null; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; note?: string | null; size: number; text?: string | null; width?: number | null }
+export type FileGetOutput = { commentId?: string | null; contentType: string; dataBase64?: string | null; downloadExpiresAt?: string | null; downloadUrl?: string | null; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; note?: string | null; size: number; text?: string | null; width?: number | null }
 
 export type FileLinkGetInput = { fileId: string }
 
@@ -1994,11 +2026,11 @@ export type FileStoreListOutput = { sources: FileStore[] }
 
 export type FileUploadInput = { clientRequestId?: string | null; contentType?: string | null; conversationId?: string | null; dataBase64?: string | null; forComment?: boolean | null; name: string; taskId?: string | null; text?: string | null; thing?: ThingArgument | null }
 
-export type FileUploadOutput = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
+export type FileUploadOutput = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; size: number; width?: number | null }
 
 export type FileUploadFinishInput = { uploadId: string }
 
-export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
+export type FileUploadFinishOutput = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; media?: MediaKind | null; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
 
 export type FileUploadStartInput = { contentType?: string | null; conversationId?: string | null; forComment?: boolean; name: string; sha256: string; size: number; taskId?: string | null }
 
@@ -2608,13 +2640,13 @@ export type ReleaseSettingsSetInput = { finishOn: FinishOn; space: string }
 
 export type ReleaseSettingsSetOutput = { finishOn: FinishOn }
 
-export type ReplyClaimInput = { requestId: string }
+export type ReplyClaimInput = { pictures?: boolean | null; requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
+export type ReplyClaimOutput = { answerGoesIn?: AnswerPlace | null; askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; laterMessages?: ContextMessage[]; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null; tasks?: AboutTask[]; teammates?: PresentTeammate[] }
 
-export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
+export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string; stepOut?: boolean }
 
-export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status?: string | null; steps?: StepInput[] | null }
 
@@ -2626,15 +2658,15 @@ export type ReplyReasonGetOutput = { agent: string; asked: boolean; because?: st
 
 export type ReplyReleaseInput = { generation?: number | null; reason: string; requestId: string }
 
-export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; review?: ReviewArguments | null; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; checkFirst?: boolean; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; place?: AnswerPlace | null; requestId: string; review?: ReviewArguments | null; text: string }
 
-export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; reviewRequestId?: string | null; status: string }
+export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; next?: string | null; requestId: string; reviewRequestId?: string | null; saidSince?: ContextMessage[]; status: string; teammates?: PresentTeammate[] }
 
 export type ReplyStopInput = { requestId: string }
 
@@ -2926,7 +2958,7 @@ export type SidebarSectionSetOutput = { sections: SidebarSection[]; workspaceSpa
 
 export type SkillGetInput = { name?: string | null; pageId?: string | null; projectId?: string | null }
 
-export type SkillGetOutput = { body: string; description: string; name: string; pageId: string; projectId: string; skillMd: string; stale: boolean; truncated?: boolean; updatedAt: string; url: string; version: number }
+export type SkillGetOutput = { body: string; description: string; name: string; pageId?: string | null; projectId?: string | null; skillMd: string; stale: boolean; truncated?: boolean; updatedAt?: string | null; url?: string | null; version?: number | null }
 
 export type SkillListInput = { projectId: string }
 
@@ -2936,7 +2968,7 @@ export type SpaceArchiveInput = { expectedVersion?: number | null; spaceId: stri
 
 export type SpaceArchiveOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
-export type SpaceCreateInput = { description?: string | null; icon?: string | null; key: string; kind?: CreatableKind | null; name: string; parentId?: string | null; people?: People | null; shape?: SpaceShape | null; templateId?: string | null; visibility?: SpaceVisibility | null }
+export type SpaceCreateInput = { description?: string | null; icon?: string | null; key: string; kind?: CreatableKind | null; name: string; parentId?: string | null; people?: People | null; shape?: SpaceShape | null; templateId?: string | null; usualMembers?: string[] | null; visibility?: SpaceVisibility | null }
 
 export type SpaceCreateOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
@@ -3002,11 +3034,11 @@ export type SpaceRestoreOutput = { archived: boolean; description: string; icon?
 
 export type SpaceStatusGetInput = { spaceId: string }
 
-export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
-export type SpaceStatusSetInput = { expectedVersion?: number | null; health?: string | null; lead?: string | null; spaceId: string; targetDate?: string | null }
+export type SpaceStatusSetInput = { expectedVersion?: number | null; health?: string | null; lead?: string | null; spaceId: string; targetDate?: string | null; timeZone?: string | null }
 
-export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; managed?: boolean; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceStatusUpdateCancelInput = { spaceId: string }
 
@@ -3127,6 +3159,10 @@ export type TaskListOutput = { nextCursor?: string | null; tasks: TaskSummary[];
 export type TaskMoveInput = { clientRequestId?: string | null; leaveUnresolved?: boolean | null; preview?: boolean | null; resolutions?: Resolution[] | null; snapshot?: string | null; taskId: string; toProjectId: string }
 
 export type TaskMoveOutput = { created: boolean; leftBehind?: number; moved: MovedTask[]; notes?: string[]; preview?: MovePlan | null; replayed?: boolean }
+
+export type TaskOfferInput = { taskId: string }
+
+export type TaskOfferOutput = { started: boolean; taskId: string; wantedFor: OfferFor }
 
 export type TaskReadyListInput = { cursor?: string | null; limit?: number | null; milestoneId?: string | null; projectId: string; scope?: string | null; taskId?: string | null }
 
@@ -3283,6 +3319,18 @@ export type UsageBatchPreviewOutput = { account: string; harness: string; more: 
 export type UsageWindowListInput = { accountId?: string | null }
 
 export type UsageWindowListOutput = { accounts: AccountLine[] }
+
+export type UsualMemberListInput = Record<string, never>
+
+export type UsualMemberListOutput = { members: UsualMemberView[] }
+
+export type UsualMemberRemoveInput = { account: string }
+
+export type UsualMemberRemoveOutput = { members: UsualMemberView[] }
+
+export type UsualMemberSetInput = { account: string; role: UsualRole }
+
+export type UsualMemberSetOutput = { members: UsualMemberView[] }
 
 export type ViewCreateInput = { collection: string; config?: unknown; name: string; position?: number | null; shared?: boolean; type: string }
 
@@ -3483,6 +3531,7 @@ export type Operations = {
   agent_place_set: { input: AgentPlaceSetInput; output: AgentPlaceSetOutput }
   agent_profile_list: { input: AgentProfileListInput; output: AgentProfileListOutput }
   agent_profile_set: { input: AgentProfileSetInput; output: AgentProfileSetOutput }
+  agent_ready_list: { input: AgentReadyListInput; output: AgentReadyListOutput }
   agent_recipe_list: { input: AgentRecipeListInput; output: AgentRecipeListOutput }
   agent_ref_decide: { input: AgentRefDecideInput; output: AgentRefDecideOutput }
   agent_ref_remove: { input: AgentRefRemoveInput; output: AgentRefRemoveOutput }
@@ -3512,6 +3561,7 @@ export type Operations = {
   artifact_history: { input: ArtifactHistoryInput; output: ArtifactHistoryOutput }
   artifact_list: { input: ArtifactListInput; output: ArtifactListOutput }
   artifact_move: { input: ArtifactMoveInput; output: ArtifactMoveOutput }
+  artifact_publish: { input: ArtifactPublishInput; output: ArtifactPublishOutput }
   artifact_response_list: { input: ArtifactResponseListInput; output: ArtifactResponseListOutput }
   artifact_response_review: { input: ArtifactResponseReviewInput; output: ArtifactResponseReviewOutput }
   artifact_response_send: { input: ArtifactResponseSendInput; output: ArtifactResponseSendOutput }
@@ -3940,6 +3990,7 @@ export type Operations = {
   task_link_many: { input: TaskLinkManyInput; output: TaskLinkManyOutput }
   task_list: { input: TaskListInput; output: TaskListOutput }
   task_move: { input: TaskMoveInput; output: TaskMoveOutput }
+  task_offer: { input: TaskOfferInput; output: TaskOfferOutput }
   task_ready_list: { input: TaskReadyListInput; output: TaskReadyListOutput }
   task_release: { input: TaskReleaseInput; output: TaskReleaseOutput }
   task_reorder: { input: TaskReorderInput; output: TaskReorderOutput }
@@ -3979,6 +4030,9 @@ export type Operations = {
   usage_batch_launch: { input: UsageBatchLaunchInput; output: UsageBatchLaunchOutput }
   usage_batch_preview: { input: UsageBatchPreviewInput; output: UsageBatchPreviewOutput }
   usage_window_list: { input: UsageWindowListInput; output: UsageWindowListOutput }
+  usual_member_list: { input: UsualMemberListInput; output: UsualMemberListOutput }
+  usual_member_remove: { input: UsualMemberRemoveInput; output: UsualMemberRemoveOutput }
+  usual_member_set: { input: UsualMemberSetInput; output: UsualMemberSetOutput }
   view_create: { input: ViewCreateInput; output: ViewCreateOutput }
   view_default_set: { input: ViewDefaultSetInput; output: ViewDefaultSetOutput }
   view_delete: { input: ViewDeleteInput; output: ViewDeleteOutput }

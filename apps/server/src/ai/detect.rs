@@ -652,32 +652,21 @@ async fn run(state: &AppState, payload: &DetectPayload) -> Result<(), AiError> {
     Ok(())
 }
 
-/// Whoever asked for an AI job can still open its project: a person
-/// through their memberships, an agent through any of its connections that
-/// still allows it (a job doesn't keep the connection it was asked through).
+/// Whether whoever asked for an AI job can still open its project. A job
+/// doesn't keep the connection it was asked through, so any live one counts.
 pub(crate) async fn actor_can_access(
     pool: &PgPool,
     actor_id: Uuid,
     project_id: Uuid,
 ) -> Result<bool, AppError> {
     Ok(crate::db::scoped_one(pool, async |connection| {
-        sqlx::query_scalar::<_, bool>(
-            r#"
-        SELECT CASE WHEN actor.kind = 'external_agent' THEN EXISTS ( -- // kind-check: mechanical (agents sign in through connections)
-                   SELECT 1 FROM external_agent_connections connection
-                   WHERE connection.actor_id = actor.id
-                     AND agent_connection_can_access(connection.id, $2)
-               ) ELSE actor_can_access_project(actor.id, NULL, $2) END
-        FROM actors actor WHERE actor.id = $1
-        "#,
-        )
-        .bind(actor_id)
-        .bind(project_id)
-        .fetch_optional(connection)
-        .await
+        sqlx::query_scalar::<_, bool>("SELECT actor_can_access_project($1, NULL, $2)")
+            .bind(actor_id)
+            .bind(project_id)
+            .fetch_one(connection)
+            .await
     })
-    .await?
-    .unwrap_or(false))
+    .await?)
 }
 
 struct RunContext<'a> {

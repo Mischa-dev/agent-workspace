@@ -450,7 +450,8 @@
 /* Fitted labels: whole chips only. The ones that don't fit stay measurable but out of sight. */
 .aw-labels.is-fitted {
   position: relative;
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
 }
 
@@ -1144,6 +1145,11 @@
   border-top: 1px solid var(--content-border);
 }
 
+/* The box to comment in is as wide as the comments over it. */
+.aw-activitysection > .aw-composer-wrap {
+  padding-inline: 0;
+}
+
 /* Fields: labelled rows in the rail, compact pills under the title elsewhere. */
 .aw-taskprops--rail {
   display: grid;
@@ -1462,20 +1468,20 @@ span.aw-taskstart__fix {
   order: 2;
 }
 
-.aw-watch {
+.aw-taskwatch {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.aw-watch__people {
+.aw-taskwatch__people {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 
-.aw-watch__more {
+.aw-taskwatch__more {
   font: var(--t-small);
   color: var(--content-fg-muted);
 }
@@ -2044,8 +2050,7 @@ span.aw-taskstart__fix {
 /* Milestones */
 .aw-milestones__list {
   display: grid;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -2054,11 +2059,11 @@ span.aw-taskstart__fix {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  padding: var(--space-3) 0;
+}
+
+.aw-milestone + .aw-milestone {
+  border-top: 1px solid var(--content-border);
 }
 
 .aw-milestone__main {
@@ -2130,12 +2135,6 @@ span.aw-taskstart__fix {
 .aw-milestone__actions {
   display: flex;
   gap: var(--space-1);
-}
-
-@media (max-width: 640px) {
-  .aw-milestone {
-    flex-direction: column;
-  }
 }
 
 /* A custom field's list cell (AWD-89): one line, clipped, like the other cells. */

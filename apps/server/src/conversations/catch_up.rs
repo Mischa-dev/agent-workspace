@@ -214,6 +214,53 @@ pub async fn rebase_positions(pool: &sqlx::PgPool) -> Result<i64, crate::error::
     )
 }
 
+/// How far messages can be read without missing one, and one past the latest
+/// transaction id that has finished on this server.
+///
+/// The first is the oldest transaction still running that could write here:
+/// every one below it has finished, so no message can still be committed
+/// behind a cursor taken from below it (`created_at` is when a send began,
+/// and a send that waited commits behind newer ones).
+///
+/// Transaction ids are shared by every database on a server, so a snapshot's
+/// own `xmin` also waits for writes in databases that never touch this one
+/// (AWD-378). Those are left out, by the database PostgreSQL says each
+/// running transaction is in. One it can't place (a prepared transaction)
+/// still holds messages back. Two things keep this from ever passing a
+/// message:
+///
+/// - `pg_stat_activity` is read after the statement's snapshot was taken, so
+///   a transaction the snapshot saw running is still in its own session
+///   there, or has ended.
+/// - One that ended since the snapshot no longer counts because the read
+///   that follows is a later statement in a READ COMMITTED transaction, and
+///   sees what it wrote.
+async fn settled(tx: &mut sqlx::PgConnection) -> Result<(i64, i64), OpError> {
+    Ok(sqlx::query_as::<_, (i64, i64)>(
+        r#"
+        WITH now AS MATERIALIZED (SELECT pg_current_snapshot() AS snapshot),
+        elsewhere AS MATERIALIZED (
+            SELECT activity.backend_xid AS id
+            FROM pg_stat_activity activity
+            WHERE activity.backend_xid IS NOT NULL
+              AND activity.datid <> (SELECT oid FROM pg_database
+                                     WHERE datname = current_database())
+        )
+        SELECT COALESCE(
+                   (SELECT min(running.id::text::bigint)
+                    FROM pg_snapshot_xip(now.snapshot) AS running (id)
+                    WHERE running.id::xid NOT IN (SELECT id FROM elsewhere)
+                      AND pg_xact_status(running.id) = 'in progress'),
+                   pg_snapshot_xmax(now.snapshot)::text::bigint),
+               pg_snapshot_xmax(now.snapshot)::text::bigint
+        FROM now
+        "#,
+    )
+    .fetch_one(tx)
+    .await
+    .map_err(crate::error::AppError::from)?)
+}
+
 /// Later than any message: the end of year 9999.
 const LAST_MICROS: i64 = 253_402_300_799_000_000;
 
@@ -265,19 +312,11 @@ impl Operation for MessageList {
         let tx = call.tx().await?;
         // By the reader's role, and by the limit of an app acting for them.
         let sees_tasks = super::sees_tasks_in(&mut **tx, caller, space).await?;
-        // The oldest transaction still running. Every one below it has
-        // finished, so no message can still be committed behind a cursor
-        // taken from below it (`created_at` is when a send began, and a
-        // send that waited commits behind newer ones).
-        let settled =
-            sqlx::query_scalar::<_, i64>("SELECT txid_snapshot_xmin(txid_current_snapshot())")
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(crate::error::AppError::from)?;
-        // A cursor given here is always below that. One at or past it came
-        // from another database server (before a restore), where positions
-        // meant something else.
-        if after.is_some_and(|(written_in, _, _)| written_in >= settled) {
+        let (settled, reached) = settled(tx).await?;
+        // A cursor given here is always below that, then and since. One at or
+        // past it came from another database server (before a restore), where
+        // positions meant something else.
+        if after.is_some_and(|(written_in, _, _)| written_in >= reached) {
             return Err(OpError::invalid(
                 "cursor",
                 "That cursor is from before this workspace was restored. Read again from since.",

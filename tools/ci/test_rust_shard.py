@@ -74,6 +74,26 @@ class RustShardTests(unittest.TestCase):
         expected.add(("agent-workspace-builtin-host", "git::tests::a"))
         self.assertEqual(set(seen), expected)
 
+    def test_new_times_dont_carry_how_fast_each_runner_was(self):
+        def junit(times):
+            cases = "".join(
+                f'<testcase classname="{INTEGRATION}" name="{name}" time="{seconds}"/>'
+                for name, seconds in times.items()
+            )
+            return f"<testsuites><testsuite>{cases}</testsuite></testsuites>"
+
+        with tempfile.TemporaryDirectory() as folder:
+            old, quick, slow = (Path(folder) / name for name in ("old.tsv", "a.xml", "b.xml"))
+            old.write_text("".join(f"{INTEGRATION}\t{t}\t10.0\n" for t in ("a", "b", "c", "d")))
+            quick.write_text(junit({"a": 5, "b": 5, "new": 20}))
+            slow.write_text(junit({"c": 20, "d": 20, "small": 3}))
+            written = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "--times", str(old), str(quick), str(slow)],
+                text=True, capture_output=True, timeout=10, check=True,
+            ).stdout
+        rows = [line.split("\t")[1:] for line in written.splitlines() if line[0] != "#"]
+        self.assertEqual(rows, [["a", "10.0"], ["b", "10.0"], ["c", "10.0"], ["d", "10.0"], ["new", "40.0"]])
+
     def test_a_name_it_cant_write_fails_the_run(self):
         data = listing({INTEGRATION: {"odd name(1)": False}})
         result = run(data, "1/1", {})

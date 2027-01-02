@@ -16,6 +16,8 @@ export type FileAttachment = {
   commentId: string | null
   /** The start of a text or code file, to show before it is opened. */
   preview: string | null
+  /** Set for video and audio that play in place (the server serves those inline, with byte ranges). */
+  media: 'video' | 'audio' | null
   uploadedBy: string
   createdAt: string
 }
@@ -55,6 +57,7 @@ export function normalizeFile(value: unknown): FileAttachment | null {
     height: positive(file.height),
     commentId: typeof file.commentId === 'string' ? file.commentId : null,
     preview: typeof file.preview === 'string' ? file.preview.slice(0, 2000) : null,
+    media: file.media === 'video' || file.media === 'audio' ? file.media : null,
     uploadedBy: typeof file.uploadedBy === 'string' ? file.uploadedBy : '',
     createdAt: typeof file.createdAt === 'string' ? file.createdAt : '',
   }

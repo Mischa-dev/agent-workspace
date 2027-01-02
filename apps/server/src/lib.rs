@@ -154,6 +154,7 @@ pub mod storage_admission;
 #[cfg(test)]
 mod structure_guards;
 pub mod task_records;
+pub(crate) mod team;
 pub mod telemetry;
 pub mod template_library;
 pub mod tenancy;

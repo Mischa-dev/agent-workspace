@@ -88,11 +88,12 @@ struct Facts {
     wakes: bool,
 }
 
-/// How each of `accounts` can be reached from `workspace_id`. An account
-/// that doesn't exist is left out.
+/// How each of `accounts` can be reached from `workspace_id`, or, for a DM
+/// or group kept in no workspace (`None`), from anywhere it works. An
+/// account that doesn't exist is left out.
 pub async fn reach_of(
     connection: &mut PgConnection,
-    workspace_id: Uuid,
+    workspace_id: impl Into<Option<Uuid>>,
     accounts: &[Uuid],
 ) -> Result<Vec<(Uuid, Reached)>, AppError> {
     let facts = sqlx::query_as::<_, Facts>(
@@ -117,7 +118,7 @@ pub async fn reach_of(
                            AND (expires_at IS NULL OR expires_at > now())) AS wakes
             FROM agent_connections
             WHERE account_id = actor.id AND state <> 'removed'
-              AND (reaches_all OR home_workspace_id = $2)
+              AND ($2::uuid IS NULL OR reaches_all OR home_workspace_id = $2)
         ) carried
         CROSS JOIN LATERAL (
             SELECT max(machine.last_seen_at) AS seen_at,
@@ -131,7 +132,7 @@ pub async fn reach_of(
         "#,
     )
     .bind(accounts)
-    .bind(workspace_id)
+    .bind(workspace_id.into())
     .fetch_all(connection)
     .await?;
     let now = Utc::now();

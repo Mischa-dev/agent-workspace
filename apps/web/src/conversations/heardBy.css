@@ -1,0 +1,48 @@
+/* AWD-365, AWD-369: who heard the latest message, on one line until someone answers. */
+.aw-heard {
+  margin: var(--space-1) 0 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-heard__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-heard__toggle:hover {
+  color: var(--content-fg);
+}
+
+.aw-heard__faces {
+  display: inline-flex;
+  gap: var(--space-half);
+}
+
+.aw-heard__why {
+  display: grid;
+  gap: var(--space-half);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-heard__why strong {
+  font-weight: var(--weight-semibold);
+  color: var(--content-fg);
+}
+
+@media (pointer: coarse) {
+  .aw-heard__toggle {
+    min-height: 44px;
+  }
+}

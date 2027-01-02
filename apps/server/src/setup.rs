@@ -546,6 +546,18 @@ async fn check_setup(
         .rate_limits
         .check_login_sender(crate::rate_limit::client_address(&state.config, headers))
         .await?;
+    // Setup makes the first operator with a password, and a password
+    // session ends at once where passwords are off: they'd be locked out
+    // before linking a provider (AWD-336 review). Refused before anything
+    // is written.
+    if !state.config.sign_in.password {
+        return Err(AppError::Refused {
+            field: "person.password",
+            message: "Passwords are off on this server, and setup signs the first person in \
+                      with one. Turn passwords on, finish setup, link your sign-in provider \
+                      under Account settings, then turn passwords off.",
+        });
+    }
     let display = display_name(&request.person.display_name)?;
     let login = login_name(&request.person.login_name)?;
     if !(12..=1024).contains(&request.person.password.len()) {

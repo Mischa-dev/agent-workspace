@@ -107,7 +107,7 @@ pub async fn dispatch(
     };
     // Boxed, as below: an operation's future is already deep (automations
     // call operations from inside operations).
-    let (request, input) = match Box::pin(asked_for(state, request, input)).await {
+    let (request, input, answering) = match Box::pin(asked_for(state, request, input)).await {
         Ok(asked) => asked,
         Err(error) => return Answer::error(&error),
     };
@@ -115,7 +115,8 @@ pub async fn dispatch(
     // through, and for a run's token, the run and who asked for it; and the
     // request id, also in a wrapped command's own transaction.
     let acting = crate::access::acting::Acting::of(&request.caller)
-        .for_request(request.request_id.as_deref());
+        .for_request(request.request_id.as_deref())
+        .answering(answering);
     crate::access::acting::within(acting, call(state, request, input)).await
 }
 
@@ -126,14 +127,17 @@ async fn asked_for(
     state: &AppState,
     mut request: DispatchRequest,
     mut input: Value,
-) -> Result<(DispatchRequest, Value), OpError> {
+) -> Result<(DispatchRequest, Value, Option<Uuid>), OpError> {
     let Some(context) = input
         .as_object_mut()
         .and_then(|fields| fields.remove("context"))
         .filter(|context| !context.is_null())
     else {
-        return Ok((request, input));
+        return Ok((request, input, None));
     };
+    let answering = context["replyRequestId"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok());
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
         .map_err(|error| OpError::logged("context", &error.into()))?;
@@ -146,11 +150,11 @@ async fn asked_for(
     if request.caller.requested_by.is_none() {
         request.caller.requested_by = asker;
     }
-    Ok((request, input))
+    Ok((request, input, answering))
 }
 
-/// A space's key (such as "AWD") in the input's `spaceId`, `projectId` or
-/// `toSpaceId` (or a package's `target.spaceId`), replaced by its id, on every edge (MCP's own key resolution does the
+/// A space's key (such as "AWD") in the input's `spaceId`, `space`, `projectId`
+/// or `toSpaceId` (or a package's `target.spaceId`), replaced by its id, on every edge (MCP's own key resolution does the
 /// same for its tools). A key resolves only among spaces the caller is an
 /// enabled member of and can reach, in the named workspace when there is
 /// one; an unknown or ambiguous key is left for the input to refuse.
@@ -186,7 +190,13 @@ async fn space_keys_to_ids(
             *slot = Value::String(space.to_string());
         }
     }
-    for field in ["/spaceId", "/projectId", "/toSpaceId", "/target/spaceId"] {
+    for field in [
+        "/spaceId",
+        "/space",
+        "/projectId",
+        "/toSpaceId",
+        "/target/spaceId",
+    ] {
         // K4.9: "me" is the caller's personal space in the named workspace,
         // made on first use; a credential held to one space never reaches it.
         // Only a caller who could then use it makes it: not a preview, a

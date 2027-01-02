@@ -55,10 +55,12 @@ export function ChannelBrowserPage() {
     <div className="aw-page aw-page--reading">
       <PageHeader icon="hash" title="Browse channels" />
       <TextField
+        aria-label="Find a channel"
         autoComplete="off"
-        label="Find a channel"
+        compact
         onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search by name or topic"
+        placeholder="Find a channel by name or topic"
+        prefix={<Icon name="search" size={16} />}
         type="search"
         value={query}
       />
@@ -80,7 +82,6 @@ export function ChannelBrowserPage() {
                   {channel.memberCount === 1 ? '1 member' : `${channel.memberCount} members`}
                   {channel.topic ? ` · ${channel.topic}` : ''}
                 </span>
-                <Icon className="aw-archive__chev" name="chevron-right" />
               </Link>
               {channel.joined ? (
                 <Button busy={busy === channel.id} disabled={busy !== null} onClick={() => change(channel.id, channel.name, false)} size="sm" variant="ghost">

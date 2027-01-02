@@ -248,6 +248,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
     send: sender.send,
     showsAnswers: experience.shows('talk.live_answers'),
     showsModes: experience.shows('talk.while_working'),
+    showsSeen: experience.shows('talk.seen_by'),
     // A casual group has one Stop, on its own line: it ends the round.
     stops: !casual,
   })
@@ -524,7 +525,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
           onSubmit={agents.submit}
-          toolbar={agents.toolbar}
+          modes={agents.modes}
           whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message ${title}`}

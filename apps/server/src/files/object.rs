@@ -327,19 +327,36 @@ impl ObjectBucket {
             .send(Method::GET, key, &[], &[], Bytes::new(), None)
             .await?;
         let response = expect(response, "read a file").await?;
-        let length = response.content_length().unwrap_or(0);
-        let body = futures_util::stream::unfold(Some(response), |response| async move {
-            let mut response = response?;
-            match response.chunk().await {
-                Ok(Some(chunk)) => Some((Ok(chunk), Some(response))),
-                Ok(None) => None,
-                Err(error) => Some((Err(std::io::Error::other(error)), None)),
-            }
-        });
-        Ok(StoredBytes {
-            body: Body::from_stream(body),
-            length,
-        })
+        Ok(stream_body(response))
+    }
+
+    /// `length` bytes from `start` (at least one; the caller has checked
+    /// they lie inside the object), streamed like `get`.
+    pub async fn get_range(
+        &self,
+        key: &str,
+        start: u64,
+        length: u64,
+    ) -> Result<StoredBytes, AppError> {
+        let range = format!("bytes={start}-{}", start + length.max(1) - 1);
+        let response = self
+            .send(
+                Method::GET,
+                key,
+                &[],
+                &[("range".to_owned(), range)],
+                Bytes::new(),
+                None,
+            )
+            .await?;
+        let response = expect(response, "read part of a file").await?;
+        // A store that ignored the range would send the whole object, which
+        // must never go out as the part that was asked for.
+        let whole_asked = start == 0 && response.content_length() == Some(length);
+        if response.status() != StatusCode::PARTIAL_CONTENT && !whole_asked {
+            return Err(AppError::Internal("the object store ignored a range"));
+        }
+        Ok(stream_body(response))
     }
 
     pub async fn read_all(&self, key: &str, maximum: u64) -> Result<Vec<u8>, AppError> {
@@ -760,6 +777,23 @@ impl ObjectBucket {
 struct Multipart {
     upload_id: String,
     parts: Vec<String>,
+}
+
+/// A response's body passed on as it arrives, with its length.
+fn stream_body(response: reqwest::Response) -> StoredBytes {
+    let length = response.content_length().unwrap_or(0);
+    let body = futures_util::stream::unfold(Some(response), |response| async move {
+        let mut response = response?;
+        match response.chunk().await {
+            Ok(Some(chunk)) => Some((Ok(chunk), Some(response))),
+            Ok(None) => None,
+            Err(error) => Some((Err(std::io::Error::other(error)), None)),
+        }
+    });
+    StoredBytes {
+        body: Body::from_stream(body),
+        length,
+    }
 }
 
 async fn expect(

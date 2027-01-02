@@ -32,6 +32,7 @@ export function AgentConnection({ check, settings }: { /** The steps to its firs
   const name = settings.displayName
   const { trouble, words } = whereWords(name, on, settings.lastSeenAt ?? null)
   const nowhere = on.kind === 'nothing'
+  const uncalled = on.kind === 'app' && on.startCall?.set === false
   return (
     <Section title="Where it runs">
       <div className="aw-runson" data-part="agent-connection" data-kind={on.kind}>
@@ -48,7 +49,17 @@ export function AgentConnection({ check, settings }: { /** The steps to its firs
           <Button onClick={() => setMoving(true)} variant={nowhere ? 'primary' : 'secondary'}>
             {nowhere ? 'Set it up' : 'Run it somewhere else'}
           </Button>
-          {nowhere || waiting ? null : (
+          {uncalled && !waiting ? (
+            <Button
+              onClick={() =>
+                setWaiting({ accountId: settings.agent, name, handle: settings.handle, link: null, token: null, missing: null, hello: null })
+              }
+              variant="primary"
+            >
+              Set up its start call
+            </Button>
+          ) : null}
+          {nowhere || uncalled || waiting ? null : (
             <Button busy={hello.isPending} onClick={() => hello.mutate({ agent: settings.agent })} variant="ghost">
               Check it answers
             </Button>
@@ -81,6 +92,8 @@ function whereWords(name: string, on: NonNullable<Settings['runsOn']>, lastSeenA
   }
   if (on.kind === 'host') return { words: `${on.name} starts ${name} whenever it’s asked.`, trouble: on.inTouch ? null : `${on.name} isn’t in touch.` }
   if (on.kind === 'app') {
+    if (on.startCall?.set) return { words: `${name} runs in ${on.name}, which the workspace starts whenever it’s asked.`, trouble: on.startCall.problem ? `The last call didn’t go through: ${on.startCall.problem.replace(/\.$/, '')}.` : null }
+    if (on.startCall) return { words: `${name} is signed in from ${on.name}, and only runs when it’s called.`, trouble: `Nothing here calls ${name} yet, so it only hears you while someone is using it there.` }
     const seen = !on.inTouch && lastSeenAt ? `, last in touch ${formatRelative(lastSeenAt)}` : ''
     return { words: `${name} signs in by itself from ${on.name}${seen}. It hears you while it’s running there.`, trouble: null }
   }

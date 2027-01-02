@@ -392,7 +392,7 @@ pub(crate) async fn post_in_register(
     // Files uploaded to the thing's discussion go with a comment posted in
     // a thread under it.
     if conversation_id != comments_id {
-        crate::files::rehome_thread_uploads(
+        crate::files::rehome_uploads(
             &mut transaction,
             comments_id,
             conversation_id,
