@@ -87,6 +87,10 @@ impl Operation for DailyBriefGet {
                 message: OFF.into(),
             });
         }
+        // The reads below take connections of their own. Holding this one
+        // while waiting for those would let a few briefs at once starve the
+        // pool.
+        call.let_go().await?;
         let principal = reader(call.state, call.ctx).await?;
         let (spaces, _) = search_reach(call.state, &principal).await?;
         Ok(daily_brief(

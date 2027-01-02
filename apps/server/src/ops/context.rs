@@ -183,7 +183,8 @@ impl OpCall<'_> {
 
     /// Lets the call's transaction go, before an operation that keeps its
     /// own transactions (`OWN_TRANSACTION`) reaches out over the network:
-    /// none is held across a network call. Only reads may have been made in
+    /// none is held across a network call. Likewise before reads that take
+    /// connections of their own. Only reads may have been made in
     /// it: they are undone with it, and the next `tx()` begins another, in
     /// which what was read is read again.
     pub async fn let_go(&mut self) -> Result<(), OpError> {
