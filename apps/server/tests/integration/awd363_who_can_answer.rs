@@ -416,7 +416,7 @@ async fn own_agent_is_switched_off_and_on(
         world,
         &world.owner,
         "agent_profile_list",
-        json!({"spaceId": work}),
+        json!({"projectId": work}),
     )
     .await;
     assert_eq!(listed["builtIn"]["enabled"], false, "{listed}");
@@ -441,13 +441,23 @@ async fn own_agent_is_switched_off_and_on(
         .await;
     run_jobs(world).await;
     assert_eq!(launches().await, before, "a tag of it launched");
+    let (status, thread) = lena
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "thread_start",
+            json!({"conversationId": general, "name": "Parser", "text": "Where the parser stands"}),
+        )
+        .await;
+    assert!(status.is_success(), "{thread}");
     let (status, body) = lena
         .browser
         .op_in(
             &world.app,
             world.organization,
             "run_start",
-            json!({"threadId": general, "prompt": "Look at the parser"}),
+            json!({"threadId": thread["id"], "prompt": "Look at the parser"}),
         )
         .await;
     assert!(
