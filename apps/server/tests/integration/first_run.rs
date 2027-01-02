@@ -363,7 +363,8 @@ async fn modules_on(pool: &PgPool, workspace: Uuid) -> Vec<String> {
 }
 
 /// What every new workspace starts with unless someone picks another shape.
-const SIMPLE_START: [&str; 9] = [
+const SIMPLE_START: [&str; 10] = [
+    "agent_home",
     "agents",
     "artifacts",
     "channels",
