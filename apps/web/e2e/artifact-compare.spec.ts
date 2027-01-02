@@ -3,6 +3,7 @@ import { expect, test, type Frame, type Page } from '@playwright/test'
 import { spaceHref } from '../src/app/href'
 import { ports, storageStatePath } from './environment'
 import { APPEARANCE, teammate } from './support/acceptance'
+import { axeFindings } from './support/accessibility'
 import { freshSpace, look } from './support/review'
 
 // Two artifacts, or two designs of one, side by side: chosen from an
@@ -43,6 +44,14 @@ const inside = (page: Page, name: string) => page.frameLocator(`iframe[title^="$
 async function frameShowing(page: Page, heading: string): Promise<Frame> {
   for (const frame of artifactFrames(page)) if ((await frame.locator('h1').textContent()) === heading) return frame
   throw new Error(`No frame shows ${heading}`)
+}
+/** The sweep in accessibility.spec.ts opens only pages whose address needs no id, so this one is checked here. */
+async function accessible(page: Page) {
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme === 'dark' ? 'quiet-dark' : 'quiet')
+    expect(await axeFindings(page)).toEqual([])
+  }
 }
 const scrolledTo = (frame: Frame) => frame.evaluate(() => Math.round(window.scrollY))
 /** The left edge of a side on screen. */
@@ -86,6 +95,7 @@ test('two artifacts side by side: chosen, swapped, widened, changed, reopened an
   await inside(page, toast.title).getByRole('button').click()
   await inside(page, toast.title).getByRole('button').click()
   await look(page, 'compare-two')
+  await accessible(page)
 
   // Each in a frame that only runs its scripts, and neither finds the other.
   for (const frame of await page.locator('iframe').all()) await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
@@ -165,6 +175,7 @@ test('two artifacts side by side: chosen, swapped, widened, changed, reopened an
   await expect(page.locator(`iframe[title="${banner.title}, left"]`).contentFrame().getByRole('heading', { name: banner.title, exact: true })).toBeVisible()
   await expect(page.locator(`iframe[title="${banner.title}, right"]`).contentFrame().getByRole('heading', { name: `${banner.title} calmer` })).toBeVisible()
   await look(page, 'compare-designs')
+  await accessible(page)
   // Another design is picked in place, and the list keeps the keyboard.
   const designs = page.getByRole('combobox', { name: 'Design of the right one' })
   await designs.focus()
@@ -233,6 +244,7 @@ test('on a phone one shows at a time, and each keeps its place', async ({ page }
   await expect(first).toBeVisible()
   await expect(second).toBeHidden()
   await look(page, 'compare-phone-first')
+  await accessible(page)
 
   await expect.poll(() => artifactFrames(page).length).toBe(2)
   const one = await frameShowing(page, banner.title)
