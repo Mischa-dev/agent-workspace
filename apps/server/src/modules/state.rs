@@ -357,20 +357,31 @@ pub async fn space_switches(
         .unwrap_or_default())
 }
 
-/// Modules every workspace starts without: a module with no switch counts
-/// as on, so a workspace that comes in without one (an archive from before
-/// the module) gets one that says off.
+/// Modules every workspace starts without: each came with a migration that
+/// turned it off in the workspaces there were. A module with no switch counts
+/// as on, so a workspace from before the module that arrives later, in an
+/// archive, is turned off for it the same way ([`start_off`]).
 const START_OFF: [&str; 3] = ["agent_home", "knowledge", "opportunities"];
 
-/// Turns off each of [`START_OFF`] that `workspace` has no switch for.
-pub async fn start_off(connection: &mut PgConnection, workspace: Uuid) -> Result<(), AppError> {
+/// Turns off each of [`START_OFF`] that the server `workspace` comes from
+/// didn't have (`had`), unless it has a switch for it. One that server had
+/// stays as it was there, on without a switch included.
+pub async fn start_off(
+    connection: &mut PgConnection,
+    workspace: Uuid,
+    had: impl Fn(&str) -> bool,
+) -> Result<(), AppError> {
+    let new = START_OFF
+        .into_iter()
+        .filter(|module| !had(module))
+        .collect::<Vec<_>>();
     sqlx::query(
         "INSERT INTO module_installs (id, workspace_id, module_key, state) \
          SELECT gen_random_uuid(), $1, module, 'off' FROM unnest($2::text[]) module \
          ON CONFLICT (workspace_id, module_key) WHERE space_id IS NULL DO NOTHING",
     )
     .bind(workspace)
-    .bind(START_OFF.as_slice())
+    .bind(new)
     .execute(&mut *connection)
     .await?;
     Ok(())
@@ -963,6 +974,28 @@ mod tests {
             set.in_project(SpaceKind::Project)
         );
         assert_eq!(set.in_stored("direct"), set);
+    }
+
+    /// A module whose migration turns it off in every workspace there is
+    /// also starts off in one imported from before it.
+    #[test]
+    fn every_module_a_migration_turns_off_starts_off_on_import() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut turned_off = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(folder).expect("migrations") {
+            let sql = std::fs::read_to_string(entry.expect("entry").path()).expect("a migration");
+            for install in sql.split("INSERT INTO module_installs").skip(1) {
+                let statement = install.split(';').next().unwrap_or_default();
+                let quoted = statement.split('\'').skip(1).step_by(2).collect::<Vec<_>>();
+                if let [module, "off"] = quoted[..] {
+                    turned_off.insert(module.to_owned());
+                }
+            }
+        }
+        assert_eq!(
+            turned_off.iter().map(String::as_str).collect::<Vec<_>>(),
+            super::START_OFF
+        );
     }
 
     #[test]
