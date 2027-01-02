@@ -5,7 +5,7 @@ export const APPEARANCE_STORAGE_KEY = 'agent-workspace:appearance:v2'
 const LEGACY_STORAGE_KEY = 'agent-workspace:appearance:v1'
 
 /** The looks besides Quiet that have a light and a dark side. */
-const PAIRED = ['desk', 'studio', 'arcade', 'terminal', 'paper', 'frame'] as const
+const PAIRED = ['workroom', 'ledger', 'desk', 'studio', 'arcade', 'terminal', 'paper', 'frame'] as const
 type Paired = (typeof PAIRED)[number]
 /** A preset, or one that is light or dark as the device is: "system" for Quiet, "system-studio" for Studio. */
 export type ThemeChoice = ThemePreset | 'system' | `system-${Paired}`

@@ -15,6 +15,10 @@ const TERMINAL = { corners: 'crisp', gap: 'none', font: 'mono' } as const
 export const THEME_PRESETS = [
   { id: 'quiet', name: 'Quiet', group: 'workspace', scheme: 'light' },
   { id: 'quiet-dark', name: 'Quiet dark', group: 'workspace', scheme: 'dark' },
+  { id: 'workroom', name: 'Workroom', group: 'workspace', scheme: 'light', sheet: 'looks' },
+  { id: 'workroom-dark', name: 'Workroom dark', group: 'workspace', scheme: 'dark', sheet: 'looks' },
+  { id: 'ledger', name: 'Ledger', group: 'workspace', scheme: 'light', sheet: 'looks', choices: { gap: 'none' } },
+  { id: 'ledger-dark', name: 'Ledger dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: { gap: 'none' } },
   { id: 'desk', name: 'Desk', group: 'workspace', scheme: 'light', sheet: 'looks', choices: { shell: 'desk', corners: 'crisp', gap: 'none' } },
   { id: 'desk-dark', name: 'Desk dark', group: 'workspace', scheme: 'dark', sheet: 'looks', choices: { shell: 'desk', corners: 'crisp', gap: 'none' } },
   { id: 'studio', name: 'Studio', group: 'workspace', scheme: 'light', sheet: 'looks', choices: STUDIO },

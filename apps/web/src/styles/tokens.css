@@ -87,6 +87,8 @@
 
 [data-theme="midnight"],
 [data-theme="quiet-dark"],
+[data-theme="workroom-dark"],
+[data-theme="ledger-dark"],
 [data-theme="desk-dark"],
 [data-theme="studio-dark"],
 [data-theme="arcade-dark"],
@@ -144,6 +146,8 @@
 /* The default in light mode: a quiet grey rail and sidebar, so the conversation leads. */
 [data-theme="daylight"],
 [data-theme="quiet"],
+[data-theme="workroom"],
+[data-theme="ledger"],
 [data-theme="desk"],
 [data-theme="studio"],
 [data-theme="arcade"],

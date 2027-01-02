@@ -1,15 +1,330 @@
-/* Whole looks: Desk, Studio, Arcade and Terminal, light and dark, loaded only
+/* Whole looks: Workroom, Ledger, Desk, Studio, Arcade and Terminal, light and dark, loaded only
    when one is in use (theme-boot.js, ThemeProvider) or the Appearance page
    shows their previews. Each starts from Daylight's or Midnight's tokens in
    tokens.css; the rest of a look is its choices (theme/looks.ts). Keep the ids
    in step with THEME_PRESETS in src/theme/slots.ts and theme-boot.js;
-   src/theme/presets.test.ts checks every pair the editor checks. */
+   src/theme/presets.test.ts checks every pair the editor checks.
+   A preview inside another look is matched as `:root [data-theme]`, which wins
+   over tokens.css whichever of the two sheets loaded first. */
+
+/* Workroom: conversation first. One deep ink frame around a bright room; names
+   lead, corners are friendly, teal is for doing and amber for being called. */
+html[data-theme="workroom"],
+:root [data-theme="workroom"],
+html[data-theme="workroom-dark"],
+:root [data-theme="workroom-dark"] {
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --size-header: 56px;
+  --msg-pad-y: 7px;
+  --t-display: 750 calc(30px * var(--text-scale)) / calc(38px * var(--text-scale)) var(--font-display);
+  --t-headline: 750 calc(23px * var(--text-scale)) / calc(30px * var(--text-scale)) var(--font-display);
+  --t-heading: 700 calc(15px * var(--text-scale)) / calc(22px * var(--text-scale)) var(--font-sans);
+  --t-body: 400 calc(15px * var(--text-scale)) / calc(23px * var(--text-scale)) var(--font-sans);
+  --tracking-tight: -0.02em;
+  --swatch-indigo: oklch(0.5 0.1 275);
+  --swatch-blue: oklch(0.51 0.1 245);
+  --swatch-teal: oklch(0.5 0.075 200);
+  --swatch-green: oklch(0.51 0.09 155);
+  --swatch-rust: oklch(0.54 0.11 48);
+  --swatch-rose: oklch(0.52 0.11 12);
+  --swatch-orchid: oklch(0.51 0.1 325);
+  --swatch-slate: oklch(0.49 0.03 235);
+}
+
+html[data-theme="workroom"],
+:root [data-theme="workroom"] {
+  --rail-bg: oklch(0.245 0.04 232);
+  --rail-fg: oklch(0.84 0.02 220);
+  --rail-tile: oklch(0.325 0.045 230);
+  --rail-tile-active: oklch(0.5 0.09 182);
+  --rail-indicator: oklch(0.98 0.005 220);
+  --sidebar-bg: oklch(0.275 0.042 232);
+  --sidebar-border: oklch(0.345 0.042 232);
+  --sidebar-hover: oklch(0.33 0.045 231);
+  --sidebar-fg: oklch(0.87 0.016 220);
+  --sidebar-fg-strong: oklch(0.99 0.004 220);
+  --sidebar-fg-muted: oklch(0.76 0.028 222);
+  --sidebar-active-bg: oklch(0.415 0.06 215);
+  --sidebar-active-fg: oklch(0.99 0.004 200);
+  --content-bg: oklch(1 0 0);
+  --content-fg: oklch(0.225 0.022 235);
+  --content-fg-muted: oklch(0.495 0.022 232);
+  --content-border: oklch(0.92 0.008 225);
+  --content-hover: oklch(0.974 0.006 210);
+  --control-border: oklch(0.63 0.022 228);
+  --surface-raised: oklch(1 0 0);
+  --surface-sunken: oklch(0.967 0.007 210);
+  --scrim: oklch(0.18 0.03 232 / 0.5);
+  --accent: oklch(0.47 0.085 186);
+  --accent-hover: oklch(0.41 0.077 188);
+  --accent-soft: oklch(0.953 0.022 186);
+  --link: oklch(0.47 0.115 240);
+  --focus-ring: oklch(0.54 0.095 190);
+  --mention-fg: oklch(0.42 0.088 62);
+  --mention-bg: oklch(0.945 0.055 84);
+  --highlight-bg: oklch(0.977 0.032 86);
+  --badge-bg: oklch(0.56 0.19 29);
+  --presence-online: oklch(0.62 0.15 155);
+  --agent: oklch(0.47 0.095 300);
+  --agent-soft: oklch(0.95 0.024 300);
+  --agent-working: oklch(0.62 0.105 190);
+  --tooltip-bg: oklch(0.21 0.03 232);
+  --shadow-card: 0 1px 2px #0c26330d;
+  --shadow-sheet: 0 1px 4px #04121a3d;
+  --shadow-popover: 0 0 0 1px #0c263314, 0 6px 16px #0c26331f;
+  --shadow-dialog: 0 18px 44px -8px #0c263352;
+}
+
+html[data-theme="workroom-dark"],
+:root [data-theme="workroom-dark"] {
+  --rail-bg: oklch(0.145 0.018 232);
+  --rail-fg: oklch(0.8 0.018 222);
+  --rail-tile: oklch(0.225 0.025 230);
+  --rail-tile-active: oklch(0.79 0.1 184);
+  --rail-indicator: oklch(0.97 0.006 220);
+  --sidebar-bg: oklch(0.165 0.021 232);
+  --sidebar-border: oklch(0.245 0.024 231);
+  --sidebar-hover: oklch(0.22 0.026 231);
+  --sidebar-fg: oklch(0.82 0.016 222);
+  --sidebar-fg-strong: oklch(0.98 0.005 220);
+  --sidebar-fg-muted: oklch(0.7 0.024 222);
+  --sidebar-active-bg: oklch(0.3 0.045 210);
+  --sidebar-active-fg: oklch(0.985 0.005 200);
+  --content-bg: oklch(0.222 0.016 232);
+  --content-fg: oklch(0.935 0.008 215);
+  --content-fg-muted: oklch(0.735 0.018 222);
+  --content-border: oklch(0.3 0.018 230);
+  --content-hover: oklch(0.254 0.018 230);
+  --control-border: oklch(0.56 0.022 228);
+  --surface-raised: oklch(0.262 0.019 230);
+  --surface-sunken: oklch(0.19 0.015 232);
+  --accent: oklch(0.79 0.1 184);
+  --accent-hover: oklch(0.85 0.09 184);
+  --on-accent: oklch(0.19 0.03 200);
+  --accent-soft: oklch(0.31 0.04 195);
+  --bubble-bg: oklch(0.38 0.058 200);
+  --bubble-fg: oklch(0.98 0.005 200);
+  --link: oklch(0.8 0.09 232);
+  --focus-ring: oklch(0.77 0.1 188);
+  --mention-fg: oklch(0.89 0.085 84);
+  --mention-bg: oklch(0.34 0.05 78);
+  --highlight-bg: oklch(0.268 0.03 82);
+  --badge-bg: oklch(0.55 0.17 29);
+  --agent: oklch(0.83 0.075 300);
+  --agent-soft: oklch(0.315 0.045 300);
+  --agent-working: oklch(0.78 0.1 190);
+  --success: oklch(0.81 0.12 155);
+  --success-soft: oklch(0.3 0.045 160);
+  --warning: oklch(0.84 0.11 82);
+  --warning-soft: oklch(0.32 0.045 80);
+  --danger: oklch(0.77 0.13 26);
+  --danger-soft: oklch(0.32 0.06 24);
+}
+
+/* A tint would sink into the ink, so a project's mark is its full colour there. */
+html[data-theme^="workroom"] [data-region="sidebar"] .aw-space-mark {
+  background: var(--tile-bg);
+  color: var(--on-swatch);
+}
+
+/* On a dark card a label is a lighter chip, not a hole in it. */
+html[data-theme="workroom-dark"] .aw-label {
+  background: color-mix(in oklab, var(--content-fg) 9%, transparent);
+}
+
+/* The title leads, and a document is the room itself, not a box in it. */
+html[data-theme^="workroom"] .aw-pagehead__icon {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--accent);
+}
+
+html[data-theme^="workroom"] .aw-doc {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  padding-inline: 0;
+}
+
+/* Ledger: one surface from the sidebar to the page, ruled by hairlines. A step
+   smaller and tighter throughout, and colour only where it says something. */
+html[data-theme="ledger"],
+:root [data-theme="ledger"],
+html[data-theme="ledger-dark"],
+:root [data-theme="ledger-dark"] {
+  --radius-xs: 3px;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --size-sidebar: 240px;
+  --size-header: 44px;
+  --size-avatar: 30px;
+  --size-page-mark: 28px;
+  --msg-pad-y: 3px;
+  --t-display: 640 calc(23px * var(--text-scale)) / calc(30px * var(--text-scale)) var(--font-display);
+  --t-headline: 620 calc(17px * var(--text-scale)) / calc(24px * var(--text-scale)) var(--font-display);
+  --t-title: 620 calc(15px * var(--text-scale)) / calc(21px * var(--text-scale)) var(--font-display);
+  --t-heading: 600 calc(13.5px * var(--text-scale)) / calc(19px * var(--text-scale)) var(--font-sans);
+  --t-body: 400 calc(14px * var(--text-scale)) / calc(21px * var(--text-scale)) var(--font-sans);
+  --t-ui: 500 calc(13px * var(--text-scale)) / calc(18px * var(--text-scale)) var(--font-sans);
+  --t-ui-strong: 600 calc(13px * var(--text-scale)) / calc(18px * var(--text-scale)) var(--font-sans);
+  --t-label: 550 calc(12.5px * var(--text-scale)) / calc(17px * var(--text-scale)) var(--font-sans);
+  --t-small: 400 calc(12.5px * var(--text-scale)) / calc(17px * var(--text-scale)) var(--font-sans);
+  --tracking-tight: -0.01em;
+  --shadow-card: none;
+  --shadow-sheet: none;
+}
+
+/* Tight rows are for a pointer; a finger keeps the standard sizes. */
+@media (pointer: fine) {
+  html[data-theme^="ledger"] {
+    --size-row: 27px;
+    --size-control-sm: 24px;
+    --size-control: 28px;
+    --size-control-lg: 34px;
+    --row-compact: 26px;
+    --row-default: 31px;
+    --row-roomy: 38px;
+  }
+}
+
+html[data-theme="ledger"],
+:root [data-theme="ledger"] {
+  --rail-bg: oklch(0.984 0.0015 255);
+  --rail-fg: oklch(0.47 0.01 255);
+  --rail-tile: oklch(0.945 0.003 255);
+  --rail-tile-active: oklch(0.49 0.19 262);
+  --rail-indicator: oklch(0.22 0.01 255);
+  --sidebar-bg: oklch(0.984 0.0015 255);
+  --sidebar-border: oklch(0.915 0.003 255);
+  --sidebar-hover: oklch(0.955 0.003 255);
+  --sidebar-fg: oklch(0.38 0.01 255);
+  --sidebar-fg-strong: oklch(0.19 0.01 255);
+  --sidebar-fg-muted: oklch(0.53 0.01 255);
+  --sidebar-active-bg: oklch(0.93 0.004 255);
+  --sidebar-active-fg: oklch(0.19 0.01 255);
+  --content-bg: oklch(0.997 0.0005 255);
+  --content-fg: oklch(0.21 0.01 255);
+  --content-fg-muted: oklch(0.51 0.01 255);
+  --content-border: oklch(0.917 0.003 255);
+  --content-hover: oklch(0.967 0.003 255);
+  --control-border: oklch(0.64 0.01 255);
+  --surface-raised: oklch(1 0 0);
+  --surface-sunken: oklch(0.967 0.002 255);
+  --accent: oklch(0.49 0.19 262);
+  --accent-hover: oklch(0.43 0.18 262);
+  --accent-soft: oklch(0.952 0.02 262);
+  --link: oklch(0.48 0.17 260);
+  --focus-ring: oklch(0.55 0.18 260);
+  --mention-fg: oklch(0.43 0.16 262);
+  --mention-bg: oklch(0.945 0.027 262);
+  --highlight-bg: oklch(0.975 0.03 92);
+  --badge-bg: oklch(0.49 0.19 262);
+  --agent: oklch(0.46 0.02 255);
+  --agent-soft: oklch(0.945 0.004 255);
+  --agent-working: oklch(0.57 0.12 220);
+  --swatch-indigo: oklch(0.54 0.055 278);
+  --swatch-blue: oklch(0.54 0.055 248);
+  --swatch-teal: oklch(0.54 0.045 200);
+  --swatch-green: oklch(0.54 0.055 150);
+  --swatch-rust: oklch(0.55 0.065 48);
+  --swatch-rose: oklch(0.54 0.065 10);
+  --swatch-orchid: oklch(0.54 0.055 330);
+  --swatch-slate: oklch(0.51 0.015 255);
+}
+
+html[data-theme="ledger-dark"],
+:root [data-theme="ledger-dark"] {
+  --rail-bg: oklch(0.155 0.003 255);
+  --rail-fg: oklch(0.7 0.008 255);
+  --rail-tile: oklch(0.215 0.005 255);
+  --rail-tile-active: oklch(0.56 0.18 262);
+  --rail-indicator: oklch(0.95 0.004 255);
+  --sidebar-bg: oklch(0.155 0.003 255);
+  --sidebar-border: oklch(0.235 0.005 255);
+  --sidebar-hover: oklch(0.2 0.005 255);
+  --sidebar-fg: oklch(0.77 0.007 255);
+  --sidebar-fg-strong: oklch(0.965 0.003 255);
+  --sidebar-fg-muted: oklch(0.645 0.008 255);
+  --sidebar-active-bg: oklch(0.235 0.007 255);
+  --sidebar-active-fg: oklch(0.975 0.003 255);
+  --content-bg: oklch(0.172 0.003 255);
+  --content-fg: oklch(0.925 0.004 255);
+  --content-fg-muted: oklch(0.68 0.008 255);
+  --content-border: oklch(0.25 0.005 255);
+  --content-hover: oklch(0.204 0.005 255);
+  --control-border: oklch(0.525 0.01 255);
+  --surface-raised: oklch(0.212 0.005 255);
+  --surface-sunken: oklch(0.15 0.003 255);
+  --accent: oklch(0.56 0.18 262);
+  --accent-hover: oklch(0.61 0.17 262);
+  --accent-soft: oklch(0.255 0.036 262);
+  --link: oklch(0.76 0.115 256);
+  --focus-ring: oklch(0.7 0.145 258);
+  --mention-fg: oklch(0.85 0.07 258);
+  --mention-bg: oklch(0.29 0.065 262);
+  --highlight-bg: oklch(0.235 0.022 90);
+  --badge-bg: oklch(0.56 0.18 262);
+  --agent: oklch(0.8 0.01 255);
+  --agent-soft: oklch(0.255 0.006 255);
+  --agent-working: oklch(0.75 0.11 225);
+  --success: oklch(0.77 0.12 155);
+  --success-soft: oklch(0.255 0.035 155);
+  --warning: oklch(0.82 0.11 82);
+  --warning-soft: oklch(0.265 0.035 80);
+  --danger: oklch(0.73 0.15 25);
+  --danger-soft: oklch(0.27 0.055 25);
+  --swatch-indigo: oklch(0.48 0.055 278);
+  --swatch-blue: oklch(0.48 0.055 248);
+  --swatch-teal: oklch(0.48 0.045 200);
+  --swatch-green: oklch(0.48 0.05 150);
+  --swatch-rust: oklch(0.5 0.06 48);
+  --swatch-rose: oklch(0.49 0.06 10);
+  --swatch-orchid: oklch(0.48 0.055 330);
+  --swatch-slate: oklch(0.46 0.012 255);
+}
+
+/* No tiles and no boxes: a label is its dot and its word. */
+html[data-theme^="ledger"] .aw-pagehead__icon {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--content-fg-muted);
+}
+
+html[data-theme^="ledger"] :is(.aw-card, .aw-doc) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  padding-inline: 0;
+}
+
+html[data-theme^="ledger"] .aw-label {
+  padding-inline: 0;
+  background: none;
+  color: var(--content-fg-muted);
+}
+
+html[data-theme^="ledger"] .aw-labels {
+  column-gap: var(--space-2-5);
+}
+
+/* A list is ruled paper, not a box: only its hairlines. */
+html[data-theme^="ledger"] :is(.aw-table, .aw-table__head) {
+  border-inline-width: 0;
+  border-radius: 0;
+  background: var(--content-bg);
+  box-shadow: none;
+}
 
 /* Desk: a cool control room, everything on one screen. */
 html[data-theme="desk"],
-[data-theme="desk"],
+:root [data-theme="desk"],
 html[data-theme="desk-dark"],
-[data-theme="desk-dark"] {
+:root [data-theme="desk-dark"] {
   /* A tool with everything open at once: small type, tight rows, no depth. */
   --size-row: 27px;
   --size-header: 40px;
@@ -29,7 +344,7 @@ html[data-theme="desk-dark"],
 }
 
 html[data-theme="desk"],
-[data-theme="desk"] {
+:root [data-theme="desk"] {
   --rail-bg: #dde3e8;
   --rail-fg: #55616c;
   --rail-tile: #d0d8de;
@@ -72,7 +387,7 @@ html[data-theme="desk"],
 }
 
 html[data-theme="desk-dark"],
-[data-theme="desk-dark"] {
+:root [data-theme="desk-dark"] {
   --rail-bg: #080b0e;
   --rail-fg: #8b98a4;
   --rail-tile: #141a20;
@@ -116,9 +431,9 @@ html[data-theme="desk-dark"],
 
 /* Studio: agents as characters, warm and playful. */
 html[data-theme="studio"],
-[data-theme="studio"],
+:root [data-theme="studio"],
 html[data-theme="studio-dark"],
-[data-theme="studio-dark"] {
+:root [data-theme="studio-dark"] {
   /* Big, warm and roomy; the frame takes the colour of whoever you are with. */
   --size-row: 36px;
   --size-sidebar: 256px;
@@ -133,7 +448,7 @@ html[data-theme="studio-dark"],
 }
 
 html[data-theme="studio"],
-[data-theme="studio"] {
+:root [data-theme="studio"] {
   --rail-bg: #f4f2f7;
   --rail-fg: #625e6c;
   --rail-tile: #e6e1ee;
@@ -180,7 +495,7 @@ html[data-theme="studio"],
 }
 
 html[data-theme="studio-dark"],
-[data-theme="studio-dark"] {
+:root [data-theme="studio-dark"] {
   --rail-bg: #0f0d13;
   --rail-fg: #a9a4b4;
   --rail-tile: #211e27;
@@ -227,9 +542,9 @@ html[data-theme="studio-dark"],
 
 /* Arcade: Studio with the colour turned all the way up. */
 html[data-theme="arcade"],
-[data-theme="arcade"],
+:root [data-theme="arcade"],
 html[data-theme="arcade-dark"],
-[data-theme="arcade-dark"] {
+:root [data-theme="arcade-dark"] {
   --size-row: 36px;
   --size-sidebar: 256px;
   --who-wash: 78%;
@@ -243,7 +558,7 @@ html[data-theme="arcade-dark"],
 }
 
 html[data-theme="arcade"],
-[data-theme="arcade"] {
+:root [data-theme="arcade"] {
   --rail-bg: #f4f2f7;
   --rail-fg: #625e6c;
   --rail-tile: #e6e1ee;
@@ -288,7 +603,7 @@ html[data-theme="arcade"],
 }
 
 html[data-theme="arcade-dark"],
-[data-theme="arcade-dark"] {
+:root [data-theme="arcade-dark"] {
   --rail-bg: #0f0d13;
   --rail-fg: #a9a4b4;
   --rail-tile: #211e27;
@@ -335,7 +650,7 @@ html[data-theme="arcade-dark"],
 
 /* Terminal: one typeface, one colour, no corners. */
 html[data-theme="terminal"],
-[data-theme="terminal"] {
+:root [data-theme="terminal"] {
   --rail-bg: #dfe8d8;
   --rail-fg: #3f5f40;
   --rail-tile: #d0dcc7;
@@ -381,7 +696,7 @@ html[data-theme="terminal"],
 }
 
 html[data-theme="terminal-dark"],
-[data-theme="terminal-dark"] {
+:root [data-theme="terminal-dark"] {
   --rail-bg: #000000;
   --rail-fg: #7bb877;
   --rail-tile: #0f1a0f;

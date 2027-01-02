@@ -6,9 +6,11 @@ import type { ThemeContextValue } from './themeContext'
 /** The whole looks, as settings and the command menu offer them. */
 export const LOOKS = [
   { id: 'quiet', name: 'Quiet', note: 'Calm and professional' },
+  { id: 'workroom', name: 'Workroom', note: 'A bright room in a dark frame' },
+  { id: 'ledger', name: 'Ledger', note: 'Fast and dense' },
+  { id: 'paper', name: 'Paper', note: 'Calm, for reading and writing' },
   { id: 'desk', name: 'Desk', note: 'Everything on one screen' },
   { id: 'studio', name: 'Studio', note: 'Playful, agents as characters' },
-  { id: 'paper', name: 'Paper', note: 'Warm, for reading' },
   { id: 'arcade', name: 'Arcade', note: 'Loud and colorful' },
   { id: 'terminal', name: 'Terminal', note: 'One typeface, no corners' },
 ] as const satisfies readonly { id: ThemePreset; name: string; note: string }[]
