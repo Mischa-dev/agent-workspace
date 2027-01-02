@@ -34,6 +34,9 @@ pub const SLOTS: &[&str] = &[
     "conversation.tab",
     "agents.create",
     "agents.detail",
+    // In an agent's home in Messages, where the agent declares it
+    // (`agent_home_views_set`).
+    "agent.home",
 ];
 /// A slot beside a thing of one kind: `thing.side:<kind>`.
 const THING_SIDE: &str = "thing.side:";

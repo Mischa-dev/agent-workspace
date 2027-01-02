@@ -46,6 +46,10 @@ an open source licence.
   on in Settings › Features. Workspaces that exist already keep what they
   show; only choosing one of these shapes again in Settings › Features changes
   them.
+- **Agents can have a home in Messages.** With Agent homes on in Settings ›
+  Features, you pin an agent at the top of Messages and it opens as its own
+  place: its chat, side chats, what it is doing and has done, and the views it
+  adds. It is off to begin with, in workspaces that exist already too.
 - **Questions and approvals work with Runs off.** An agent can ask, and hand
   in work to be checked, wherever Messages is on. They were part of Runs, so a
   workspace that had Runs off refused them. In a role's permissions they are

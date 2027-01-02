@@ -310,6 +310,8 @@ async fn just_me_matches_team_and_every_shape_is_a_package() {
     }
     set_shape(&world, "team").await;
     let team = modules_on(&world).await;
+    // New features start off: someone turns them on in Features.
+    assert!(!team.contains(&"agent_home".to_owned()), "{team:?}");
     set_shape(&world, "just_me").await;
     assert_eq!(
         modules_on(&world).await,
