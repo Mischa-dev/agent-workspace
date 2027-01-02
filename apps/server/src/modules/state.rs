@@ -360,7 +360,7 @@ pub async fn space_switches(
 /// Modules every workspace starts without: a module with no switch counts
 /// as on, so a workspace that comes in without one (an archive from before
 /// the module) gets one that says off.
-const START_OFF: [&str; 2] = ["agent_home", "knowledge"];
+const START_OFF: [&str; 3] = ["agent_home", "knowledge", "opportunities"];
 
 /// Turns off each of [`START_OFF`] that `workspace` has no switch for.
 pub async fn start_off(connection: &mut PgConnection, workspace: Uuid) -> Result<(), AppError> {

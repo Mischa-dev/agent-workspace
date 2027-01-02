@@ -30,5 +30,7 @@ export default {
       rank: 30,
       view: () => import('./AgentActivity'),
     },
+    // What any agent reports about a machine it runs on (machine_report).
+    { id: 'machine', label: 'Machine', icon: 'terminal', part: 'agent_home.machine', rank: 40, view: () => import('./MachineView') },
   ],
 } satisfies WebModule

@@ -363,7 +363,7 @@ function Readers({
       ) : (
         <p className="aw-knowledge__muted">Nobody yet. An agent you let in can read{access === 'write' ? ', add, correct and forget' : ''} notes here.</p>
       )}
-      <p className="aw-knowledge__muted">Letting an agent in also lets in whoever runs it: they can see what it sees.</p>
+      <p className="aw-knowledge__muted">Letting an agent in also lets in whoever can manage it, which can include the workspace’s owners and admins: they can see what it sees.</p>
       <div className="aw-knowledge__bar">
         <TextField compact label="Let someone in" onChange={(event) => setTyped(event.target.value)} placeholder="Name or @handle" value={typed} />
         <SelectField compact label="What they can do" onChange={(event) => setAccess(event.target.value as Access)} value={access}>
@@ -394,7 +394,7 @@ function Readers({
       ) : search && people.isSuccess ? (
         <p className="aw-knowledge__muted">Nobody by that name.</p>
       ) : null}
-      {readers.length ? null : <Banner tone="info">Being an owner or admin of the workspace doesn’t open these notes. Only the people and agents you let in here read them.</Banner>}
+      {readers.length ? null : <Banner tone="info">Being an owner or admin of the workspace doesn’t open these notes by itself. Only the people and agents you let in here read them, and whoever can manage an agent you let in.</Banner>}
     </section>
   )
 }

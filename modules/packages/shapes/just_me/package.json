@@ -22,7 +22,8 @@
           "runs",
           "agent_home",
           "knowledge",
-          "automations"
+          "automations",
+          "opportunities"
         ]
       }
     },

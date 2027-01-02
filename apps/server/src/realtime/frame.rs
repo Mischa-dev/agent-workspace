@@ -38,8 +38,8 @@ pub(crate) struct EventFrame {
 
 /// Facts that are no typed notice but that an open screen refreshes on
 /// (AWD-244): the Docs tree, a sheet's named ranges and charts, outside
-/// data's queries and connections. Each is filed for its space, and with
-/// it the payload keys its frame keeps. A space's frame reaches everyone
+/// data's queries and connections. Each is filed for its space (or, in
+/// [`PERSONAL_SIGNALS`], for one account), and with it the payload keys its frame keeps. A space's frame reaches everyone
 /// in the space, among them people a restricted sheet or an unshared query
 /// is kept from, so a frame names a thing only where a notice heard by the
 /// same people already does (`sheet.updated` names its sheet) or where
@@ -68,6 +68,13 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     // that its voting or timer is to be read again.
     ("whiteboard.voting_changed", &["whiteboardId"]),
     ("whiteboard.timer_changed", &["whiteboardId"]),
+    // An opportunity's (and, for a private one, [`PERSONAL_SIGNALS`]): the
+    // list is read again, as each screen's own account.
+    ("opportunity.recorded", &[]),
+    ("opportunity.updated", &[]),
+    ("opportunity.responded", &[]),
+    ("opportunity.taught", &[]),
+    ("opportunity.due", &[]),
 ];
 
 /// Events filed for one account that its own screens refresh on. The frame
@@ -76,6 +83,18 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
 pub(crate) const OWN_SIGNALS: &[&str] = &[
     // Your private notes, or ones you were let in to (or shut out of).
     "knowledge.changed",
+];
+
+/// The signals that may also be filed for one account: a private
+/// opportunity's changes, filed once for each person who may read it, and
+/// what is addressed to one. Such a frame is for that account alone, as a
+/// notice to one account is.
+pub(crate) const PERSONAL_SIGNALS: &[&str] = &[
+    "opportunity.recorded",
+    "opportunity.updated",
+    "opportunity.responded",
+    "opportunity.taught",
+    "opportunity.due",
 ];
 
 /// What a signal's frame carries of the payload it was logged with; None
@@ -120,8 +139,13 @@ impl EventFrame {
             None if OWN_SIGNALS.contains(&event.event_type.as_str()) => {
                 (None, Some(filed_for?), serde_json::json!({}))
             }
-            // Any other signal is its space's to hear, never one account's.
+            // Any other signal is its space's to hear.
             None if event.audience == "space" => (None, None, signal_payload(event)?),
+            // One account's only where the list says so, and then it is
+            // named, so that no one else is sent it.
+            None if PERSONAL_SIGNALS.contains(&event.event_type.as_str()) => {
+                (None, Some(filed_for?), signal_payload(event)?)
+            }
             None => return None,
         };
         Some(Self {

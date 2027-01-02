@@ -55,6 +55,11 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
             "launch",
             // A question about part of a thing, put to someone (C1.31).
             "ask",
+            // Someone writes one down for another to learn from (an
+            // opportunity taught to an agent).
+            "teach",
+            // Something light becomes a heavier thing: an opportunity, a task.
+            "promote",
         ],
     ),
     (

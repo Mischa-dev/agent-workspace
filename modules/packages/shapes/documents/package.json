@@ -21,7 +21,8 @@
           "agent_home",
           "knowledge",
           "automations",
-          "suggestions"
+          "suggestions",
+          "opportunities"
         ]
       }
     },

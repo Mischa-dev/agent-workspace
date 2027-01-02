@@ -712,8 +712,8 @@ async fn an_archive_has_an_order_whatever_kinds_it_holds() {
     assert!(planned > 1000);
 }
 
-/// A module with no switch counts as on. An archive from before private notes
-/// and agent homes says nothing of them, and they come in switched off.
+/// A module with no switch counts as on. An archive from before the modules
+/// that start off says nothing of them, and they come in switched off.
 #[tokio::test]
 async fn an_archive_from_before_a_module_that_starts_off_leaves_it_off() {
     let Some(fixture) = two_workspaces("awd392_import_off").await else {
@@ -730,7 +730,7 @@ async fn an_archive_from_before_a_module_that_starts_off_leaves_it_off() {
     .expect("owner");
     sqlx::query(
         "DELETE FROM module_installs \
-         WHERE workspace_id = $1 AND module_key IN ('knowledge', 'agent_home')",
+         WHERE workspace_id = $1 AND module_key IN ('agent_home', 'knowledge', 'opportunities')",
     )
     .bind(a.organization)
     .execute(pool)
@@ -771,13 +771,16 @@ async fn an_archive_from_before_a_module_that_starts_off_leaves_it_off() {
     let states = sqlx::query_as::<_, (String, String)>(
         "SELECT module_key, state FROM module_installs \
          WHERE workspace_id = $1 AND space_id IS NULL \
-           AND module_key IN ('knowledge', 'agent_home') ORDER BY 1",
+           AND module_key IN ('agent_home', 'knowledge', 'opportunities') ORDER BY 1",
     )
     .bind(copy.workspace_id)
     .fetch_all(pool)
     .await
     .expect("switches");
     let off = |module: &str| (module.to_owned(), "off".to_owned());
-    assert_eq!(states, [off("agent_home"), off("knowledge")]);
+    assert_eq!(
+        states,
+        [off("agent_home"), off("knowledge"), off("opportunities")]
+    );
     fixture.finish().await;
 }

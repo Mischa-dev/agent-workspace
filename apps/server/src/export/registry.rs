@@ -767,6 +767,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_repositories",
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
+            (
+                "agent_machines",
+                "what an agent last reported about the machine it runs on; sent again by the agent",
+            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -1478,6 +1482,38 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             text_references: &[],
             exclude: &[],
         }],
+        not_exported: &[],
+    },
+    ExportDecl {
+        module: "opportunities",
+        version: 1,
+        after: &["tasks"],
+        kinds: &[
+            KindDecl {
+                kind: "opportunities",
+                table: "opportunities",
+                references: &[
+                    ("space_id", "projects"),
+                    ("holder_account_id", "actors"),
+                    ("for_account_id", "actors"),
+                    ("task_id", "work_items"),
+                    ("created_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "opportunity_feedback",
+                table: "opportunity_feedback",
+                references: &[
+                    ("space_id", "projects"),
+                    ("opportunity_id", "opportunities"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+        ],
         not_exported: &[],
     },
     ExportDecl {

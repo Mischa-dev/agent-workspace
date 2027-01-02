@@ -15,6 +15,8 @@ const membershipUpdated: Handler = (event) => [
   { id: 'projects', filters: { queryKey: queryKeys.projectLists } },
   // Joining a project can make it show inside a tree that didn't list it, so every open tree refetches.
   { id: 'project-trees', filters: { queryKey: queryKeys.projectTrees } },
+  // Its members by name, for the pages that read them as an operation.
+  opAnswers('space_member_list'),
   direct,
 ]
 

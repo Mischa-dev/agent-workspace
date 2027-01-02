@@ -72,6 +72,7 @@ fn contains(operation: &str, input: &Value) -> &'static [&'static str] {
             None => &["task_update"],
         },
         "record_create_many" => &["record_create"],
+        "opportunity_promote" => &["task_create"],
         // An entry that names no record is added in the same batch.
         "record_update_many" => {
             let adds = input
@@ -98,8 +99,12 @@ fn contains(operation: &str, input: &Value) -> &'static [&'static str] {
 /// on that kind sees it.
 fn combined_kinds(operation: &str, contained: &[&str]) -> &'static [&'static str] {
     match operation {
-        "task_claim_next" | "task_finish" | "task_create_many" | "task_link_many"
-        | "task_update_many" => &["task"],
+        "task_claim_next"
+        | "task_finish"
+        | "task_create_many"
+        | "task_link_many"
+        | "task_update_many"
+        | "opportunity_promote" => &["task"],
         "record_create_many" | "record_update_many" if contained.contains(&"record_create") => {
             &["record", "collection"]
         }
@@ -273,7 +278,16 @@ pub async fn check(
         return Ok(Verdict::Allow { hold: None });
     }
     let kind = target_kind(kind);
-    let text = text_of(input);
+    let mut text = text_of(input);
+    if operation == "opportunity_promote" {
+        // The task it makes takes its words from the opportunity.
+        text.push_str(
+            &crate::opportunities::words(&mut transaction, target_id)
+                .await
+                .map_err(logged)?
+                .to_lowercase(),
+        );
+    }
     let contained = contains(operation, input);
     let mut kinds = vec![kind];
     kinds.extend(combined_kinds(operation, contained));
@@ -324,12 +338,37 @@ pub async fn check(
             });
         }
     }
+    // A private opportunity is its own people's the same way: only the
+    // reviewers among them are asked, and the request is kept to them.
+    let kept = crate::opportunities::ops::kept_to(
+        &mut transaction,
+        located.space_id,
+        caller.account_id,
+        operation,
+        (kind == "opportunity").then_some(target_id),
+        input,
+    )
+    .await
+    .map_err(logged)?;
+    if let Some(people) = &kept {
+        reviewers.retain(|reviewer| people.contains(reviewer));
+        if reviewers.is_empty() {
+            return Ok(Verdict::Deny {
+                message: format!(
+                    "The guard \"{}\" holds this for review, but none of its reviewers can see \
+                     this private opportunity. Share it with the space to have it reviewed.",
+                    guard.name
+                ),
+            });
+        }
+    }
     let verdict = review(
         &mut transaction,
         caller,
         Held {
             located,
             conversation,
+            only_reviewers: kept.is_some(),
             operation,
             input,
             request_key,
@@ -401,6 +440,8 @@ async fn conversation_of(
 struct Held<'a> {
     located: &'a Located,
     conversation: Option<Uuid>,
+    /// Nobody else in the space may see the request.
+    only_reviewers: bool,
     operation: &'static str,
     input: &'a Value,
     /// The call's request key, when it has one.
@@ -418,6 +459,7 @@ async fn review(
     let Held {
         located,
         conversation,
+        only_reviewers,
         operation,
         input,
         request_key,
@@ -565,6 +607,11 @@ async fn review(
     )
     .await
     .map_err(OpError::from)?;
+    if only_reviewers {
+        crate::requests::keep_to_addressed(transaction, raised.request_id)
+            .await
+            .map_err(logged)?;
+    }
     crate::requests::announce_raised(transaction, raised.request_id)
         .await
         .map_err(logged)?;
@@ -707,6 +754,7 @@ mod tests {
             "task_update_many",
             "record_create_many",
             "record_update_many",
+            "opportunity_promote",
         ] {
             assert!(exists(combined), "{combined}");
             for input in [&plain, &archive, &restore] {

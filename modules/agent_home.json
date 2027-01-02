@@ -1,7 +1,7 @@
 {
   "id": "agent_home",
   "name": "Agent homes",
-  "description": "Pin any agent in Messages: it opens as its own place, with its chat, side chats, an Activity timeline of what it is doing and has done, and the views it declares for itself.",
+  "description": "Pin any agent in Messages: it opens as its own place, with its chat, side chats, an Activity timeline of what it is doing and has done, the machine it runs on, and the views it declares for itself.",
   "version": 1,
   "order": 125,
   "kind": "core",
@@ -15,10 +15,13 @@
     "agent_home_pin_list": "query",
     "agent_home_pin_set": "change",
     "agent_home_views_set": "change",
-    "agent_activity_list": "query"
+    "agent_activity_list": "query",
+    "machine_report": "create",
+    "machine_list": "query",
+    "machine_delete": "change"
   },
   "routes": [],
-  "events": { "emits": ["agent_home.pins_changed", "agent_home.views_changed"], "listens": [] },
+  "events": { "emits": ["agent_home.pins_changed", "agent_home.views_changed", "machine.changed"], "listens": [] },
   "notifications": [],
   "search": [],
   "automations": { "triggers": [], "actions": [] },
@@ -28,7 +31,7 @@
   "web": { "folder": "agent-home" },
   "slots": {
     "pages": ["/messages/agent/:agentId", "/messages/agent/:agentId/:entry"],
-    "parts": ["talk.agent_homes"],
+    "parts": ["talk.agent_homes", "agent_home.machine"],
     "sidebar": [],
     "home": [],
     "settings": [],

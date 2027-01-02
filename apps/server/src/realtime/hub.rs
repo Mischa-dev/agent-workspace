@@ -484,6 +484,29 @@ mod tests {
         assert!(delivered(&other).is_none());
     }
 
+    /// A shared opportunity's change reaches its space; a private one's,
+    /// filed for each person who may read it, reaches that person alone.
+    /// Neither says which opportunity it was.
+    #[test]
+    fn a_private_opportunitys_signal_is_one_accounts() {
+        let (mine, other, id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        for name in crate::realtime::frame::PERSONAL_SIGNALS {
+            let payload = serde_json::json!({ "opportunityId": id, "stage": "suggested" });
+            let shared = delivered(&logged(name, "space", payload.clone())).expect("a frame");
+            assert_eq!(shared.frame.recipient, None);
+            assert_eq!(wire(&shared)["payload"], serde_json::json!({}));
+
+            let event = for_account(logged(name, "account", payload.clone()), mine);
+            let private = delivered(&event).expect("a frame");
+            assert!(names(&private, mine) && !names(&private, other), "{name}");
+            assert_eq!(private.route.audience, RouteAudience::Account(mine));
+            assert!(!wire(&private).to_string().contains(&id.to_string()));
+
+            // Filed for an account it doesn't name, it is sent to no one.
+            assert!(delivered(&logged(name, "account", payload)).is_none());
+        }
+    }
+
     #[test]
     fn an_accounts_own_signal_reaches_it_alone_and_names_nothing() {
         let (owner, reader, note) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());

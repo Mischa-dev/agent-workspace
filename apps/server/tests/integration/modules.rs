@@ -1934,7 +1934,8 @@ async fn module_switches_carry_across_to_their_table() {
         }
     };
     // Later migrations add switches of their own, such as a new module that
-    // starts off in every workspace there is.
+    // starts off in every workspace there is (agent homes, opportunities,
+    // private notes).
     let (carried, started): (Vec<_>, Vec<_>) = installs()
         .await
         .into_iter()
@@ -1946,7 +1947,7 @@ async fn module_switches_carry_across_to_their_table() {
             ("whiteboards".to_owned(), "off".to_owned(), 3)
         ]
     );
-    for module in ["agent_home", "knowledge"] {
+    for module in ["agent_home", "knowledge", "opportunities"] {
         assert!(
             started.contains(&(module.to_owned(), "off".to_owned(), 1)),
             "{module}: {started:?}"
