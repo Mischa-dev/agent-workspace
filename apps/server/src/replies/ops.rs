@@ -40,7 +40,12 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ReplyStop>()
         .add::<ReplyStopAll>()
         .add::<ReplyRetry>()
-        .add::<super::agents::ReplyReasonGet>();
+        .add::<super::agents::ReplyReasonGet>()
+        .add::<super::chains::WakeChainGet>()
+        .add::<super::chains::WakeChainList>()
+        .add::<super::chains::WakeList>()
+        .add::<super::chains::WakeChainStop>()
+        .add::<super::chains::WakeChainResume>();
 }
 
 /// The caller's own reply request (the agent it asks).

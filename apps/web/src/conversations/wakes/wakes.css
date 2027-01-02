@@ -1,0 +1,53 @@
+/* AWD-394: what woke each agent, one step under the other. */
+.aw-wakes {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-wake {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.aw-wake__icon {
+  justify-self: center;
+  margin-top: var(--space-half);
+  color: var(--content-fg-muted);
+}
+
+.aw-wake p {
+  margin: 0;
+}
+
+.aw-wake__words {
+  margin-top: var(--space-half);
+  overflow-wrap: anywhere;
+  color: var(--content-fg-muted);
+}
+
+.aw-wake__where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-half) var(--space-2);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-wake__where a {
+  overflow-wrap: anywhere;
+}
+
+.aw-wakes__actions {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+.aw-wakes__more {
+  margin: 0 0 0 calc(-1 * var(--space-2));
+}

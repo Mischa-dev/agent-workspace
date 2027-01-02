@@ -1518,6 +1518,7 @@ async fn stage_event(
         audience: direct.map_or(Audience::Thing, Audience::ConversationOf),
         payload: serde_json::json!({}),
         actor: Some(actor),
+        cause: None,
     };
     crate::events::emit(transaction, event).await?;
     if let Some(conversation) = conversation {

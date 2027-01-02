@@ -20,6 +20,8 @@ use super::{
 };
 use crate::{
     AppState,
+    error::AppError,
+    events::chain::{self, Cause},
     idempotency::{self, IdempotencyKey, IdempotencyOutcome, RequestHash},
 };
 
@@ -102,22 +104,94 @@ pub async fn dispatch(
     name: &str,
     input: Value,
 ) -> Answer {
-    let Some(call) = registry().get(name).map(|entry| entry.call) else {
+    let Some((call, writes)) = registry()
+        .get(name)
+        .map(|entry| (entry.call, entry.meta.kind.writes()))
+    else {
         return Answer::error(&OpError::not_found("That operation"));
     };
     // Boxed, as below: an operation's future is already deep (automations
     // call operations from inside operations).
-    let (request, input, answering) = match Box::pin(asked_for(state, request, input)).await {
+    let (request, input, answering, said) = match Box::pin(asked_for(state, request, input)).await {
         Ok(asked) => asked,
         Err(error) => return Answer::error(&error),
     };
+    let cause = Box::pin(cause_of(state, &request, &input, name, writes, said)).await;
     // K1.25: every write the operation makes says which credential it came
     // through, and for a run's token, the run and who asked for it; and the
     // request id, also in a wrapped command's own transaction.
     let acting = crate::access::acting::Acting::of(&request.caller)
         .for_request(request.request_id.as_deref())
-        .answering(answering);
+        .answering(answering)
+        .caused_by(cause);
     crate::access::acting::within(acting, call(state, request, input)).await
+}
+
+/// AWD-394: what woke the caller to make this call, so what it writes says
+/// so. What it says (`context`) comes first, then the call this one is part
+/// of (a rule acting on an event), then its run. An account's own call that
+/// says nothing is matched with the wakes it had where it writes; a person
+/// at their own screen starts afresh. Nothing is refused for it: what can't
+/// be read starts a chain.
+async fn cause_of(
+    state: &AppState,
+    request: &DispatchRequest,
+    input: &Value,
+    name: &str,
+    writes: bool,
+    said: Option<Cause>,
+) -> Cause {
+    if let Some(cause) = said.or_else(|| crate::access::acting::current().cause) {
+        return cause;
+    }
+    // Answering a request says what it acts on itself (`replies::asker`).
+    let worked_out =
+        writes && request.caller.credential_id.is_some() && !name.starts_with("reply_");
+    let run = request.caller.run_id;
+    if run.is_none() && !worked_out {
+        return Cause::start();
+    }
+    let found = async {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        let mut cause = match run {
+            Some(run) => chain::of_run(&mut connection, run).await?,
+            None => None,
+        };
+        if cause.is_none() && worked_out {
+            let places = [
+                "/conversationId",
+                "/threadId",
+                "/channelId",
+                "/messageId",
+                "/replyToMessageId",
+                "/taskId",
+                "/workItemId",
+            ]
+            .iter()
+            .filter_map(|field| input.pointer(field)?.as_str())
+            .filter_map(crate::ops::refs::parse_id)
+            .collect::<Vec<_>>();
+            // A task is as often named by its key ("AWD-12").
+            let key = ["/taskId", "/workItemId"]
+                .iter()
+                .filter_map(|field| input.pointer(field)?.as_str())
+                .find_map(crate::mcp::split_task_key);
+            cause = chain::guess(&mut connection, request.caller.account_id, &places, key).await?;
+        }
+        connection.commit().await?;
+        Ok::<_, AppError>(cause)
+    }
+    .await;
+    match found {
+        Ok(cause) => cause.unwrap_or_else(Cause::start),
+        Err(error) => {
+            tracing::warn!(
+                error_category = error.log_category(),
+                "what woke a caller couldn't be read"
+            );
+            Cause::start()
+        }
+    }
 }
 
 /// A2.15: any operation may say what it acts on (`context`), and is then
@@ -127,13 +201,13 @@ async fn asked_for(
     state: &AppState,
     mut request: DispatchRequest,
     mut input: Value,
-) -> Result<(DispatchRequest, Value, Option<Uuid>), OpError> {
+) -> Result<(DispatchRequest, Value, Option<Uuid>, Option<Cause>), OpError> {
     let Some(context) = input
         .as_object_mut()
         .and_then(|fields| fields.remove("context"))
         .filter(|context| !context.is_null())
     else {
-        return Ok((request, input, None));
+        return Ok((request, input, None, None));
     };
     let answering = context["replyRequestId"]
         .as_str()
@@ -141,16 +215,16 @@ async fn asked_for(
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
         .map_err(|error| OpError::logged("context", &error.into()))?;
-    let asker =
+    let named =
         crate::replies::asker::resolve(&mut connection, request.caller.account_id, context).await?;
     connection
         .commit()
         .await
         .map_err(|error| OpError::logged("context", &error.into()))?;
     if request.caller.requested_by.is_none() {
-        request.caller.requested_by = asker;
+        request.caller.requested_by = named.asker;
     }
-    Ok((request, input, answering))
+    Ok((request, input, answering, named.cause))
 }
 
 /// A space's key (such as "AWD") in the input's `spaceId`, `space`, `projectId`

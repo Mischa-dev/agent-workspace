@@ -73,7 +73,8 @@ pub fn register_jobs(registry: &mut JobRegistry) {
     registry.every(DRAIN_KIND, DRAIN_INTERVAL);
     registry.register(TAG_KIND, |context| async move {
         let payload: TagPayload = context.job.payload_as()?;
-        launch_from_tag(&context.state, payload).await?;
+        let acting = crate::events::chain::carried(payload.cause.as_deref());
+        crate::access::acting::within(acting, launch_from_tag(&context.state, payload)).await?;
         Ok(())
     });
 }
@@ -3040,6 +3041,10 @@ pub(crate) struct TagPayload {
     /// space its decisions are kept in (`memory::direct_home_space`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space_id: Option<Uuid>,
+    /// What the message was written in answer to (`events::chain`), as
+    /// `aw.cause` says it: the run belongs to the same chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// A person tagged an agent backed by a harness, or any agent a host runs
@@ -3125,6 +3130,13 @@ pub(crate) async fn queue_tag_launches(
             .bind(project_id)
             .fetch_one(&mut **transaction)
             .await?;
+    // The message's own cause: one that waited its turn is launched inside
+    // the call of whoever finished what it waited behind.
+    let cause = match crate::events::chain::of_message(transaction, message_id).await? {
+        Some(cause) => cause,
+        None => crate::events::chain::current(transaction).await?,
+    }
+    .setting();
     for worker_actor_id in workers {
         jobs::enqueue(
             &mut **transaction,
@@ -3135,6 +3147,7 @@ pub(crate) async fn queue_tag_launches(
                     worker_actor_id,
                     made_through_app,
                     space_id: direct.then_some(project_id),
+                    cause: Some(cause.clone()),
                 })
                 .unique(format!("launch.tag:{message_id}:{worker_actor_id}"))
                 .max_attempts(3),

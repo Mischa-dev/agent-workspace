@@ -359,6 +359,13 @@
       "default": true
     },
     {
+      "id": "talk.wake_chain",
+      "group": "talk",
+      "label": "What led to this",
+      "description": "Why an agent woke, back to who started it, and a way to stop agents that keep waking each other.",
+      "default": true
+    },
+    {
       "id": "talk.live_answers",
       "group": "talk",
       "label": "Answers as they are written",
@@ -920,6 +927,7 @@
         "talk.plan_with",
         "talk.task_preview",
         "talk.agent_work",
+        "talk.wake_chain",
         "home.handover",
         "talk.casual_groups",
         "talk.threads",

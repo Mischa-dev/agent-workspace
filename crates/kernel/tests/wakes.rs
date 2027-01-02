@@ -2,7 +2,8 @@
 //! proves, checked with every ordinary test run.
 
 use agent_workspace_kernel::wakes::{
-    Because, Candidate, Message, Outcome, Place, SpeaksUp, WhoCanAsk, decide, sender_allowed,
+    Because, Candidate, Message, Outcome, Place, SpeaksUp, TURNS_SHOWN, WhoCanAsk, decide,
+    going_in_circles, sender_allowed,
 };
 use proptest::prelude::*;
 
@@ -16,7 +17,7 @@ fn place() -> impl Strategy<Value = Place> {
 }
 
 fn message() -> impl Strategy<Value = Message> {
-    (place(), any::<[bool; 9]>()).prop_map(|(place, b)| Message {
+    (place(), any::<[bool; 10]>()).prop_map(|(place, b)| Message {
         place,
         note: b[0],
         fresh: b[1],
@@ -28,6 +29,7 @@ fn message() -> impl Strategy<Value = Message> {
         just_answered: b[6],
         everyone_hears: b[7],
         on_a_taken_task: b[8],
+        stopped: b[9],
     })
 }
 
@@ -66,6 +68,7 @@ proptest! {
             prop_assert!(candidate.can_see && candidate.works_here);
             prop_assert!(sender_allowed(&candidate, &message));
             prop_assert!(message.note || message.within_limits);
+            prop_assert!(!message.stopped);
         }
     }
 
@@ -111,7 +114,7 @@ proptest! {
             && candidate.can_see && candidate.works_here && !candidate.stepped_out
             && candidate.speaks_up == SpeaksUp::JoinsIn && candidate.joins_in_here != Some(false)
             && sender_allowed(&candidate, &message);
-        if takes_part && message.within_limits && message.everyone_hears
+        if takes_part && message.within_limits && !message.stopped && message.everyone_hears
             && message.said_to_everyone()
             && matches!(message.place, Place::Channel | Place::Thread)
         {
@@ -129,6 +132,20 @@ proptest! {
         {
             prop_assert!(message.place == Place::Channel);
             prop_assert!(message.fresh && !message.just_answered);
+        }
+    }
+
+    #[test]
+    fn circles_need_two_accounts_and_more_turns_never_hide_them(
+        turns in prop::collection::vec(0u32..8, 0..6),
+        which in any::<prop::sample::Index>(),
+    ) {
+        let many = turns.iter().filter(|turns| **turns >= TURNS_SHOWN).count();
+        prop_assert_eq!(going_in_circles(&turns), many >= 2);
+        if !turns.is_empty() && going_in_circles(&turns) {
+            let mut later = turns.clone();
+            later[which.index(turns.len())] += 1;
+            prop_assert!(going_in_circles(&later));
         }
     }
 }

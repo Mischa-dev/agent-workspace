@@ -736,6 +736,8 @@ mod wakes {
             assert!(candidate.can_see && candidate.works_here);
             assert!(sender_allowed(&candidate, &message));
             assert!(message.note || message.within_limits);
+            // A stop someone pressed holds for every kind of message.
+            assert!(!message.stopped);
         }
     }
 

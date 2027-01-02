@@ -867,6 +867,10 @@ async fn ask(
         while_working: None,
         hand_off: false,
     };
+    let cause = crate::events::chain::current(transaction).await?;
+    if crate::events::chain::stopped(transaction, cause.chain).await? {
+        return Ok(0);
+    }
     let candidates = replies::candidates(transaction, &message, Place::Thread, accounts).await?;
     let by_answers = replies::author_answers(transaction, by).await?;
     let mut asked = Vec::new();

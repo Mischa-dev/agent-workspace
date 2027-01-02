@@ -1033,6 +1033,7 @@ pub(crate) async fn acting_of(
         run,
         request_id: None,
         answering: None,
+        cause: None,
     })
 }
 

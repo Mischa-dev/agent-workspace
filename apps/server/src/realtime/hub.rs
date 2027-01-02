@@ -383,6 +383,10 @@ mod tests {
             request_id: None,
             payload,
             created_at: chrono::Utc::now(),
+            cause_event_id: None,
+            chain_id: None,
+            chain_depth: None,
+            cause_guessed: None,
         }
     }
 

@@ -85,7 +85,8 @@ pub fn register_jobs(registry: &mut JobRegistry) {
         let payload: FirePayload = context.job.payload_as()?;
         // Boxed: a rule's actions run whole operations, too deep a future
         // to keep on the job's stack.
-        Box::pin(fire(&context.state, payload.run_id))
+        let acting = crate::events::chain::carried(payload.cause.as_deref());
+        crate::access::acting::within(acting, Box::pin(fire(&context.state, payload.run_id)))
             .await
             .map_err(|error| JobError::retry(error.log_category()))
     });
@@ -2273,6 +2274,10 @@ async fn run_view(pool: &PgPool, run_id: Uuid) -> Result<RunView, AppError> {
 #[serde(rename_all = "camelCase")]
 struct FirePayload {
     run_id: Uuid,
+    /// What set the rule off (`events::chain`), as `aw.cause` says it: what
+    /// its actions do carries that on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cause: Option<String>,
 }
 
 /// Records one firing and queues its job. None when this cause already
@@ -2307,11 +2312,15 @@ async fn queue_fire(
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some(run_id) = run_id {
+        let cause = crate::events::chain::current(transaction).await?;
         jobs::enqueue(
             &mut **transaction,
             NewJob::new(FIRE_KIND)
                 .project(rule.organization_id, rule.project_id)
-                .payload(FirePayload { run_id })
+                .payload(FirePayload {
+                    run_id,
+                    cause: Some(cause.setting()),
+                })
                 .unique(format!("automation-run:{run_id}")),
         )
         .await?;
@@ -2824,7 +2833,10 @@ pub async fn on_capacity_window(
                 &mut *transaction,
                 NewJob::new(FIRE_KIND)
                     .project(rule.organization_id, rule.project_id)
-                    .payload(FirePayload { run_id })
+                    .payload(FirePayload {
+                        run_id,
+                        cause: None,
+                    })
                     .unique(format!("automation-run:{run_id}")),
             )
             .await?;

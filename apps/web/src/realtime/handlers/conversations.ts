@@ -79,6 +79,10 @@ const replyRequests: Handler = (event) => {
     // Who is working now, and what waits for an answer, wherever that is shown.
     opAnswers('working_list'),
     opAnswers('request_list'),
+    // Agents that keep waking each other, and what led to what.
+    opAnswers('wake_chain_list'),
+    opAnswers('wake_chain_get'),
+    opAnswers('wake_list'),
     // Whose turn it is to take a task.
     // An open "Why?" for a message here says what became of its request.
     {

@@ -621,7 +621,8 @@ pub struct ReplyReasonView {
     pub because: Option<String>,
     /// Why it wasn't: author, inactive, takes_no_requests, cant_see,
     /// not_working_here, sender_not_allowed, chain_limit, not_addressed,
-    /// only_when_tagged or cooling_down. Worked out from today's settings.
+    /// only_when_tagged, stepped_out or stopped. Worked out from today's
+    /// settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
     /// The request's status when one was made.
@@ -932,6 +933,10 @@ fn skip_words(skip: Skip) -> &'static str {
         Skip::NotAddressed => "the message wasn't for it. Name it to ask it.",
         Skip::OnlyWhenTagged => "it speaks only when named. Name it to ask it.",
         Skip::SteppedOut => "it said this thread isn't for it. Name it to bring it back.",
+        Skip::Stopped => {
+            "someone stopped the agents that kept waking each other here. Write a new message, \
+             or let them go on."
+        }
     }
 }
 
@@ -1002,6 +1007,7 @@ mod tests {
             Skip::NotAddressed,
             Skip::OnlyWhenTagged,
             Skip::SteppedOut,
+            Skip::Stopped,
         ] {
             assert!(skip_words(skip).ends_with('.'));
         }

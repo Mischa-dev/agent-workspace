@@ -336,6 +336,7 @@ async fn told(
             audience: crate::events::Audience::Account(account),
             payload: json!({ "accountId": account, "everywhere": everywhere }),
             actor: Some(by),
+            cause: None,
         },
     )
     .await?;

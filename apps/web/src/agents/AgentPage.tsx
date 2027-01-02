@@ -32,6 +32,7 @@ import {
   showToast,
 } from '../ui'
 import { AgentReach } from './AgentReach'
+import { AgentWakes } from './AgentWakes'
 import { AgentBrain } from './controls/AgentBrain'
 import { AgentConnection } from './controls/AgentConnection'
 import { AgentHistory } from './controls/AgentHistory'
@@ -180,6 +181,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
         </div>
         <div>
           <RecentAsks settings={settings} />
+          {experience.shows('talk.wake_chain') ? <AgentWakes accountId={settings.agent} name={name} /> : null}
           {settings.canEdit ? (
             <>
               <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} />

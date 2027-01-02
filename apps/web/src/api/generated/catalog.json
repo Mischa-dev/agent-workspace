@@ -8128,6 +8128,80 @@
     "title": "Change a view"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "wake_chain_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See what led to this"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "wake_chain_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See agents that keep waking each other"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "reply.retried"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "wake_chain_resume",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Let stopped agents go on"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "reply.stopped"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "wake_chain_stop",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Stop agents waking each other"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "wake_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See what woke an agent"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [

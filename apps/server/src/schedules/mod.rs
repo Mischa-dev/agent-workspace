@@ -87,6 +87,7 @@ pub(crate) async fn changed(
             audience: Audience::Account(account_id),
             payload: serde_json::json!({ "scheduleId": schedule_id }),
             actor: Some(account_id),
+            cause: None,
         },
     )
     .await?;
@@ -165,6 +166,7 @@ async fn due(state: &AppState, job: &DueJob) -> Result<(), JobError> {
                 "thingId": row.thing_id,
             }),
             actor: Some(row.account_id),
+            cause: None,
         },
     )
     .await?;

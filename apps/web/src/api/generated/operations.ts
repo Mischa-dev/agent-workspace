@@ -182,6 +182,8 @@ export type CellStyle = { align?: Align | null; bold?: boolean; color?: string |
 
 export type CellWrite = { cell: string; ifRevision?: number | null; input: string; tab?: string | null }
 
+export type ChainSummary = { chainId: string; goingInCircles: boolean; lastAt: string; startedAt: string; startedBy?: Worker | null; steerIn?: SteerIn | null; stopped?: Stopped | null; turns: Turns[] }
+
 export type ChangeSetView = { actor?: string | null; actorId: string; createdAt: string; id: string; proposalId?: string | null; thingId: string; thingKind: string; touched: unknown; undoable: boolean; undoes?: string | null; undoneBy?: string | null; updatedAt: string; versionFrom: number; versionTo: number }
 
 export type ChangedCellLine = { cell: string; cleared?: boolean; display?: string | null; formula?: string | null; tab: string; value: unknown }
@@ -998,11 +1000,15 @@ export type StatusProjection = { id: string; name: string; semanticCategory: str
 
 export type StatusView = { accountId: string; awayUntil?: string | null; clearAt?: string | null; emoji?: string | null; state?: string | null; text?: string | null; updatedAt: string; workspaceOnly: boolean }
 
+export type SteerIn = { conversationId?: string | null; taskId?: string | null }
+
 export type Step = { arguments: Record<string, unknown>; tool: string; why: string }
 
 export type StepInput = { detail?: string | null; id: string; kind?: string | null; state?: StepState | null; title?: string | null }
 
 export type StepState = "running" | "done" | "failed"
+
+export type Stopped = { at: string; by: Worker }
 
 export type StoredKind = SpaceKind
 
@@ -1100,6 +1106,8 @@ export type TriagedTask = { snoozedUntil?: string | null; status: string; taskId
 
 export type Trigger = { kind: "task_created" } | { kind: "task_matches" } | { kind: "run_finished"; outcomes?: string[] } | { kind: "pull_request_checks_failed" } | ({ contains?: string | null; conversationId?: string | null; kind: "message_posted" }) | ({ every?: number; frequency: string; kind: "schedule"; monthDay?: number | null; time: string; timezone: string; weekdays?: number[] }) | ({ collectionId?: string | null; kind: "record_created" }) | ({ collectionId?: string | null; kind: "record_changed" }) | ({ collectionId: string; filters?: FilterWrite[]; kind: "record_matches"; viewId?: string | null }) | ({ collectionId: string; field: string; filters?: FilterWrite[]; kind: "field_changed"; to?: string[]; viewId?: string | null }) | ({ kind: "page_changed"; pageId?: string | null }) | ({ kind: "sheet_changed"; sheetId?: string | null }) | ({ kind: "whiteboard_changed"; whiteboardId?: string | null }) | ({ artifactId?: string | null; channel?: string | null; kind: "response_received" }) | ({ artifactId?: string | null; channel?: string | null; decisions?: string[]; kind: "response_reviewed" }) | ({ eventType?: string | null; kind: "module_event" }) | ({ kind: "comment_posted"; thingId?: string | null; thingKind?: string | null }) | ({ kind: "proposal_made"; thingId?: string | null; thingKind?: string | null }) | { hookId: string; kind: "incoming_hook" } | ({ kind: "capacity_window"; maxTasks?: number | null; providerAccountId?: string | null })
 
+export type Turns = { account: Worker; turns: number }
+
 export type UnattributedUsageLine = { accountId: string; cost?: number | null; currency?: string | null; inputTokens: number; name?: string | null; outputTokens: number; reports: number }
 
 export type UnreadLine = { conversationId: string; kind: string; name: string; space?: string | null; unread: number }
@@ -1143,6 +1151,8 @@ export type WakeClaim = { at?: string | null; state: string }
 export type WakeDelivery = { at?: string | null; attempts: number; expected: boolean; state: string; status?: number | null }
 
 export type WakeOutcome = { at?: string | null; state: string }
+
+export type WakeStep = { account?: Worker | null; acted: boolean; at: string; becauseOf?: string | null; by?: Worker | null; chainId: string; conversationId?: string | null; conversationKind?: string | null; conversationName?: string | null; eventId: string; excerpt?: string | null; guessed: boolean; hidden: boolean; href?: string | null; messageId?: string | null; reason?: string | null; task?: WorkedTask | null; waiting: boolean }
 
 export type WakeView = { account: WakeAccount; askedBy?: WakeAccount | null; at: string; claim: WakeClaim; delivery: WakeDelivery; eventId: string; kind: string; outcome: WakeOutcome }
 
@@ -3314,6 +3324,26 @@ export type ViewUpdateInput = { config?: unknown; expectedVersion?: number | nul
 
 export type ViewUpdateOutput = { builtin?: string | null; collectionId: string; config: unknown; id: string; listParams?: Record<string, string> | null; name: string; pinPosition?: number | null; pinned: boolean; position: number; shared: boolean; type: string; version: number }
 
+export type WakeChainGetInput = { chainId?: string | null; messageId?: string | null }
+
+export type WakeChainGetOutput = { chain?: ChainSummary | null; cut: boolean; guessed: boolean; known: boolean; ledHere: string[]; steps: WakeStep[] }
+
+export type WakeChainListInput = { conversationId: string }
+
+export type WakeChainListOutput = { chains: ChainSummary[] }
+
+export type WakeChainResumeInput = { chainId: string; conversationId?: string | null; taskId?: string | null }
+
+export type WakeChainResumeOutput = { asked: number }
+
+export type WakeChainStopInput = { chainId: string; conversationId?: string | null; taskId?: string | null }
+
+export type WakeChainStopOutput = { stoppedRequestIds: string[] }
+
+export type WakeListInput = { agent: string; limit?: number | null }
+
+export type WakeListOutput = { wakes: WakeStep[] }
+
 export type WhiteboardAskInput = { accountId: string; elementIds: string[]; question: string; whiteboardId: string }
 
 export type WhiteboardAskOutput = { conversationId: string; fileId: string; messageId: string; threadId: string }
@@ -3991,6 +4021,11 @@ export type Operations = {
   view_list: { input: ViewListInput; output: ViewListOutput }
   view_pin: { input: ViewPinInput; output: ViewPinOutput }
   view_update: { input: ViewUpdateInput; output: ViewUpdateOutput }
+  wake_chain_get: { input: WakeChainGetInput; output: WakeChainGetOutput }
+  wake_chain_list: { input: WakeChainListInput; output: WakeChainListOutput }
+  wake_chain_resume: { input: WakeChainResumeInput; output: WakeChainResumeOutput }
+  wake_chain_stop: { input: WakeChainStopInput; output: WakeChainStopOutput }
+  wake_list: { input: WakeListInput; output: WakeListOutput }
   whiteboard_ask: { input: WhiteboardAskInput; output: WhiteboardAskOutput }
   whiteboard_create: { input: WhiteboardCreateInput; output: WhiteboardCreateOutput }
   whiteboard_delete: { input: WhiteboardDeleteInput; output: WhiteboardDeleteOutput }

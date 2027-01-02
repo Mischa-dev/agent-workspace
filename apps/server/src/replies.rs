@@ -16,6 +16,7 @@
 
 pub mod agents;
 pub mod asker;
+mod chains;
 pub(crate) mod live;
 pub mod ops;
 pub(crate) mod place;
@@ -38,7 +39,10 @@ use crate::{
     AppState,
     conversations::{ActorView, enqueue_event, lock_seen_conversation_for},
     error::AppError,
-    events::notice::{Notice, ReplyRequestsUpdatedPayload},
+    events::{
+        chain,
+        notice::{Notice, ReplyRequestsUpdatedPayload},
+    },
     policy::Action,
 };
 
@@ -292,6 +296,10 @@ async fn shape_of(
         just_answered,
         everyone_hears,
         on_a_taken_task,
+        stopped: {
+            let cause = chain::current(&mut *connection).await?;
+            chain::stopped(connection, cause.chain).await?
+        },
     })
 }
 
@@ -716,7 +724,12 @@ pub(crate) async fn explain(
             .is_none_or(|remaining| remaining > 0);
         (depth == 0, turns_left && depth < limits.max_chain_depth)
     };
-    let shape = shape_of(&mut *connection, message, place, fresh, within_limits).await?;
+    let mut shape = shape_of(&mut *connection, message, place, fresh, within_limits).await?;
+    // The message's own chain, not the one of whoever asks about it.
+    shape.stopped = match chain::of_message(&mut *connection, message.message_id).await? {
+        Some(cause) => chain::stopped(&mut *connection, cause.chain).await?,
+        None => false,
+    };
     Ok(candidates(connection, message, place, &[account])
         .await?
         .first()
@@ -1109,6 +1122,35 @@ impl Wakeup {
     }
 }
 
+/// A reply request as its wake tells of it.
+#[derive(FromRow)]
+struct Told {
+    thread_id: Option<Uuid>,
+    message_id: Uuid,
+    generation: i32,
+    follows_request_id: Option<Uuid>,
+    required: bool,
+    while_working: Option<String>,
+    cause_event_id: Option<Uuid>,
+    cause_chain_id: Option<Uuid>,
+    cause_depth: Option<i16>,
+    cause_guessed: Option<bool>,
+}
+
+impl Told {
+    /// What the message it asks about was written in answer to. Kept when it
+    /// was asked: the wake itself may go out later, in the call of whoever
+    /// let go of what it waited behind (`wake_queued`).
+    fn cause(&self) -> Option<chain::Cause> {
+        Some(chain::Cause {
+            event: self.cause_event_id,
+            chain: self.cause_chain_id?,
+            depth: self.cause_depth.unwrap_or(0),
+            guessed: self.cause_guessed.unwrap_or(false),
+        })
+    }
+}
+
 /// Tells the agent what happened to a reply request: one event heard by
 /// that agent alone, which its connections read or are pushed (A2.5).
 pub(crate) async fn wake(
@@ -1119,18 +1161,17 @@ pub(crate) async fn wake(
     request_id: Uuid,
     wakeup: Wakeup,
 ) -> Result<(), AppError> {
-    let Some((thread_id, message_id, generation, follows, required, while_working)) =
-        sqlx::query_as::<_, (Option<Uuid>, Uuid, i32, Option<Uuid>, bool, Option<String>)>(
-            "UPDATE reply_requests \
-             SET woken_at = CASE WHEN $2 THEN now() ELSE woken_at END \
-             WHERE id = $1 \
-             RETURNING thread_id, message_id, generation, follows_request_id, required, \
-                       while_working",
-        )
-        .bind(request_id)
-        .bind(wakeup != Wakeup::Cancelled)
-        .fetch_optional(&mut **transaction)
-        .await?
+    let Some(told) = sqlx::query_as::<_, Told>(
+        "UPDATE reply_requests \
+         SET woken_at = CASE WHEN $2 THEN now() ELSE woken_at END \
+         WHERE id = $1 \
+         RETURNING thread_id, message_id, generation, follows_request_id, required, \
+                   while_working, cause_event_id, cause_chain_id, cause_depth, cause_guessed",
+    )
+    .bind(request_id)
+    .bind(wakeup != Wakeup::Cancelled)
+    .fetch_optional(&mut **transaction)
+    .await?
     else {
         return Ok(());
     };
@@ -1142,17 +1183,18 @@ pub(crate) async fn wake(
             "reply_request",
             request_id,
         )
-        .access_thing(thread_id.unwrap_or(conversation_id))
+        .access_thing(told.thread_id.unwrap_or(conversation_id))
         .audience(crate::events::Audience::Account(agent_actor_id))
+        .cause(told.cause())
         .payload(serde_json::json!({
             "replyRequestId": request_id,
             "conversationId": conversation_id,
-            "threadId": thread_id,
-            "messageId": message_id,
-            "generation": generation,
-            "followsRequestId": follows,
-            "required": required,
-            "whileWorking": while_working.filter(|_| wakeup == Wakeup::FollowUp),
+            "threadId": told.thread_id,
+            "messageId": told.message_id,
+            "generation": told.generation,
+            "followsRequestId": told.follows_request_id,
+            "required": told.required,
+            "whileWorking": told.while_working.filter(|_| wakeup == Wakeup::FollowUp),
         })),
     )
     .await?;
@@ -1865,6 +1907,7 @@ pub(crate) async fn continue_conversation_in(
             just_answered: false,
             everyone_hears: true,
             on_a_taken_task: false,
+            stopped: false,
         };
         decide_and_ask(transaction, &message, shape, 0).await?;
     }
@@ -2060,7 +2103,10 @@ pub(crate) async fn retry_request_in(
             -- A2.10: asked again, it has a new window to pick it up in.
             unresponsive_at = NULL,
             claim_due_at = CASE WHEN request.required
-                THEN now() + make_interval(secs => $2) END
+                THEN now() + make_interval(secs => $2) END,
+            -- Whoever asks again is what wakes it now (AWD-394).
+            cause_event_id = DEFAULT, cause_chain_id = DEFAULT, cause_depth = DEFAULT,
+            cause_guessed = DEFAULT
         FROM messages message
         WHERE request.id = $1
           AND (request.status IN ('expired', 'released', 'cancelled')
