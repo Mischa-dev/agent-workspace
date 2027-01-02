@@ -50,6 +50,9 @@ an open source licence.
   Features, you pin an agent at the top of Messages and it opens as its own
   place: its chat, side chats, what it is doing and has done, and the views it
   adds. It is off to begin with, in workspaces that exist already too.
+  An agent that runs on a machine of its own can show it there too: what it
+  keeps running, what needs a look, and what it changed with how to undo it.
+  Only the agent and the people who manage it see that.
 - **Questions and approvals work with Runs off.** An agent can ask, and hand
   in work to be checked, wherever Messages is on. They were part of Runs, so a
   workspace that had Runs off refused them. In a role's permissions they are
