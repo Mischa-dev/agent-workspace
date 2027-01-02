@@ -810,7 +810,11 @@ mod tests {
         assert!(validate_views(&many).is_err());
         // Each is allowed alone, but together they pass what the table takes.
         let long = (0..MAX_VIEWS)
-            .map(|i| link(&format!("v{i}"), &format!("/{}", "x".repeat(900))))
+            .map(|i| AgentHomeView {
+                label: "🦀".repeat(60),
+                icon: Some("i".repeat(40)),
+                ..link(&format!("v{i:0>39}"), &format!("/{}", "x".repeat(499)))
+            })
             .collect::<Vec<_>>();
         assert!(validate_views(&long[..1]).is_ok());
         assert!(validate_views(&long).is_err());
