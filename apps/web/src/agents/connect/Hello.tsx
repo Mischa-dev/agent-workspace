@@ -34,10 +34,14 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
     ...opQuery('agent_settings_get', { agent: added.accountId }, { workspaceId }),
     refetchInterval: ({ state: { data } }) => (helloStage(data) === 'done' ? false : 2000),
   })
+  // Its start call was saved and no hello has gone out since: what proved the
+  // call before says nothing about the one saved now.
+  const [unasked, setUnasked] = useState(false)
   const askAgain = useOp('agent_hello_ask', {
     workspaceId,
     invalidates: ['agent_settings_get'],
     onSuccess: (asked) => {
+      setUnasked(false)
       setHello(asked)
       setSince(Date.now())
     },
@@ -50,10 +54,14 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
       setSince(Date.now())
     },
   })
-  const stage = helloStage(settings.data)
+  const reached = helloStage(settings.data)
   const [changing, setChanging] = useState(false)
   const startCall = settings.data?.runsOn?.startCall
-  const asksCall = Boolean(startCall) && (stage === 'calling' || changing)
+  // One moved here brings the address of where it ran before: ask about it
+  // once it has signed in, whatever the old address answered by then.
+  if (reached === 'signing_in' && startCall?.set && !changing) setChanging(true)
+  const asksCall = Boolean(startCall) && reached !== 'signing_in' && (reached === 'calling' || changing)
+  const stage = asksCall ? 'calling' : reached === 'done' && (unasked || askAgain.isPending) ? 'starting' : reached
   // One that was set before is changed, not added to.
   const connections = useQuery({ ...opQuery('connection_list', { account: added.accountId }, { workspaceId }), enabled: asksCall, retry: false })
   const told = useRef(false)
@@ -74,6 +82,7 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
   const wrote = hello && said.data ? wroteInstead(said.data.messages, added.accountId, hello.messageId) : null
   const holdUp = settings.data ? whatHoldsItUp(settings.data, { waitedMs, linkEndsAt: link?.expiresAt ?? null, now, wrote }) : null
   const failure = askAgain.error ?? relink.error
+  const offersHello = !changing && (holdUp?.fix === 'ask_again' || holdUp?.fix === 'start_call')
   return (
     <li className="aw-hello" data-part="agent-hello" data-stage={stage}>
       <div className="aw-hello__head">
@@ -115,7 +124,10 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
               accountId={added.accountId}
               call={connections.data.connections.find((connection) => connection.webhookShape === 'call' && connection.webhookUrl)}
               onClose={changing ? () => setChanging(false) : undefined}
-              onSaved={() => askAgain.mutate({ agent: added.accountId })}
+              onSaved={() => {
+                setUnasked(true)
+                askAgain.mutate({ agent: added.accountId })
+              }}
               plain
             />
           ) : connections.isError ? (
@@ -159,7 +171,20 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
           {holdUp.words}
         </Banner>
       ) : null}
-      {failure ? <Banner tone="danger">{`That didn’t go through. ${describeError(failure).message}`}</Banner> : null}
+      {failure ? (
+        <Banner
+          action={
+            askAgain.error && !offersHello ? (
+              <Button onClick={() => askAgain.mutate({ agent: added.accountId })} size="sm">
+                Say hello again
+              </Button>
+            ) : undefined
+          }
+          tone="danger"
+        >
+          {`That didn’t go through. ${describeError(failure).message}`}
+        </Banner>
+      ) : null}
       {settings.isError ? (
         <Banner onRetry={() => void settings.refetch()} tone="warning">
           {`We can’t tell yet whether it’s there. ${describeError(settings.error).message}`}

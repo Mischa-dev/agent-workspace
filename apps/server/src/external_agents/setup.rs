@@ -232,6 +232,11 @@ pub(super) async fn start_call(
                      AND made.delivered_at >= hello.asked_at
                      AND made.delivered_at - make_interval(secs => COALESCE(made.elapsed_ms, 0) / 1000.0)
                          <= hello.answered_at
+                     -- A new address always comes with its secret: a call
+                     -- from before that went to the one it replaced.
+                     AND made.delivered_at - make_interval(secs => COALESCE(made.elapsed_ms, 0) / 1000.0)
+                         >= (SELECT secret.created_at FROM connection_signing_secrets secret
+                             WHERE secret.connection_id = call.id AND secret.state = 'active')
                ),
                COALESCE(call.last_error, call.disabled_reason)
         FROM agent_connections call
@@ -344,12 +349,19 @@ pub(crate) async fn runs_on(
         return Ok(runs_on);
     }
     runs_on.start_call = start_call(connection, workspace_id, account_id).await?;
-    // The sign-in it used last, by the name it was made with.
+    // The sign-in it used last, by the name it was made with. One made by
+    // signing in through the app goes by the app's own name.
     let sign_in = sqlx::query_as::<_, (String, bool)>(
-        "SELECT client_name, COALESCE(last_used_at > now() - interval '10 minutes', false) \
-         FROM account_credentials \
-         WHERE actor_id = $1 AND status = 'active' AND last_used_at IS NOT NULL \
-         ORDER BY last_used_at DESC LIMIT 1",
+        "SELECT COALESCE(( \
+                    SELECT client.client_name FROM mcp_oauth_grants signed \
+                    JOIN mcp_oauth_clients client ON client.id = signed.client_id \
+                    WHERE signed.backing_credential_id = credential.id LIMIT 1 \
+                ), credential.client_name), \
+                COALESCE(credential.last_used_at > now() - interval '10 minutes', false) \
+         FROM account_credentials credential \
+         WHERE credential.actor_id = $1 AND credential.status = 'active' \
+           AND credential.last_used_at IS NOT NULL \
+         ORDER BY credential.last_used_at DESC LIMIT 1",
     )
     .bind(account_id)
     .fetch_optional(connection)

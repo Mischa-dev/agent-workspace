@@ -1092,6 +1092,30 @@ async fn an_app_that_runs_when_called_is_set_up_when_a_call_started_it() {
     answer_all(&world, &token, &session).await;
     let on = runs_on(&world, rook.actor).await;
     assert_eq!(on["startCall"]["proven"], true, "{on}");
+
+    // Another address: what the old one proved doesn't count for it, not
+    // even once it has taken a call nobody answered.
+    let (status, changed) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "webhookUrl": "https://elsewhere.example.test/run",
+            "startCall": { "secret": TOKEN },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let (elsewhere, received) = receiver(StatusCode::OK, None).await;
+    let state = point_at(&world, connection, &elsewhere).await;
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["startCall"]["proven"], false, "{on}");
+    let more = json!({ "version": 1, "nodes": [{ "type": "text", "text": "Still there?" }] });
+    post(&world, dm, "after-move", more).await;
+    push(&state, &world, connection).await;
+    assert!(!received.lock().expect("lock").is_empty());
+    let on = runs_on(&world, rook.actor).await;
+    assert_eq!(on["startCall"]["proven"], false, "{on}");
     world.finish().await;
 }
 

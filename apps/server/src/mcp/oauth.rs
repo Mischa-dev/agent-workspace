@@ -1585,6 +1585,9 @@ pub async fn resolve_access_token(
         let scopes = agent_grant_scopes(connection_scopes, &row.scopes);
         sqlx::query("UPDATE external_agent_connections SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')")
             .bind(connection_id).execute(crate::db::scoped(&state.pool)).await?;
+        // Where the agent runs is read from the sign-in it used last.
+        sqlx::query("UPDATE account_credentials SET last_used_at = now(), updated_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')")
+            .bind(backing_credential_id).execute(crate::db::scoped(&state.pool)).await?;
         return Ok(Some(McpPrincipal {
             credential_id: backing_credential_id,
             mcp_credential_id: Some(backing_credential_id),
