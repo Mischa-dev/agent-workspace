@@ -27,6 +27,8 @@ an open source licence.
   in work to be checked, wherever Messages is on. They were part of Runs, so a
   workspace that had Runs off refused them. In a role's permissions they are
   now listed under Messages.
+- **Tasks don't need a repository to be ready.** In a project with no
+  repository, a task no longer counts as not ready for agents for lack of one.
 - **One Features page.** Settings › Modules and Settings › Layout are now one
   page, Settings › Features: a switch for each feature, with the smaller parts
   of it (milestones under Tasks, say) folded beneath. Presets, words and your
