@@ -63,7 +63,7 @@ async fn a_server_with_no_outside_service_does_everything_a_person_starts_with()
                 "loginName": "offline",
                 "password": "a long offline password",
             },
-            "workspace": { "name": "Closed Network", "shape": "small_team" },
+            "workspace": { "name": "Closed Network", "shape": "shapes.team" },
         }),
     )
     .await;

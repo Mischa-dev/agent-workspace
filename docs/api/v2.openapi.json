@@ -172577,7 +172577,7 @@
         },
         "summary": "Withdraw a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "change"
       }
@@ -173273,7 +173273,7 @@
         },
         "summary": "Ask someone something",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "create"
       }
@@ -173659,7 +173659,7 @@
         },
         "summary": "Read a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "describe"
       }
@@ -174048,7 +174048,7 @@
         },
         "summary": "List requests",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "query"
       }
@@ -174666,7 +174666,7 @@
         },
         "summary": "Answer a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "change"
       }
@@ -252731,7 +252731,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_shape_set": {
       "post": {
-        "description": "Give the workspace a shape: Friends (just chat), Team (everything), Just me and my agents, Documents, or Blank (chat only, nothing made). It turns modules on and off, sets the starting layout and its words, and adds starter channels and pages; it never deletes anything, and a module turned off is hidden, not removed. Pass preview: true to see what it would do first. Needs \"Manage modules\" where it acts.",
+        "description": "Give the workspace a shape: Team (chat, tasks, pages and agents), Just me and my agents (the same, for one person), Friends (just chat), Documents, or Blank (chat only, nothing made). It turns modules on and off, sets the starting layout and its words, and adds starter channels and pages; it never deletes anything, and a module turned off is hidden, not removed. Pass preview: true to see what it would do first. Needs \"Manage modules\" where it acts.",
         "operationId": "workspace_shape_set",
         "parameters": [
           {

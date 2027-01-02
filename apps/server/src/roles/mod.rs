@@ -899,6 +899,12 @@ pub(crate) enum Auditor<'a> {
         principal: &'a AuthenticatedActor,
     },
     App(&'a McpPrincipal),
+    /// The server itself, making a workspace for an account that has no
+    /// session yet: `bootstrap-admin` and a sign-up.
+    Server {
+        account: Uuid,
+        authentication_class: &'static str,
+    },
     /// An operation (K2.17): the row names the role action, with the
     /// columns of the edge the call came by; the operation then says it
     /// wrote its own audit row.
@@ -938,6 +944,28 @@ impl Auditor<'_> {
                     target_id,
                     metadata,
                 )
+                .await?;
+                Ok(())
+            }
+            Self::Server {
+                account,
+                authentication_class,
+            } => {
+                sqlx::query(
+                    "INSERT INTO audit_events \
+                         (id, actor_id, organization_id, authentication_class, action, \
+                          target_kind, target_id, outcome, metadata) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'succeeded', $8)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(account)
+                .bind(organization_id)
+                .bind(authentication_class)
+                .bind(action)
+                .bind(target_kind)
+                .bind(target_id)
+                .bind(metadata)
+                .execute(&mut **transaction)
                 .await?;
                 Ok(())
             }

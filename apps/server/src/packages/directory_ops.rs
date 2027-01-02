@@ -400,8 +400,9 @@ impl Operation for WorkspaceShapeSet {
     const PREVIEW: bool = true;
     const AUTOMATION: bool = false;
     const TITLE: &'static str = "Change what the workspace is for";
-    const DESCRIPTION: &'static str = "Give the workspace a shape: Friends (just chat), Team \
-        (everything), Just me and my agents, Documents, or Blank (chat only, nothing made). It \
+    const DESCRIPTION: &'static str = "Give the workspace a shape: Team (chat, tasks, pages \
+        and agents), Just me and my agents (the same, for one person), Friends (just chat), \
+        Documents, or Blank (chat only, nothing made). It \
         turns modules on and off, sets the starting layout and its words, and adds starter \
         channels and pages; it never deletes anything, and a module turned off is hidden, not \
         removed. Pass preview: true to see what it would do first.";
