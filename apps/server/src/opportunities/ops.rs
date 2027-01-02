@@ -135,12 +135,37 @@ fn confidence_of(value: f32) -> Result<f32, OpError> {
 fn data_of(value: serde_json::Value) -> Result<serde_json::Value, OpError> {
     let size = serde_json::to_vec(&value).map_or(usize::MAX, |bytes| bytes.len());
     if !value.is_object() || size > MAX_DATA_BYTES {
-        return Err(invalid(
-            "data",
-            "data is an object of at most 8 KB: keep anything bigger in a page and link it.",
-        ));
+        return Err(data_too_big());
     }
     Ok(value)
+}
+
+/// `data` fits as the table measures it: the text of a jsonb has spaces
+/// and written-out numbers, so it can be longer than what was sent.
+async fn data_fits(
+    connection: &mut PgConnection,
+    data: Option<&serde_json::Value>,
+) -> Result<(), OpError> {
+    let Some(data) = data else {
+        return Ok(());
+    };
+    let size = sqlx::query_scalar::<_, i32>("SELECT octet_length($1::jsonb::text)")
+        .bind(data)
+        .fetch_one(connection)
+        .await
+        .map_err(AppError::from)?;
+    if usize::try_from(size).is_ok_and(|size| size <= MAX_DATA_BYTES) {
+        Ok(())
+    } else {
+        Err(data_too_big())
+    }
+}
+
+fn data_too_big() -> OpError {
+    invalid(
+        "data",
+        "data is an object of at most 8 KB: keep anything bigger in a page and link it.",
+    )
 }
 
 // What one is about, as written.
@@ -528,6 +553,7 @@ impl Operation for OpportunityRecord {
         };
         let viewer = call.account_id();
         let tx = call.tx().await?;
+        data_fits(tx, Some(&new.data)).await?;
         super::insert(tx, &new).await?;
         let row = read_back(tx, new.id, viewer).await?;
         super::announce(tx, &row, &catalog::OPPORTUNITY_RECORDED, &[], Some(viewer)).await?;
@@ -801,7 +827,8 @@ impl Operation for OpportunityList {
             include_closed: input.include_closed,
             ready_only: input.ready,
         };
-        let rows = super::list(tx, viewer, &filter, paging.fetch(), paging.offset).await?;
+        let bound = crate::replies::asker::read_bound(tx, viewer).await?;
+        let rows = super::list(tx, viewer, bound, &filter, paging.fetch(), paging.offset).await?;
         let (rows, next_cursor) = paging.page(rows);
         Ok(OpportunityListOutput {
             opportunities: rows.into_iter().map(view).collect(),
@@ -890,7 +917,8 @@ pub struct OpportunityUpdateInput {
     /// off every agenda.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<String>,
-    /// Kept from the rest of the space.
+    /// Kept from the rest of the space. Only who wrote it down and who it
+    /// is for may change this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
     /// RFC 3339; "" stops waiting on a time.
@@ -1000,22 +1028,24 @@ impl Operation for OpportunityUpdate {
         check_version(&current, input.expected_version)?;
         let viewer = call.account_id();
         // Anyone who changes tasks here may move a shared one on, but not
-        // hide it from everybody else.
+        // hide it from everybody else. Its holder alone isn't enough: anyone
+        // may put it on their own agenda first.
         if input
             .private
             .is_some_and(|private| private != current.private)
-            && !current.audience().contains(&viewer)
+            && current.created_by_actor_id != viewer
+            && current.for_account_id != Some(viewer)
         {
             return Err(OpError::Denied {
                 reason: DenyReason::Rule,
                 message: Cow::Borrowed(
-                    "Only who noticed it, whose agenda it is on and who it is for choose \
-                     whether it is private.",
+                    "Only who wrote it down and who it is for choose whether it is private.",
                 ),
             });
         }
         let space = current.space_id;
         let tx = call.tx().await?;
+        data_fits(tx, data.as_ref()).await?;
         let holder = match input.holder.as_deref().map(str::trim) {
             Some(none) if none.eq_ignore_ascii_case("none") => Some(None),
             Some(holder) => Some(Some(account_in(tx, space, viewer, "holder", holder).await?)),

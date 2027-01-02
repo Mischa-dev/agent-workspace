@@ -145371,7 +145371,7 @@
                     ]
                   },
                   "private": {
-                    "description": "Kept from the rest of the space.",
+                    "description": "Kept from the rest of the space. Only who wrote it down and who it\nis for may change this.",
                     "type": [
                       "boolean",
                       "null"

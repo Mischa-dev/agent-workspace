@@ -228,6 +228,31 @@ async fn only_its_own_people_hide_a_shared_one() {
     )
     .await;
     assert_eq!(ok(&moved)["stage"], "checked");
+    // Nor by taking it over first.
+    let taken = op(
+        &world,
+        "mara",
+        "opportunity_update",
+        json!({"opportunityId": id, "holder": "me"}),
+    )
+    .await;
+    assert_eq!(ok(&taken)["holderId"], json!(world.people["mara"].actor));
+    let refused = op(
+        &world,
+        "mara",
+        "opportunity_update",
+        json!({"opportunityId": id, "private": true}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    let back = op(
+        &world,
+        "rook",
+        "opportunity_update",
+        json!({"opportunityId": id, "holder": "me"}),
+    )
+    .await;
+    ok(&back);
     let hidden = op(
         &world,
         "rook",
@@ -477,5 +502,112 @@ async fn waits_end_and_open_ones_expire() {
     assert_eq!(due, vec![Some(world.agents["rook"].actor)]);
     let heard = heard(&world, "rook").await;
     assert!(heard.contains("opportunity.due"), "{heard}");
+    world.finish().await;
+}
+
+/// An agent held to who asked for the work (K1.25) finds only what that
+/// person could: not in the list, not by id, and not by changing it.
+#[tokio::test]
+async fn an_agent_held_to_its_requester_finds_only_what_they_may_see() {
+    let Some(world) = world("opp_requester").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let taught = op(
+        &world,
+        "lena",
+        "opportunity_teach",
+        json!({"spaceId": work, "holder": "@rook", "title": "Lena's private idea"}),
+    )
+    .await;
+    let taught = ok(&taught)["id"].as_str().expect("id").to_owned();
+    let shared = op(
+        &world,
+        "rook",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "A shared idea"}),
+    )
+    .await;
+    let shared = ok(&shared)["id"].as_str().expect("id").to_owned();
+    let own = op(&world, "rook", "opportunity_list", json!({"spaceId": work})).await;
+    assert!(ids(&own).contains(&taught), "{own}");
+
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(&work)
+    .bind(world.agents["rook"].actor)
+    .execute(world.pool())
+    .await
+    .expect("rook's role is held to its requester");
+    let run = op(
+        &world,
+        "rook",
+        "run_create",
+        json!({"spaceId": work, "title": "For Mara", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    let run = ok(&run)["run"]["runId"].as_str().expect("run").to_owned();
+    sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+        .bind(&run)
+        .bind(world.people["mara"].actor)
+        .execute(world.pool())
+        .await
+        .expect("Mara asked for it");
+    let context = json!({"runId": run});
+    let list = op(
+        &world,
+        "rook",
+        "opportunity_list",
+        json!({"spaceId": work, "context": context}),
+    )
+    .await;
+    assert_eq!(ids(&list), vec![shared], "{list}");
+    for (name, input) in [
+        ("opportunity_get", json!({})),
+        ("opportunity_update", json!({"stage": "checked"})),
+        ("opportunity_respond", json!({"note": "Seen"})),
+        ("opportunity_promote", json!({})),
+    ] {
+        let mut input = input;
+        input["opportunityId"] = json!(taught);
+        input["context"] = context.clone();
+        let answer = op(&world, "rook", name, input).await;
+        assert_eq!(answer["outcome"], "not_found", "{name}: {answer}");
+        assert!(!answer.to_string().contains("private idea"), "{answer}");
+    }
+    world.finish().await;
+}
+
+/// Data is measured as the table keeps it, so what it won't take is
+/// refused with the reason instead of failing.
+#[tokio::test]
+async fn data_too_big_as_kept_is_refused() {
+    let Some(world) = world("opp_data").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    // Each comma gains a space in the table: under 8 KB sent, over it kept.
+    let data = json!({"list": vec![1; 3500]});
+    assert!(data.to_string().len() < 8192);
+    let input = json!({"spaceId": work, "title": "Counts", "data": data});
+    let refused = op(&world, "rook", "opportunity_record", input).await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    let small = op(
+        &world,
+        "rook",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Counts"}),
+    )
+    .await;
+    let refused = op(
+        &world,
+        "rook",
+        "opportunity_update",
+        json!({"opportunityId": ok(&small)["id"], "data": data}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     world.finish().await;
 }

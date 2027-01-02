@@ -321,9 +321,12 @@ pub struct Filter {
 }
 
 /// A space's opportunities `viewer` may see, most recently changed first.
+/// When the call is held to who asked for it (K1.25), `bound` is that
+/// account, and must be able to see each one too.
 pub async fn list(
     connection: &mut PgConnection,
     viewer: Uuid,
+    bound: Option<Uuid>,
     filter: &Filter,
     limit: i64,
     offset: i64,
@@ -337,6 +340,7 @@ pub async fn list(
            AND ($6::text IS NULL OR o.origin = $6) \
            AND ($7 OR o.closed_at IS NULL OR cardinality($3::text[]) > 0) \
            AND (NOT $8 OR o.wait_until IS NULL OR o.wait_until <= now()) \
+           AND ($11::uuid IS NULL OR opportunity_open_to(o, $11)) \
          ORDER BY o.updated_at DESC, o.id DESC LIMIT $9 OFFSET $10"
     ))
     .bind(filter.space_id)
@@ -349,6 +353,7 @@ pub async fn list(
     .bind(filter.ready_only)
     .bind(limit)
     .bind(offset)
+    .bind(bound)
     .fetch_all(connection)
     .await?)
 }
@@ -444,7 +449,8 @@ pub async fn announce(
 }
 
 /// [`announce`], and also tell `also` (who heard of it before a change
-/// that hid it from them), once each.
+/// that hid it from them). Each audience is told once; an account can still
+/// hear twice, as itself and as one of the space, when `private` changes.
 pub async fn announce_to(
     connection: &mut PgConnection,
     row: &Row,
