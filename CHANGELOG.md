@@ -22,6 +22,8 @@ an open source licence.
   have their own agent (`docs/grok-bot.md`).
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
+- **Save stays in view on a phone.** Tapping a formatting button under a long
+  task description no longer jumps the page and hides Save.
 - **One Features page.** Settings › Modules and Settings › Layout are now one
   page, Settings › Features: a switch for each feature, with the smaller parts
   of it (milestones under Tasks, say) folded beneath. Turning on one that needs
