@@ -87,6 +87,10 @@ DEFAULTS = {
     ),
 }
 
+# The longest a build is tried on the live data, and a restart waited for.
+TRY_SECONDS = 3600
+RESTART_SECONDS = 300
+
 
 class Problem(Exception):
     """Something that stops this, in words a person can read on the card."""
@@ -334,21 +338,22 @@ class Github:
             # Somebody put another branch live by hand, or main moved back.
             raise NotYet(f"{commit[:7]} doesn't follow the version that runs now")
         pages = (compared["total_commits"] + 99) // 100
-        commits = list(compared["commits"])
-        for page in range(2, min(pages, 20) + 1):
-            commits += self.get(f"compare/{running}...{commit}?per_page=100&page={page}")["commits"]
-        changes = [
-            {"commit": each["sha"], "title": title_of(each["commit"]["message"])}
-            for each in reversed(commits)
-        ]
-        # A merge says what its commits were for, so where there are merges
-        # only they are listed.
-        merges = [
-            change
-            for change, each in zip(changes, reversed(commits))
-            if len(each.get("parents", [])) > 1
-        ]
-        return merges or changes, compared["html_url"]
+        commits = {each["sha"]: each for each in compared["commits"]}
+        for page in range(2, pages + 1):
+            more = self.get(f"compare/{running}...{commit}?per_page=100&page={page}")["commits"]
+            commits.update({each["sha"]: each for each in more})
+        if len(commits) != compared["total_commits"]:
+            # A card that leaves something out asks for a yes to less than goes live.
+            raise Problem(f"The code host didn't name every commit up to {commit[:7]}.")
+        # What landed on the branch, newest first: from each commit to its
+        # first parent, back to the version that runs. A merge stands for the
+        # commits it brought, and one that landed without a merge is there too.
+        changes = []
+        each = commits.get(commit)
+        while each:
+            changes.append({"commit": each["sha"], "title": title_of(each["commit"]["message"])})
+            each = commits.get(each["parents"][0]["sha"]) if each["parents"] else None
+        return changes, compared["html_url"]
 
     def fetch(self, artifact, into):
         bundle = into / "artifact.zip"
@@ -514,17 +519,20 @@ class Updater:
         measured and, when it can't go, why."""
         facts = {"pending": 0, "unknown": 0, "changed": 0}
         why = None
-        answer = self.app(release, "server-update", "facts")
-        if answer.returncode:
-            why = f"It doesn't start on this server: {tail(answer.stderr)}"
-        else:
-            facts = json.loads(answer.stdout.strip().splitlines()[-1])
-            if facts["commit"] != release.name:
-                why = "The server in the build was made from another commit."
+        try:
+            answer = self.app(release, "server-update", "facts")
+            if answer.returncode:
+                why = f"It doesn't start on this server: {tail(answer.stderr)}"
             else:
-                tried = self.app(release, "preflight", seconds=3600)
-                if tried.returncode or facts["unknown"] or facts["changed"]:
-                    why = tail(tried.stdout + tried.stderr) or "Its own checks failed."
+                facts = json.loads(answer.stdout.strip().splitlines()[-1])
+                if facts["commit"] != release.name:
+                    why = "The server in the build was made from another commit."
+                else:
+                    tried = self.app(release, "preflight", seconds=TRY_SECONDS)
+                    if tried.returncode or facts["unknown"] or facts["changed"]:
+                        why = tail(tried.stdout + tried.stderr) or "Its own checks failed."
+        except subprocess.TimeoutExpired as slow:
+            why = f"Trying it didn't finish within {int(slow.timeout) // 60} minutes."
         return {
             "checks": checks,
             "migrations": facts["pending"],
@@ -665,7 +673,13 @@ class Updater:
         sync_folder(self.install)
 
     def restart(self):
-        answer = self.run(self.command("UPDATER_RESTART"), 300)
+        """Whether it worked is for the health check to say, so a command that
+        fails or hangs is only noted: the check, and going back, still come."""
+        try:
+            answer = self.run(self.command("UPDATER_RESTART"), RESTART_SECONDS)
+        except subprocess.TimeoutExpired:
+            log(f"The restart command didn't finish within {RESTART_SECONDS} seconds.")
+            return
         if answer.returncode:
             log(f"The restart command failed: {tail(answer.stderr)}")
 
@@ -824,7 +838,15 @@ class Updater:
             self.offer(running)
         except NotYet as nothing:
             log(f"Nothing to offer: {nothing}.")
-        except (Problem, OSError, KeyError, ValueError, tarfile.TarError, zipfile.BadZipFile) as why:
+        except (
+            Problem,
+            OSError,
+            KeyError,
+            ValueError,
+            subprocess.TimeoutExpired,
+            tarfile.TarError,
+            zipfile.BadZipFile,
+        ) as why:
             # A build that waits may still have been said yes to.
             log(f"Couldn't offer a build: {why}")
         said = self.say("next", "--safe-ones-go", self.safe_ones_go, "--running", running)

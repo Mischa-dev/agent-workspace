@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -17,6 +18,8 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
+import urllib.parse
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,7 +34,7 @@ OLD, NEW, NEWER = "a" * 40, "b" * 40, "c" * 40
 # The app as the updater meets it: `world.json` holds what its database would.
 # A build is a folder whose build.json says how it behaves.
 FAKE = r'''
-import json, sys, pathlib
+import json, sys, pathlib, time
 world_file = pathlib.Path(sys.argv[1]); what = sys.argv[2]
 world = json.loads(world_file.read_text())
 def save(): world_file.write_text(json.dumps(world))
@@ -42,7 +45,9 @@ if what == "restart":
     world["log"].append("restart " + release.name[:1])
     if not build(release).get("stops_before_database"):
         world["database"] = sorted(set(world["database"]) | set(build(release)["migrations"]))
-    save(); sys.exit()
+    save()
+    if build(release).get("hangs_restart"): time.sleep(60)
+    sys.exit()
 if what in ("backup", "check-backup"):
     world["log"].append(what); save()
     if world.get("no_" + what): print("the disk is full", file=sys.stderr); sys.exit(1)
@@ -50,6 +55,7 @@ if what in ("backup", "check-backup"):
 release = pathlib.Path(what); mine = build(release); rest = sys.argv[3:]
 if rest == ["preflight"]:
     world["log"].append("preflight " + release.name[:1]); save()
+    if mine.get("hangs_preflight"): time.sleep(60)
     if mine.get("fails_preflight"): print("ok   fine\nFAIL a migration stops on the live data"); sys.exit(1)
     sys.exit()
 verb = rest[1]
@@ -67,7 +73,7 @@ if verb == "offer":
 if verb == "next" and world.get("busy"):
     answer = {"act": "busy", "updateId": "u1"}
 elif verb == "next" and world.get("approved"):
-    offer = world["offers"][-1]; world["approved"] = False
+    offer = world.get("approves") or world["offers"][-1]; world["approved"] = False
     answer = {"act": "go", "updateId": "u1", "commit": offer["commit"], "digest": world.get("digest") or offer["digest"]}
 if verb == "switch":
     world["measured"] = json.loads(pathlib.Path(option("--file")).read_text())
@@ -286,6 +292,38 @@ class PuttingLive(Host):
         self.assertFalse(offer["measured"]["rehearsed"])
         self.assertEqual(offer["detail"], "FAIL a migration stops on the live data")
 
+    def test_an_approved_build_starts_though_trying_a_newer_one_hangs(self):
+        self.archive(NEW)
+        self.once()
+        approved = self.world()["offers"][0]
+        # The newest one in the folder is the one looked at.
+        self.archive(NEWER, hangs_preflight=True)
+        found = self.incoming / f"agent-workspace-{NEWER}-linux-arm64.tar.gz"
+        os.utime(found, (time.time() + 60, time.time() + 60))
+        self.world(approved=True, approves=approved, log=[])
+        with mock.patch.object(updater, "TRY_SECONDS", 2):
+            world = self.once()
+        offer = world["offers"][1]
+        self.assertEqual(offer["commit"], NEWER)
+        self.assertFalse(offer["measured"]["rehearsed"])
+        self.assertIn("didn't finish", offer["detail"])
+        self.assertEqual(self.live(), NEW)
+        self.assertEqual(world["ended"], ["live", ""])
+
+    def test_a_restart_that_hangs_is_still_checked(self):
+        for ill, outcome, live in ((set(), "live", NEW), ({NEW}, "went_back", OLD)):
+            with self.subTest(outcome=outcome):
+                self.archive(NEW, hangs_restart=True)
+                shutil.rmtree(self.base / "state", ignore_errors=True)
+                self.ill = ill
+                if self.live() == NEW:
+                    self.updater.point_at(self.install / "releases" / OLD)
+                with mock.patch.object(updater, "RESTART_SECONDS", 2):
+                    world = self.approve()
+                self.assertEqual(world["ended"][0], outcome)
+                self.assertEqual(self.live(), live)
+                self.assertFalse((self.base / "state/journal.json").exists())
+
     def test_nothing_starts_while_the_app_is_not_well(self):
         self.archive(NEW)
         self.ill = {OLD}
@@ -405,6 +443,11 @@ class FromGithub(Host):
         self.ahead = "ahead"
         self.run = {"head_sha": NEW, "head_branch": "main", "repository_id": 1, "head_repository_id": 1}
         self.seen = []
+        self.commits = [
+            self.commit("e", "wip", OLD),
+            self.commit(NEW, "Merge pull request #7 from someone/branch\n\nFaster search", OLD, "e"),
+        ]
+        self.total = None
         self.storage = self.serve(self.storage_answers)
         token = self.base / "token"
         token.write_text("for-the-tests\n")
@@ -422,13 +465,22 @@ class FromGithub(Host):
         self.bundle = bundle.getvalue()
         self.digest = hashlib.sha256(self.bundle).hexdigest()
 
+    def commit(self, sha, message, *parents):
+        """As the code host names one; a letter stands for a whole commit."""
+        return {
+            "sha": sha[0] * 40 if len(sha) == 1 else sha,
+            "commit": {"message": message},
+            "parents": [{"sha": each * 40 if len(each) == 1 else each} for each in parents],
+        }
+
     def storage_answers(self, request):
         self.seen.append(("storage", request.headers.get("Authorization")))
         return 200, {}, self.bundle
 
     def github_answers(self, request):
         self.seen.append((request.path, request.headers.get("Authorization")))
-        path = request.path.removeprefix("/repos/someone/app/").partition("?")[0]
+        path, _, query = request.path.removeprefix("/repos/someone/app/").partition("?")
+        page = int(urllib.parse.parse_qs(query).get("page", ["1"])[0])
         if path == "actions/artifacts/7/zip":
             return 302, {"Location": f"{self.storage}/bundle"}, b""
         answer = {
@@ -439,12 +491,9 @@ class FromGithub(Host):
                 {"id": 7, "expired": False, "digest": f"sha256:{self.digest}", "workflow_run": self.run}
             ]},
             f"compare/{OLD}...{NEW}": {
-                "status": self.ahead, "total_commits": 2, "html_url": "https://example.com/compare",
-                "commits": [
-                    {"sha": "e" * 40, "commit": {"message": "wip"}, "parents": [{}]},
-                    {"sha": NEW, "parents": [{}, {}], "commit": {
-                        "message": "Merge pull request #7 from someone/branch\n\nFaster search"}},
-                ],
+                "status": self.ahead, "total_commits": self.total or len(self.commits),
+                "html_url": "https://example.com/compare",
+                "commits": self.commits[(page - 1) * 100 : page * 100],
             },
         }[path]
         return 200, {}, json.dumps(answer).encode()
@@ -459,6 +508,33 @@ class FromGithub(Host):
         self.assertEqual(
             {key for path, key in self.seen if path != "storage"}, {"Bearer for-the-tests"}
         )
+
+    def listed(self):
+        changes, _ = updater.Github(self.settings).changes(OLD, NEW)
+        return [change["title"] for change in changes]
+
+    def test_merges_and_squashes_in_one_release_are_all_listed(self):
+        self.commits = [
+            self.commit("1", "Squashed first (#1)", OLD),
+            self.commit("2", "wip", OLD),
+            self.commit("3", "Merge main into the branch", "2", "1"),
+            self.commit("4", "Merge pull request #2 from someone/branch\n\nMerged", "1", "3"),
+            self.commit(NEW, "Squashed last (#3)", "4"),
+        ]
+        self.assertEqual(self.listed(), ["Squashed last (#3)", "Merged", "Squashed first (#1)"])
+
+    def test_a_release_longer_than_a_page_is_listed_whole(self):
+        shas = [OLD, *(f"{number:040x}" for number in range(1, 250)), NEW]
+        self.commits = [
+            self.commit(sha, f"Change {sha}", before) for before, sha in zip(shas, shas[1:])
+        ]
+        self.assertEqual(self.listed(), [f"Change {sha}" for sha in reversed(shas[1:])])
+
+    def test_a_list_with_something_missing_is_not_offered(self):
+        self.total = 3
+        with self.assertRaises(updater.Problem):
+            updater.Github(self.settings).changes(OLD, NEW)
+        self.assertEqual(self.once()["offers"], [])
 
     def test_what_counts_as_green(self):
         def one(conclusion, name="other"):
