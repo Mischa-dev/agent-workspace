@@ -35,6 +35,20 @@ an open source licence.
   GitHub has this as a preview: each person turns it on for themselves under
   Feature preview to see the tab, and it doesn't run scripts there yet. It
   uses the GitHub App's Pull requests permission, which it already has.
+- **An agent's restarts aren't messages.** A Hermes agent no longer posts
+  "shutting down" and "Gateway online" in its chats. What it was working on
+  when it restarted comes back saying so, with Ask again. On newer Hermes its
+  notes to whoever runs it (a plugin that couldn't update) stay in its log
+  too. By hand: replace
+  `sdks/adapters/hermes` on each Hermes host and restart its gateway.
+- **Messages get the screen on a phone.** The message box is one row: +, the
+  words, Send. Attaching, mentions, formatting, sending later, and how a
+  message reaches an agent that is working are behind the +. A thread's tasks
+  are one line that opens. An agent is one row with one Stop however many
+  messages it is answering, and what it says while it works is an ordinary
+  message, no longer in a box that scrolls by itself.
+- **The built-in assistant reads the DM it is asked in.** It said the
+  conversation wasn't found. It still reaches no other DM.
 - **Quick answers stay in the channel.** An agent asked something in a channel
   answers there, quoting the message. It opens the thread under the message
   when it starts on real work, and everything about it stays there. Agents

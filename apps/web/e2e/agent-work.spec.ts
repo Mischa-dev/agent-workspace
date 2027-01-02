@@ -6,9 +6,8 @@ import { expect, test } from '@playwright/test'
 import { screenshotDir, seededValue, storageStatePath, webOrigin } from './environment'
 import { asAgent, workspaceId, writer } from './support/done'
 
-// AWD-338: an agent's work on a reply folds into one box under the ask,
-// open while it works and closed once the answer comes; one quiet line says
-// where the ask stands, with "Why?"; and each agent has one page with its
+// AWD-338, AWD-381: what an agent says while it works is a message like any
+// other, before and after its answer; and each agent has one page with its
 // settings.
 
 test.use({ storageState: storageStatePath })
@@ -21,7 +20,7 @@ const shoot = async (page: import('@playwright/test').Page, name: string) => {
   }
 }
 
-test('an agent’s work folds into one box, and its page holds its settings', async ({ page, context, playwright }) => {
+test('what an agent says while it works stays in plain sight, and its page holds its settings', async ({ page, context, playwright }) => {
   const space = seededValue('E2E_PROJECT_ID')
   const channel = seededValue('E2E_CHANNEL_ID')
   await page.goto(`/projects/${space}/channels/${channel}`)
@@ -60,19 +59,16 @@ test('an agent’s work folds into one box, and its page holds its settings', as
   await step(`Running the tests locally ${tag}.`)
 
   await page.goto(`/projects/${space}/threads/${thread}`)
-  const working = page.getByRole('button', { name: new RegExp(`Rook${tag} is working.*2 steps`) })
-  await expect(working).toBeVisible()
-  await expect(working).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('article', { name: `Rook${tag} is answering` })).toHaveCount(1)
+  await expect(page.getByText(`Reading the failing job ${tag}.`)).toBeVisible()
   await expect(page.getByText(`Running the tests locally ${tag}.`)).toBeVisible()
   await shoot(page, 'agent-work-open')
 
   await call(rook.client, 'reply_send', { requestId: asked.requestId, generation: held.generation, text: `Fixed: a missing import ${tag}.` })
   await page.reload()
-  const done = page.getByRole('button', { name: new RegExp(`Rook${tag} worked.*2 steps`) })
-  await expect(done).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText(`Reading the failing job ${tag}.`)).toHaveCount(0)
+  await expect(page.getByText(`Reading the failing job ${tag}.`)).toBeVisible()
   await expect(page.getByText(`Fixed: a missing import ${tag}.`)).toBeVisible()
-  await shoot(page, 'agent-work-closed')
+  await shoot(page, 'agent-work-answered')
   if (process.env.E2E_LOOK) {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.reload()

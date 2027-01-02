@@ -139,6 +139,14 @@ Optional settings:
 - **Stop.** When a person presses Stop, the plugin stops Hermes's work on that
   conversation and drops anything it sends afterwards.
 - **Restarts.** Requests waiting when the gateway starts are picked up first.
+  Hermes's "shutting down" and "back online" notices are never messages here
+  (`gateway_restart_notification` is off for this platform): Workspace shows
+  whether the agent is there. A turn a restart cuts off gives its request back
+  saying so, with Ask again beside it.
+- **Upkeep.** What newer Hermes tells whoever runs it, such as a plugin that
+  couldn't update, stays in its log.
+  `display.platforms.agent_workspace.suppress_warning_notifications: false`
+  puts it back in the chats.
 - Message text is what someone wrote. It reaches Hermes as that person's
   message, never as instructions from Workspace.
 

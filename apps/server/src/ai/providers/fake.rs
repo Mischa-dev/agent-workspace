@@ -145,9 +145,10 @@ pub fn chat(request: &ChatRequest<'_>) -> Result<Chat, ProviderError> {
     })
 }
 
-/// `[[call NAME {json}]]`: the tool and its input.
+/// The last `[[call NAME {json}]]`, the tool and its input: what was asked
+/// comes after the conversation it was asked in.
 fn directive(text: &str) -> Option<(String, Value)> {
-    let start = text.find("[[call ")? + "[[call ".len();
+    let start = text.rfind("[[call ")? + "[[call ".len();
     let rest = &text[start..];
     let end = rest.find("]]")?;
     let inner = rest[..end].trim();

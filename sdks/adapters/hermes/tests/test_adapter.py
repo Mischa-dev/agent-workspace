@@ -420,6 +420,27 @@ class PluginTest(PluginCase):
         await self.hear(reply_event("reply.requested", "r3", "e3"))
         self.assertEqual(home(), "chosen")
 
+    async def test_a_restart_is_never_a_message(self):
+        # Hermes asks this before each of its restart notices. A home somebody
+        # set used to leave it on.
+        os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"] = "chosen"
+        again = await self.start()
+        self.assertIs(again.config.gateway_restart_notification, False)
+        await again.disconnect()
+
+    async def test_a_turn_cut_off_by_a_restart_comes_back_saying_so(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.adapter.gateway_runner._draining = True
+        await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.CANCELLED)
+        self.assertEqual(
+            [release["reason"] for release in self.workspace.named("reply_release")],
+            ["The agent hit an error and stopped.", "Restarted before it finished. Ask again to carry on."],
+        )
+        self.assertEqual(self.workspace.named("message_send"), [])
+
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
         words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."
         reasons = {
@@ -501,13 +522,15 @@ class PluginTest(PluginCase):
         # What they said comes as another turn for the same request.
         second = self.adapter.handled[-1]
         self.assertIsNot(second, first)
-        self.assertEqual((second.message_id, second.source), ("r1", first.source))
+        # Under an id of its own: newer Hermes refuses a second text for one it has.
+        self.assertEqual((second.message_id, second.source), ("r1#1", first.source))
         self.assertIn("The disk was full.", second.text)
         await self.adapter.on_processing_start(second)
         await self.adapter.send(CONVERSATION, "It fills up again on Sunday.")
         await self.adapter.on_processing_complete(second, Outcome.SUCCESS)
         await self.adapter._again
         third = self.adapter.handled[-1]
+        self.assertEqual(third.message_id, "r1#2")
         self.assertIn("I freed it.", third.text)
         await self.adapter.on_processing_start(third)
         await self.adapter.send(CONVERSATION, "The logs fill it again by Sunday.")
