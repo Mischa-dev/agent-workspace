@@ -1,5 +1,5 @@
 //! The Agent homes module's registration. Its feature code lives in
-//! `crate::agent_home`; this folder is how the server finds the module.
+//! `crate::agent_home` and `crate::machines`; this folder is how the server finds the module.
 
 use crate::modules::registry::{CoreModule, Registrar};
 
@@ -14,5 +14,6 @@ impl CoreModule for Module {
 
     fn register(&self, module: &mut Registrar<'_>) {
         module.operations(crate::agent_home::ops::register_ops);
+        module.operations(crate::machines::ops::register_ops);
     }
 }
