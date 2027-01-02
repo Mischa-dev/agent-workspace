@@ -594,6 +594,10 @@ pub(crate) async fn switch_built_in(
     .bind(caller_id)
     .execute(&mut **transaction)
     .await?;
+    if enabled {
+        crate::execution_setup::finish_missed_setup(transaction, project_id, current.actor_id)
+            .await?;
+    }
     let now = built_in(&mut **transaction, project_id)
         .await?
         .ok_or(AppError::NotFound("agent_profile"))?;
@@ -916,6 +920,10 @@ pub(crate) async fn update_in(
     .bind(enabled)
     .execute(&mut **transaction)
     .await?;
+    if enabled {
+        crate::execution_setup::finish_missed_setup(transaction, project_id, current.actor_id)
+            .await?;
+    }
     Ok((
         if enabled == current.enabled {
             "agent_profile.updated"
