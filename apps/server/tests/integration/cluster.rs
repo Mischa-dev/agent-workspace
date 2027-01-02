@@ -1372,28 +1372,26 @@ async fn write_budget_is_never_exceeded() {
         return;
     };
     let browser = cluster.instance(0).login("owner").await;
-    let (_, channel) = work_channel(&cluster, &browser).await;
-    // The write bound is what's tested, not a workspace's message rate.
-    crate::support::db::lift_message_rate(&cluster.pool, &channel.to_string()).await;
+    // The window opens with the session's first write, in the set-up.
     let started = Instant::now();
+    let (_, channel) = work_channel(&cluster, &browser).await;
     let mut accepted = 0;
     let mut refused = 0;
     for batch in 0..15 {
-        let sends = (0..20).map(|index| {
+        let writes = (0..20).map(|index| {
             let attempt = batch * 20 + index;
             let instance = cluster.instance(attempt % 2);
+            // A cheap write, which spends the budget as any other does: 300
+            // messages don't fit in the window on a slow machine.
             let request = browser.request(
-                "POST",
-                "/api/v2/ops/message_send",
-                Some(&format!("k5-6-write-{attempt}")),
-                json!({
-                    "conversationId": channel,
-                    "content": {"version": 1, "nodes": [{"type": "text", "text": "Hi"}]},
-                }),
+                "PUT",
+                &format!("/api/v1/conversations/{channel}/notification-level"),
+                None,
+                json!({"level": "all"}),
             );
             async move { instance.send(request).await.0 }
         });
-        for status in join_all(sends).await {
+        for status in join_all(writes).await {
             match status {
                 StatusCode::OK => accepted += 1,
                 StatusCode::TOO_MANY_REQUESTS => refused += 1,
@@ -1402,12 +1400,26 @@ async fn write_budget_is_never_exceeded() {
         }
     }
     // The 300 went out inside one window, or the bound says nothing.
-    assert!(started.elapsed() < Duration::from_secs(55));
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(55), "the writes took {took:?}");
     // The channel set-up spent a few of the 240; at most one chunk (10) per
     // other instance is left unused.
     assert!(accepted <= 240, "{accepted} writes got through");
     assert!(accepted >= 240 - 10 - 5, "only {accepted} got through");
     assert_eq!(accepted + refused, 300);
+    // Operations spend the same budget, so now they're refused too.
+    for index in 0..2 {
+        let (status, body) = cluster
+            .instance(index)
+            .send(browser.request(
+                "POST",
+                "/api/v2/ops/conversation_mark_read",
+                Some(&format!("k5-6-operation-{index}")),
+                json!({"conversationId": channel}),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    }
     cluster.finish().await;
 }
 
