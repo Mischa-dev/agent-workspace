@@ -1,0 +1,66 @@
+name: iPhone and iPad app
+
+# Builds the app (apps/ios) and runs its tests on simulators, against a real
+# server. It runs only for what can break the app: its own files, the way it
+# signs in, and how the web's pages look inside it. A change to an operation
+# the app uses is caught sooner, by the server's own checks
+# (apps/ios/tools/generate_api.py --check in tools/ci/checks.sh).
+#
+# GitHub's standard macOS runners, which are free on a public repository.
+# Nothing is signed for a device: that needs somebody's Apple account.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios.yml
+      - apps/server/src/auth/app.rs
+      - apps/web/src/styles/inApp.css
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The server and the web app the tests run against. Kept whole between runs
+  # and made again only when a file they are built from changes.
+  server:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/cache v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: built
+        with:
+          path: |
+            target/debug/agent-workspace-server
+            apps/web/dist
+          key: ios-server-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'apps/server/**', 'crates/**', 'apps/web/**', 'docs/**', 'pnpm-lock.yaml') }}
+      - name: Build the web app
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Build the server
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/rust-toolchain.sh
+          cargo build --locked -p agent-workspace-server
+      - name: Pack
+        run: tar -czf "${RUNNER_TEMP}/server.tar.gz" target/debug/agent-workspace-server apps/web/dist
+      # actions/upload-artifact
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-server
+          path: ${{ runner.temp }}/server.tar.gz
+          retention-days: 1

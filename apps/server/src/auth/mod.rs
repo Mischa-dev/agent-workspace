@@ -1,3 +1,4 @@
+pub mod app;
 pub mod identity;
 pub mod linked;
 pub mod oidc;
@@ -45,6 +46,7 @@ pub fn router() -> Router<AppState> {
         .merge(workos::router())
         .merge(oidc::router())
         .merge(linked::router())
+        .merge(app::router())
         .route("/api/v1/auth/session", get(read_session))
         .route("/api/v1/auth/csrf", get(read_csrf))
         .route("/api/v1/auth/login", post(login))
