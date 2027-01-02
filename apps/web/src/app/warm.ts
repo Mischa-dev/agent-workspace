@@ -11,15 +11,23 @@ import { loadPage } from './routes'
 /** How long a pointer rests on a link before its page is worth asking for. */
 const REST_MS = 60
 
-/** Whether the person asked their browser to spend less data. */
-const savingData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+/** Respect the browser's data preference for idle reads as well as links. */
+export function canReadAhead() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } }
+  return navigator.onLine && !connection?.saveData
+}
 
 /** Ask for a page now: its code, and what it reads that this page hasn't. Settles once its reads are on their way. */
 export async function warmPage(address: string) {
   const [pathname] = address.split(/[?#]/)
-  if (pathname === window.location.pathname || savingData() || !navigator.onLine) return
+  if (pathname === window.location.pathname || !canReadAhead()) return false
   loadPage(pathname)
-  await window.awStart?.open(address, window.location.pathname + window.location.search)
+  const opening = window.awStart?.open(address, window.location.pathname + window.location.search)
+  // A recently opened page is already warming. Avoid starting separate
+  // idle queries before that page has listed its reads.
+  if (window.awStart && !opening) return false
+  await opening
+  return true
 }
 
 /** The page a pointed-at link opens in this tab, if it is one of the app's. */
@@ -32,10 +40,14 @@ function addressOf(target: EventTarget | null): string | null {
 /** Watches the app's links from now on; answers how to stop. */
 export function warmLinks() {
   let timer = 0
-  const soon = (event: Event) => {
+  // Moving between a link's icon and text neither ends nor restarts the wait.
+  const crossing = (event: Event) => {
     const address = addressOf(event.target)
+    if (!address || address === addressOf((event as MouseEvent | FocusEvent).relatedTarget)) return
     window.clearTimeout(timer)
-    if (address) timer = window.setTimeout(() => void warmPage(address), REST_MS)
+    if (event.type === 'pointerover' || event.type === 'focusin') {
+      timer = window.setTimeout(() => void warmPage(address), REST_MS)
+    }
   }
   const now = (event: Event) => {
     const address = addressOf(event.target)
@@ -43,8 +55,10 @@ export function warmLinks() {
     if (address) void warmPage(address)
   }
   const watched = [
-    ['pointerover', soon],
-    ['focusin', soon],
+    ['pointerover', crossing],
+    ['pointerout', crossing],
+    ['focusin', crossing],
+    ['focusout', crossing],
     ['pointerdown', now],
   ] as const
   for (const [name, listener] of watched) document.addEventListener(name, listener, { passive: true })

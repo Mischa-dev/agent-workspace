@@ -11,7 +11,7 @@ import { atPhrase } from '../later/when'
 import { ownerOf } from '../modules/ownership'
 import { plainPreview, showToast, type ActorKind } from '../ui'
 import { actorKind } from '../ui/identityModel'
-import { homeQueries } from './homeQueries'
+import { homeQueries, homeData } from './homeQueries'
 
 /** Somebody at work right now: answering, on a task, or on a run. */
 export type AtWork = {
@@ -35,9 +35,11 @@ const RUN_STATES: Record<string, string> = {
 }
 
 /** Everyone at work now, where you can see it: agents answering, then tasks they took up, then runs. */
-export function useAtWork() {
-  const home = useQuery(homeQueries.working)
-  const working = useWorking().data
+export function useAtWork(enabled = true) {
+  const home = useQuery({ ...homeQueries.working, enabled })
+  const summary = homeData(home)
+  const activity = useWorking({}, enabled)
+  const working = homeData(activity)
   const answers = working?.answers ?? []
   const answering: AtWork[] = answers.map((answer) => ({
     key: answer.requestId,
@@ -48,7 +50,7 @@ export function useAtWork() {
     href: answer.href,
     answer,
   }))
-  const runs = home.data?.working ?? []
+  const runs = summary?.working ?? []
   // A task someone took up, unless their answer or run on it is already here.
   const claimed: AtWork[] = (working?.tasks ?? [])
     .filter(
@@ -75,11 +77,14 @@ export function useAtWork() {
   }))
   return {
     items: [...answering, ...claimed, ...running],
-    more: Math.max(0, (home.data?.workingTotal ?? 0) - (home.data?.working.length ?? 0)),
-    queued: home.data?.queuedLaunches ?? 0,
+    more: Math.max(0, (summary?.workingTotal ?? 0) - (summary?.working.length ?? 0)),
+    queued: summary?.queuedLaunches ?? 0,
     pending: home.isPending,
-    error: home.isError ? home.error : null,
-    retry: () => void home.refetch(),
+    error: home.error ?? activity.error,
+    retry: () => {
+      if (home.isError) void home.refetch()
+      if (activity.isError) void activity.refetch()
+    },
   }
 }
 
@@ -106,10 +111,15 @@ export function useHomeQueue() {
   const update = useUpdateInbox('unread', 'all')
   const triage = experience.shows('workspace.inbox_triage')
   // undefined: nothing picked yet, so the first that needs you is open; null: Today was picked.
-  const [picked, setPicked] = useState<InboxNotification | null | undefined>(undefined)
+  const [selection, setPicked] = useState<InboxNotification | null | undefined>(undefined)
   // An agent's work, open instead of an item.
   const [watching, setWatching] = useState<WorkingAnswer | null>(null)
-  const loaded = (inboxOn && inbox.data?.pages[0]?.notifications) || []
+  const data = homeData(inbox)
+  const page = inboxOn ? data?.pages[0] : undefined
+  // The manually opened copy must not outlive a refused or reset inbox.
+  if (!page && selection) setPicked(undefined)
+  const picked = page ? selection : undefined
+  const loaded = page?.notifications ?? []
   const items = picked && !loaded.some((item) => item.id === picked.id) ? [picked, ...loaded] : loaded
   const needs = (triage ? items.filter(needsYou) : [...items]).sort((left, right) => urgency(left) - urgency(right))
   const news = triage ? items.filter((item) => !needsYou(item)) : []
@@ -139,11 +149,12 @@ export function useHomeQueue() {
   return {
     inbox,
     inboxOn,
+    page,
     needs,
     news,
     open,
     untouched: picked === undefined && !watching,
-    unread: (inboxOn && inbox.data?.pages[0]?.unreadCount) || 0,
+    unread: page?.unreadCount ?? 0,
     watching,
     watch: setWatching,
     pick: (item: InboxNotification | null) => {
@@ -175,8 +186,9 @@ export function useHomeQueue() {
     /** After an answer or a reply from here: it is read, and stays open to show what became of it. */
     settled: (item: InboxNotification) => {
       setPicked(item)
+      // Mark-read already refreshes the inbox on settlement. An earlier read would be cancelled.
       if (!item.read) change({ action: 'read', ids: [item.id] }, 'It wasn’t marked read')
-      void inbox.refetch()
+      else void inbox.refetch()
     },
   }
 }

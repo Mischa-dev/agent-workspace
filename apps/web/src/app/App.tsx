@@ -1,36 +1,14 @@
 import { useEffect, useState } from 'react'
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 
+import { OpeningWorkspace } from '../auth/SessionBoundary'
 import { offlineOwner } from '../data/offlinePointer'
 import { ThemeProvider } from '../theme/ThemeProvider'
+import { createQueryClient } from './queryClient'
 import { appRoutes } from './routes'
 
 export { AuthenticatedRouteBoundary } from './boundaries'
-
-/** How long what a page read is kept after you leave it. */
-const KEPT_MS = 30 * 60_000
-/** How long one part's read serves the others on the page. */
-const SHARED_MS = 5_000
-
-function createQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        // A page you come back to shows what it last had at once, and reads it again behind that.
-        gcTime: KEPT_MS,
-        // Several parts of a page read the same thing as each appears; live
-        // changes mark it out of date whatever its age.
-        staleTime: SHARED_MS,
-        refetchOnWindowFocus: true,
-        retry: 1,
-      },
-      mutations: {
-        retry: false,
-      },
-    },
-  })
-}
 
 /** The app: its addresses are the route table in `routes.tsx`. */
 /** The longest the first paint waits for the offline copy to load. */
@@ -64,7 +42,7 @@ export function App() {
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
-        {restored ? <RouterProvider router={router} /> : null}
+        {restored ? <RouterProvider router={router} /> : <OpeningWorkspace />}
       </QueryClientProvider>
     </ThemeProvider>
   )

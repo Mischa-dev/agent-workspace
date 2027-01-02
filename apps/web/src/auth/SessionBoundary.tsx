@@ -24,6 +24,16 @@ const Outbox = lazy(() => import('../app/Outbox'))
 const DocumentTitle = lazy(() => import('../shell/DocumentTitle').then((module) => ({ default: module.DocumentTitle })))
 const RunFinishedToasts = lazy(() => import('../runs/RunFinishedToasts'))
 
+/** Matches the first paint in index.html, through offline restore and session verification. */
+export function OpeningWorkspace() {
+  return (
+    <main className="aw-boot" aria-busy="true">
+      <BrandMark />
+      <p>Opening your workspace…</p>
+    </main>
+  )
+}
+
 export function SessionBoundary() {
   const session = useSession()
   const queryClient = useQueryClient()
@@ -57,14 +67,7 @@ export function SessionBoundary() {
     clearAuthenticatedQueryCache(queryClient)
   }, [queryClient, session.data, session.isSuccess])
 
-  if (session.isPending) {
-    return (
-      <main className="aw-boot" aria-busy="true">
-        <BrandMark />
-        <p>Opening your workspace…</p>
-      </main>
-    )
-  }
+  if (session.isPending) return <OpeningWorkspace />
 
   // A session kept for reading offline (W1.31) still opens the app when the check can't reach the server.
   if (session.isError && !session.data) {

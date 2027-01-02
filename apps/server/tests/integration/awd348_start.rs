@@ -145,9 +145,12 @@ async fn a_page_opens_with_the_same_answers_as_the_apps_own_reads() {
         "/".to_owned(),
         "/w/-/inbox".to_owned(),
         format!("/w/-/dm/{dm}"),
+        format!("/w/-/messages/{dm}"),
         format!("/w/-/s/{space}"),
         format!("/w/-/s/{space}/tasks"),
         format!("/w/-/s/{space}/tasks?view=board"),
+        format!("/w/-/s/{space}/tasks?view=board&columnsBy=priority"),
+        format!("/w/-/s/{space}/tasks?groupBy=priority&showDone=true"),
         format!("/w/-/s/{space}/docs"),
     ] {
         let answers = start(&world.app, &lena.browser, &path, None).await;
@@ -230,23 +233,25 @@ async fn a_page_that_isnt_theirs_says_nothing() {
 
     // Someone outside the conversation, and the workspace's owner.
     for outsider in [noor, &world.owner] {
-        let answers = start(&world.app, &outsider.browser, &path, None).await;
-        let text = format!("{answers:?}");
-        assert!(!text.contains("ferry"), "{text}");
-        for (name, answer) in &answers {
-            // The list of their own DMs, which names nobody else's.
-            if name.contains(&dm) {
-                let (status, body) = answer.clone().unwrap_or_else(|| panic!("{name} came"));
-                let own = asked(&world.app, &outsider.browser, name).await;
-                assert_eq!((status, steady(body)), (own.0, steady(own.1)), "{name}");
+        for address in [path.clone(), format!("/w/-/messages/{dm}")] {
+            let answers = start(&world.app, &outsider.browser, &address, None).await;
+            let text = format!("{answers:?}");
+            assert!(!text.contains("ferry"), "{text}");
+            for (name, answer) in &answers {
+                // The list of their own DMs, which names nobody else's.
+                if name.contains(&dm) {
+                    let (status, body) = answer.clone().unwrap_or_else(|| panic!("{name} came"));
+                    let own = asked(&world.app, &outsider.browser, name).await;
+                    assert_eq!((status, steady(body)), (own.0, steady(own.1)), "{name}");
+                }
             }
+            let timeline = answers
+                .iter()
+                .find(|(name, _)| name.contains("/timeline"))
+                .and_then(|(_, answer)| answer.as_ref())
+                .expect("the timeline is answered");
+            assert_eq!(timeline.0, StatusCode::NOT_FOUND);
         }
-        let timeline = answers
-            .iter()
-            .find(|(name, _)| name.contains("/timeline"))
-            .and_then(|(_, answer)| answer.as_ref())
-            .expect("the timeline is answered");
-        assert_eq!(timeline.0, StatusCode::NOT_FOUND);
     }
 
     // A workspace they aren't in: only who they are and their own spaces.
@@ -267,5 +272,73 @@ async fn a_page_that_isnt_theirs_says_nothing() {
     assert_eq!(text.lines().count(), 3, "{text}");
     assert!(text.starts_with(r#"{"reads":[["GET","/api/v1/auth/session"]]}"#));
     assert!(!text.contains(&dm));
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn board_metadata_counts_unarchived_tasks_and_keeps_unused_choices() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .build("start_counts")
+        .await
+    else {
+        return;
+    };
+    let space = world.project("WORK");
+    let browser = &world.owner.browser;
+    let (status, created) = browser
+        .op(
+            &world.app,
+            "task_create_many",
+            json!({
+                "projectId": space, "createMissingLabels": true,
+                "tasks": [
+                    {"title": "Load cargo", "status": "Ready", "labels": ["Dock", "Morning"]},
+                    {"title": "Inspect gate", "status": "Done", "labels": ["Dock"]},
+                    {"title": "Old issue", "type": "Bug", "status": "Ready", "labels": ["Dock", "Old"]}
+                ]
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let old = &created["tasks"][2];
+    let (status, archived) = browser
+        .op(
+            &world.app,
+            "task_archive",
+            json!({"taskId": old["id"], "expectedVersion": old["version"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{archived}");
+
+    let path = format!("/w/-/s/{space}/tasks?view=board");
+    let answers = start(&world.app, browser, &path, None).await;
+    let read = |tail: &str| {
+        let path = format!("/api/v1/projects/{space}/{tail}");
+        let key = json!(["GET", path]).to_string();
+        let (status, body) = answers[&key].as_ref().expect("metadata answered");
+        assert_eq!(*status, StatusCode::OK, "{body}");
+        body
+    };
+    let workflow = read("work-item-workflow");
+    let labels = read("labels");
+    for (choices, name, expected) in [
+        (&workflow["types"], "Task", 2),
+        (&workflow["types"], "Bug", 0),
+        (&workflow["statuses"], "Ready", 1),
+        (&workflow["statuses"], "Done", 1),
+        (&workflow["statuses"], "Backlog", 0),
+        (&labels["labels"], "Dock", 2),
+        (&labels["labels"], "Morning", 1),
+        (&labels["labels"], "Old", 0),
+    ] {
+        let choice = choices
+            .as_array()
+            .expect("choices")
+            .iter()
+            .find(|choice| choice["name"] == name)
+            .unwrap_or_else(|| panic!("missing {name} in {choices}"));
+        assert_eq!(choice["taskCount"], expected, "{choice}");
+    }
     world.finish().await;
 }

@@ -36,12 +36,28 @@ export function weekdayName(day: number, length: 'long' | 'short' = 'long') {
   return new Date(2026, 5, day).toLocaleDateString('en', { weekday: length })
 }
 
+// A list can format hundreds of dates in one render. Share a formatter
+// for that turn only, so the next one picks up device time zone changes.
+function listDate(options: Intl.DateTimeFormatOptions) {
+  let formatter: Intl.DateTimeFormat | undefined
+  return (date: Date) => {
+    if (!formatter) {
+      formatter = Intl.DateTimeFormat([], options)
+      queueMicrotask(() => { formatter = undefined })
+    }
+    return formatter.format(date)
+  }
+}
+
+const full = listDate({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const weekdayDate = listDate({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+const short = listDate({ month: 'short', day: 'numeric' })
+const shortWithYear = listDate({ month: 'short', day: 'numeric', year: 'numeric' })
+
 /** "Thursday, October 15, 2026 at 3:04 PM", for tooltips. */
 export function formatFullDate(iso: string | null | undefined) {
   const date = parse(iso)
-  return date
-    ? date.toLocaleString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-    : ''
+  return date ? full(date) : ''
 }
 
 /** "Oct 15, 3:04 PM", with the year when it isn't this year. Empty when invalid. */
@@ -61,11 +77,16 @@ export function formatDateTime(iso: string | null | undefined, now = new Date())
 export function formatShortDate(iso: string | null | undefined, now = new Date()) {
   const date = parse(iso)
   if (!date) return ''
-  return date.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  })
+  return localDateLabel(date, now)
+}
+
+/** Local calendar dates, including due dates which have no time zone. */
+export function localDateLabel(date: Date, now: Date) {
+  return date.getFullYear() === now.getFullYear() ? short(date) : shortWithYear(date)
+}
+
+export function localDateTooltip(date: Date) {
+  return weekdayDate(date)
 }
 
 /** A stable key for grouping by calendar day. */

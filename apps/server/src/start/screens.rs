@@ -84,6 +84,8 @@ const TASK_VIEW_PARAMETERS: &[&str] = &[
     "showDone",
     "savedView",
     "create",
+    "limit",
+    "cursor",
 ];
 
 impl Page {
@@ -223,7 +225,7 @@ impl Page {
                 }
             }
             (["my-work"], _) => reads.push(get("/api/v1/my-work".into())),
-            (["dm", conversation], _) => {
+            (["dm" | "messages", conversation], _) => {
                 if let Ok(conversation) = Uuid::parse_str(conversation) {
                     reads.push(get(format!("/api/v1/direct?workspaceId={workspace}")));
                     conversation_reads(&mut reads, conversation, "?limit=50");
@@ -233,7 +235,10 @@ impl Page {
                     ]);
                 }
             }
-            (["s", _, "tasks"], Some(space)) => self.task_reads(&mut reads, space, known),
+            (["s", _, "tasks"], Some(space)) => {
+                self.task_reads(&mut reads, space, known);
+                reads.push(op("task_waiting_list", json!({ "space": space })));
+            }
             (["s", _, "tasks", task], Some(space)) => {
                 let tasks = format!("/api/v1/projects/{space}");
                 reads.extend([
@@ -363,45 +368,61 @@ impl Page {
                 .finish();
             Read::Get(format!("{tasks}/{kind}?{query}"))
         };
-        reads.push(Read::Get(format!("{tasks}/work-item-workflow")));
-        if shown.parameter("view") == Some("board") {
+        let workflow = Read::Get(format!("{tasks}/work-item-workflow"));
+        // Mirror tucksDone and doneCountQuery in the web app. A status
+        // board can count its own completed columns. Other boards, and the
+        // list, read totals separately so hiding done work still shows its count.
+        let board = shown.parameter("view") == Some("board");
+        let status_board = board && shown.parameter("columnsBy").unwrap_or("status") == "status";
+        let tucked = !status_board
+            && !has(&parameters, "statusId")
+            && !has(&parameters, "semanticCategory")
+            && shown.parameter("includeDone") != Some("false");
+        let expanded = shown.parameter("showDone") == Some("true");
+        let count = tucked.then(|| {
+            let mut counted = parameters.clone();
+            counted.retain(|(name, _)| {
+                !["sort", "includeDone", "groupBy", "columnsBy"].contains(name)
+            });
+            counted.push(("groupBy", "status"));
+            read("work-items/groups", &counted)
+        });
+        if tucked && (!board || !expanded) {
+            parameters.retain(|(name, _)| *name != "includeDone");
+            parameters.push(("includeDone", "false"));
+        }
+        if board {
             parameters.retain(|(name, _)| !["sort", "groupBy"].contains(name));
             if !has(&parameters, "columnsBy") {
                 parameters.push(("columnsBy", "status"));
             }
-            reads.push(read("work-items/board", &parameters));
+            // The board and its workflow scan the task set. Start them
+            // alongside the shell in the first batch of the stream.
+            reads.splice(..0, [read("work-items/board", &parameters), workflow]);
         } else {
-            parameters.retain(|(name, _)| *name != "columnsBy");
-            let (order, mut filters): (Vec<_>, Vec<_>) = parameters
-                .into_iter()
-                .partition(|(name, _)| ["sort", "limit"].contains(name));
-            // Done work waits behind its own toggle, which says how much
-            // there is, unless a status is asked for.
-            let any_status = !has(&filters, "statusId") && !has(&filters, "semanticCategory");
-            let mut done = None;
-            if any_status {
-                if !filters.contains(&("includeDone", "false")) {
-                    let mut counted = filters.clone();
-                    counted.retain(|(name, _)| !["includeDone", "groupBy"].contains(name));
-                    counted.push(("groupBy", "status"));
-                    done = Some(read("work-items/groups", &counted));
-                }
-                filters.retain(|(name, _)| *name != "includeDone");
-                filters.push(("includeDone", "false"));
-            }
-            let mut listed = order;
-            for (name, value) in [("sort", "newest"), ("limit", "100")] {
-                if !has(&listed, name) {
-                    listed.push((name, value));
-                }
-            }
-            listed.extend(&filters);
+            reads.push(workflow);
+            parameters.retain(|(name, _)| !["sort", "columnsBy"].contains(name));
+            let mut listed = vec![
+                ("sort", shown.parameter("sort").unwrap_or("newest")),
+                ("limit", "100"),
+            ];
+            listed.extend(&parameters);
             reads.push(read("work-items", &listed));
-            if has(&filters, "groupBy") {
-                reads.push(read("work-items/groups", &filters));
+            if has(&parameters, "groupBy") {
+                reads.push(read("work-items/groups", &parameters));
             }
-            reads.extend(done);
+            if tucked && expanded {
+                // The list shows completed work, then canceled work, each
+                // with its own cursor independent of the grouped open items.
+                listed.retain(|(name, _)| !["groupBy", "includeDone"].contains(name));
+                for category in ["completed", "canceled"] {
+                    listed.push(("semanticCategory", category));
+                    reads.push(read("work-items", &listed));
+                    listed.pop();
+                }
+            }
         }
+        reads.extend(count);
         reads.extend([
             Read::Get(format!("{tasks}/labels")),
             Read::Get(format!("{tasks}/milestones")),
@@ -485,7 +506,10 @@ mod tests {
         };
         assert_eq!(
             board(&format!("/w/acme/s/{SPACE}/tasks"), &left),
-            [format!("{base}/work-items/board?columnsBy=assignee")]
+            [
+                format!("{base}/work-items/board?columnsBy=assignee&includeDone=false"),
+                format!("{base}/work-items/groups?groupBy=status"),
+            ]
         );
         // An address that says how to show the page isn't overruled by it.
         assert_eq!(
@@ -507,6 +531,63 @@ mod tests {
                 format!("{base}/work-items/groups?groupBy=assignee&semanticCategory=completed"),
             ]
         );
+    }
+
+    #[test]
+    fn done_work_is_read_as_each_view_displays_it() {
+        let base = format!("/api/v1/projects/{SPACE}/work-items");
+        let reads = |query: &str| {
+            asks(
+                &format!("/w/acme/s/{SPACE}/tasks?{query}"),
+                &known(),
+                "/work-items",
+            )
+        };
+        assert_eq!(
+            reads("view=board&columnsBy=label&priority=high&showDone=true"),
+            [
+                format!("{base}/board?columnsBy=label&priority=high"),
+                format!("{base}/groups?priority=high&groupBy=status"),
+            ]
+        );
+        for filter in [
+            "includeDone=false",
+            "statusId=ready",
+            "semanticCategory=completed",
+        ] {
+            assert_eq!(
+                reads(&format!("view=board&columnsBy=priority&{filter}")),
+                [format!("{base}/board?columnsBy=priority&{filter}")]
+            );
+        }
+        assert_eq!(
+            reads("groupBy=priority&sort=due&showDone=true&priority=low"),
+            [
+                format!(
+                    "{base}?sort=due&limit=100&groupBy=priority&priority=low&includeDone=false"
+                ),
+                format!("{base}/groups?groupBy=priority&priority=low&includeDone=false"),
+                format!("{base}?sort=due&limit=100&priority=low&semanticCategory=completed"),
+                format!("{base}?sort=due&limit=100&priority=low&semanticCategory=canceled"),
+                format!("{base}/groups?priority=low&groupBy=status"),
+            ]
+        );
+    }
+
+    #[test]
+    fn both_direct_addresses_read_the_same_messages() {
+        let reads = |path: &str| Page::of(&format!("/w/acme/{path}")).reads(&known());
+        assert_eq!(
+            reads(&format!("dm/{CHAT}")),
+            reads(&format!("messages/{CHAT}"))
+        );
+        for path in ["messages/agents", "messages/new", "messages/nonsense"] {
+            assert!(
+                !reads(path)
+                    .iter()
+                    .any(|read| matches!(read, Read::Get(p) if p.contains("/timeline")))
+            );
+        }
     }
 
     #[test]

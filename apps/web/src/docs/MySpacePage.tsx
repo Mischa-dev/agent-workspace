@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom'
 
 import { opQuery } from '../api/ops'
 import { here, spaceHref } from '../app/href'
+import { useWorkspaceId } from '../app/workspace'
 import { useShellPage } from '../shell/shellStore'
 import { ButtonLink, ErrorState, PageSkeleton } from '../ui'
 
@@ -13,7 +14,8 @@ import { ButtonLink, ErrorState, PageSkeleton } from '../ui'
  * their own; it opens on the space's Docs, where everything in it is listed.
  */
 export default function MySpacePage() {
-  const mine = useQuery(opQuery('space_personal_get', {}))
+  const workspaceId = useWorkspaceId() ?? undefined
+  const mine = useQuery(opQuery('space_personal_get', {}, { workspaceId }))
   useShellPage({ mainClassName: 'aw-main--page' })
   if (mine.data) return <Navigate replace to={spaceHref(mine.data.id, '/docs')} />
   if (mine.isError) {

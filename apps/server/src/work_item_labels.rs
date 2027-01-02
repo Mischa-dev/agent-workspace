@@ -125,16 +125,11 @@ pub struct LabelRef {
     pub name: String,
 }
 
-/// Selects `LabelRow` columns from `project_labels label`.
+/// The label itself. A list groups task counts once, a single label counts
+/// only its own tasks.
 const LABEL_COLUMNS: &str = r#"
     label.id, label.name, label.color, label.description,
-    label.archived_at IS NOT NULL AS archived, label.version,
-    (SELECT count(*)
-     FROM work_item_labels applied
-     JOIN task_rows item
-       ON item.project_id = applied.project_id AND item.id = applied.work_item_id
-     WHERE applied.project_id = label.project_id AND applied.label_id = label.id
-       AND item.archived_at IS NULL) AS task_count
+    label.archived_at IS NOT NULL AS archived, label.version
 "#;
 
 /// A project's labels, active ones first, then by name.
@@ -145,8 +140,17 @@ pub async fn list(
 ) -> Result<Vec<LabelRow>, AppError> {
     Ok(sqlx::query_as::<_, LabelRow>(&format!(
         r#"
-        SELECT {LABEL_COLUMNS}
+        WITH counts AS MATERIALIZED (
+            SELECT applied.label_id, count(*) AS task_count
+            FROM work_item_labels applied
+            JOIN task_rows item
+              ON item.project_id = applied.project_id AND item.id = applied.work_item_id
+            WHERE applied.project_id = $1 AND item.archived_at IS NULL
+            GROUP BY applied.label_id
+        )
+        SELECT {LABEL_COLUMNS}, COALESCE(counts.task_count, 0) AS task_count
         FROM project_labels label
+        LEFT JOIN counts ON counts.label_id = label.id
         WHERE label.project_id = $1 AND ($2 OR label.archived_at IS NULL)
         ORDER BY label.archived_at IS NOT NULL, lower(label.name), label.id
         LIMIT {MAX_LABEL_ROWS_PER_PROJECT}
@@ -164,7 +168,17 @@ async fn label_row(
     label_id: Uuid,
 ) -> Result<Option<LabelRow>, AppError> {
     Ok(sqlx::query_as::<_, LabelRow>(&format!(
-        "SELECT {LABEL_COLUMNS} FROM project_labels label WHERE label.project_id = $1 AND label.id = $2"
+        r#"
+        SELECT {LABEL_COLUMNS},
+               (SELECT count(*)
+                FROM work_item_labels applied
+                JOIN task_rows item
+                  ON item.project_id = applied.project_id AND item.id = applied.work_item_id
+                WHERE applied.project_id = label.project_id AND applied.label_id = label.id
+                  AND item.archived_at IS NULL) AS task_count
+        FROM project_labels label
+        WHERE label.project_id = $1 AND label.id = $2
+        "#
     ))
     .bind(project_id)
     .bind(label_id)

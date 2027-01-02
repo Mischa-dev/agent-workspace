@@ -29,6 +29,8 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
+import { BoardCardList, BoardGrid } from '../views/BoardCardList'
+import { dragIdFor, splitDragId, useCardHandler } from '../views/boardCards'
 import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
 import '../styles/work.css'
@@ -36,13 +38,6 @@ import '../styles/work.css'
 const PAGE = 50
 
 type Entry = { card: WorkItemCard; dragId: string } | { slot: true }
-
-const dragIdFor = (columnKey: string, cardId: string) => `${columnKey}|${cardId}`
-
-function splitDragId(dragId: string) {
-  const at = dragId.lastIndexOf('|')
-  return { columnKey: dragId.slice(0, at), cardId: dragId.slice(at + 1) }
-}
 
 /**
  * The board: a column per value of any field, optionally split into
@@ -429,7 +424,20 @@ export function WorkItemBoard({
     setAnnouncement(`${label}${laneLabel ? `, ${laneLabel}` : ''}, position ${next.index + 1}.`)
   }
 
-  const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
+  /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
+  const openPicker = (field: PickerField, anchor: HTMLElement, card?: WorkItemCard) => {
+    if (!canMove) return false
+    const targets = pickerTargets(selectedCards, card)
+    if (!targets.length) return false
+    if (targets.length > MAX_BULK) {
+      notify({ tone: 'info', title: `Bulk changes take up to ${countLabel(MAX_BULK, 'task')} at a time`, description: 'Select fewer and try again.' })
+      return true
+    }
+    setPicker({ field, anchor, targets })
+    return true
+  }
+
+  const onCardKeyDown = useCardHandler((event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
     if (held || drag.drag || event.isDefaultPrevented() || event.nativeEvent.isComposing) return
@@ -476,7 +484,7 @@ export function WorkItemBoard({
     }
     const field = PICKER_KEYS[event.key.toLowerCase()]
     if (field && !event.shiftKey && pickerShown(field, fields) && openPicker(field, event.currentTarget, card)) event.preventDefault()
-  }
+  })
 
   // While a card is held its element moves between columns, so keys are read from the window.
   useEffect(() => {
@@ -519,20 +527,14 @@ export function WorkItemBoard({
     }
   })
 
-  /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
-  const openPicker = (field: PickerField, anchor: HTMLElement, card?: WorkItemCard) => {
-    if (!canMove) return false
-    const targets = pickerTargets(selectedCards, card)
-    if (!targets.length) return false
-    if (targets.length > MAX_BULK) {
-      notify({ tone: 'info', title: `Bulk changes take up to ${countLabel(MAX_BULK, 'task')} at a time`, description: 'Select fewer and try again.' })
-      return true
-    }
-    setPicker({ field, anchor, targets })
-    return true
-  }
-
-  const onSelect = (card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range }))
+  const onSelect = useCardHandler((card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range })))
+  const onPick = useCardHandler((card: WorkItemCard, field: PickerField, anchor: HTMLElement) => openPicker(field, anchor, card))
+  const onPointerDown = useCardHandler(drag.onPointerDown)
+  const onOpen = useCardHandler((card: WorkItemCard) => {
+    if (drag.justDragged()) return
+    following.cancel()
+    onOpenTask(card.id)
+  })
 
   // The card J, K, X and the picker letters act on: the focused one, or the last one focused.
   const focusedCardId = focusedId ? splitDragId(focusedId).cardId : null
@@ -637,6 +639,7 @@ export function WorkItemBoard({
 
   const tabStop = held?.dragId ?? current?.dragId ?? readingOrder[0]?.dragId
   const columnCount = Math.max(1, columns.length)
+  const firstColumn = columns.findIndex((column) => column.items.length > 0)
   const doneToggle =
     tucked && (doneCount > 0 || state.showDone) ? (
       <div className="aw-tboard__done">
@@ -663,7 +666,10 @@ export function WorkItemBoard({
         tabIndex={-1}
       >
         <div className="aw-tboard__body">
-        <div className={state.lanes === 'none' ? 'aw-tboard__grid aw-tboard__grid--fill' : 'aw-tboard__grid'}>
+        <BoardGrid
+          immediate={readingOrder.length <= PAGE || Boolean(focusedId || openTaskId || activeDrag || composing || selection.ids.size)}
+          lanes={state.lanes !== 'none'}
+        >
           {columns.map((column) => (
             <header className="aw-tboard__head" data-board-column={column.key} key={column.key}>
               <div className="aw-tboard__headrow">
@@ -697,7 +703,7 @@ export function WorkItemBoard({
           ))}
           {lanes.map((lane) => (
             <LaneRows key={lane.key} label={state.lanes === 'none' ? null : lane.label || 'None'}>
-              {columns.map((column) => {
+              {columns.map((column, columnIndex) => {
                 const entries = entriesFor(column, lane.key)
                 const isTarget = validTarget && activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
                 return (
@@ -709,7 +715,7 @@ export function WorkItemBoard({
                     data-lane={lane.key}
                     key={column.key}
                   >
-                    <ol className="aw-tboard__cards">
+                    <BoardCardList column={columnIndex} first={columnIndex === firstColumn}>
                       {entries.map((entry, index) =>
                         'slot' in entry ? (
                           <li aria-hidden="true" className="aw-tcard-slot" key={`slot-${index}`} />
@@ -724,13 +730,9 @@ export function WorkItemBoard({
                             key={entry.dragId}
                             onFocus={setFocusedId}
                             onKeyDown={onCardKeyDown}
-                            onOpen={(card) => {
-                              if (drag.justDragged()) return
-                              following.cancel()
-                              onOpenTask(card.id)
-                            }}
-                            onPick={(card, field, anchor) => openPicker(field, anchor, card)}
-                            onPointerDown={drag.onPointerDown}
+                            onOpen={onOpen}
+                            onPick={onPick}
+                            onPointerDown={onPointerDown}
                             onSelect={canMove && selectableCard(entry.card) ? onSelect : undefined}
                             open={entry.card.id === openTaskId}
                             selected={selection.ids.has(entry.card.id)}
@@ -738,7 +740,7 @@ export function WorkItemBoard({
                           />
                         ),
                       )}
-                    </ol>
+                    </BoardCardList>
                     {entries.length === 0 && state.lanes === 'none' ? <p className="aw-tboard__empty">No tasks</p> : null}
                   </section>
                 )
@@ -756,7 +758,7 @@ export function WorkItemBoard({
                 </div>
               ))
             : null}
-        </div>
+        </BoardGrid>
         {doneToggle}
         </div>
       </div>

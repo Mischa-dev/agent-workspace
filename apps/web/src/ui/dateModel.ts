@@ -1,3 +1,5 @@
+import { localDateLabel, localDateTooltip } from './time'
+
 /** Dates are plain `YYYY-MM-DD` strings in local time, never instants. */
 export function toIsoDate(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -16,10 +18,13 @@ export function fromIsoDate(value: string | null | undefined): Date | null {
 export function formatDateLabel(value: string | null | undefined, options?: Intl.DateTimeFormatOptions, now = new Date()) {
   const date = fromIsoDate(value)
   if (!date) return ''
-  return date.toLocaleDateString(
-    [],
-    options ?? { month: 'short', day: 'numeric', ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) },
-  )
+  return options ? date.toLocaleDateString([], options) : localDateLabel(date, now)
+}
+
+/** A task shows its due date twice, in the row and in a tooltip. */
+export function dueDateLabels(value: string, now = new Date()) {
+  const date = fromIsoDate(value)
+  return date ? { label: localDateLabel(date, now), full: localDateTooltip(date) } : { label: '', full: '' }
 }
 
 export function addDays(date: Date, days: number) {

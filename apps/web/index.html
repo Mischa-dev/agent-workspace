@@ -15,7 +15,15 @@
     <script src="/theme-boot.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Same opening state as SessionBoundary while the bundle and client configuration arrive. -->
+      <main class="aw-boot" aria-busy="true">
+        <span aria-hidden="true" class="aw-logo" style="--logo-size: 40px">
+          <span class="aw-logo__person"></span><span class="aw-logo__agent"></span>
+        </span>
+        <p>Opening your workspace…</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

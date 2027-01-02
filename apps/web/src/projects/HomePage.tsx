@@ -1,4 +1,3 @@
-import { lazy, Suspense } from 'react'
 import { useLocation } from 'react-router-dom'
 import homeClaims from 'virtual:modules/slots/home'
 
@@ -15,6 +14,7 @@ import { useTheme } from '../theme/themeContext'
 import { Banner, Icon, ListSkeleton, PageHeader } from '../ui'
 import { firstName, homeGreeting } from './greeting'
 import { Handover } from './Handover'
+import { homeData } from './homeQueries'
 import { HomeProjects } from './HomeProjects'
 import { WatchedAnswer } from '../conversations/WatchedAnswer'
 import { HomeQueueList } from './HomeQueueList'
@@ -26,7 +26,7 @@ import '../inbox/inbox.css'
 import '../styles/pages.css'
 
 // Home as the conversation list, when only chat is on (C2.40).
-const ChatHome = lazy(() => import('./ChatHome'))
+const ChatHome = lazyPart(() => import('./ChatHome'))
 // One question at a time, for the looks that choose it.
 const HomeDeck = lazyPart(() => import('./HomeDeck'))
 
@@ -39,14 +39,16 @@ export function HomePage() {
   // The workspace in the address; the person's default only outside one.
   const workspace = useWorkspace() ?? defaultWorkspace(session)
   const experience = useHomeExperience()
-  const { query: projects, projects: open } = useWorkspaceProjects()
+  const spaces = useWorkspaceProjects()
   const { look } = useTheme()
   const phone = useMobileWidth()
   const queue = useHomeQueue()
-  const work = useAtWork()
+  const showWork = experience.shows('home.working_now')
+  const work = useAtWork(showWork)
   const state = useLocation().state as { notice?: unknown } | null
   const notice = typeof state?.notice === 'string' ? state.notice : null
-  const firstVisit = projects.isSuccess && open.every((project) => !project.navigation.lastOpenedAt)
+  const projects = homeData(spaces.query) ? spaces.projects : null
+  const firstVisit = projects?.every((project) => !project.navigation.lastOpenedAt) ?? false
   const deck = look.home === 'one'
 
   // AWD-75: a Home section of a module that's off doesn't show.
@@ -70,13 +72,9 @@ export function HomePage() {
         </Banner>
       ) : null}
       {workspace ? <SetupCard organizationId={workspace.id} /> : null}
-      {chatOnly ? (
-        <Suspense fallback={<ListSkeleton label="Loading your conversations" rows={4} />}>
-          <ChatHome />
-        </Suspense>
-      ) : null}
+      {chatOnly ? <ChatHome waiting={<ListSkeleton label="Loading your conversations" rows={4} />} /> : null}
       {experience.shows('workspace.my_work') ? <YourTasks /> : null}
-      {homeOn('recent') ? <HomeProjects /> : null}
+      {homeOn('recent') ? <HomeProjects projects={projects} query={spaces.query} /> : null}
       {experience.shows('home.capacity') ? <Capacity /> : null}
     </>
   )
@@ -91,7 +89,7 @@ export function HomePage() {
         queue={queue}
         today={today}
         waiting={<ListSkeleton label="Loading Home" rows={4} />}
-        work={experience.shows('home.working_now') ? work : null}
+        work={showWork ? work : null}
       />
     )
   }
@@ -115,7 +113,7 @@ export function HomePage() {
               </span>
             </>
           }
-          work={experience.shows('home.working_now') ? work : null}
+          work={showWork ? work : null}
         />
       </div>
       <div className="aw-home__pane">

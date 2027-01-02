@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { previewQuery } from '../api/errors'
 import { requestJson } from '../api/client'
 import { callOp, type OpOutput } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
@@ -180,6 +181,7 @@ export function useDirectOverview() {
   const experience = useWorkspaceExperience(workspaceId)
   const enabled = experience.modules !== 'loading' && experience.moduleOn('messages')
   return useQuery({
+    meta: previewQuery.meta,
     queryKey: queryKeys.directIn(workspaceId),
     queryFn: () => getDirectOverview(workspaceId),
     enabled,

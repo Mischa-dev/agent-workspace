@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
+import * as listCells from './ListCells'
 import { WorkItemsPage } from './WorkItemsPage'
 import {
   useAssignableActors,
@@ -202,16 +203,21 @@ function projectWith(permissions: string[]) {
   } as unknown as ReturnType<typeof useProject>)
 }
 
-function boardWith(capabilities: typeof card.capabilities) {
+function boardWith(capabilities: typeof card.capabilities, count = 1) {
   stubApi({
     columnsBy: 'status',
     columns: [{
       key: card.status.id,
       label: card.status.name,
       status: card.status,
-      items: [{ ...card, capabilities }],
+      items: Array.from({ length: count }, (_, index) => ({
+        ...card,
+        capabilities,
+        id: index === 0 ? card.id : `task-${index + 1}`,
+        key: `AW-${index + 1}`,
+      })),
       hasMore: false,
-      total: 1,
+      total: count,
       nextCursor: null,
       filter: { statusId: card.status.id },
     }],
@@ -445,6 +451,25 @@ describe('Work Items list', () => {
     expect(await screen.findByRole('button', { name: 'Priority of AW-1, change' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'New task' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: 'New task' })).toBeNull()
+  })
+
+  it('redraws only the selected card and uses the latest selection when extending it', async () => {
+    const links = vi.spyOn(listCells, 'TaskLink')
+    try {
+      boardWith(card.capabilities, 50)
+      const checks = within(await screen.findByRole('region', { name: 'Backlog' })).getAllByRole('checkbox')
+      expect(checks).toHaveLength(50)
+      links.mockClear()
+      fireEvent.click(checks[1])
+      expect(checks[1]).toBeChecked()
+      expect(links.mock.calls.map(([props]) => props.card.key)).toEqual(['AW-2'])
+
+      // The fourth card hasn't rendered since the second became the anchor.
+      fireEvent.click(checks[3], { shiftKey: true })
+      expect(checks.slice(0, 5).map((check) => (check as HTMLInputElement).checked)).toEqual([false, true, true, true, false])
+    } finally {
+      links.mockRestore()
+    }
   })
 
   it('shows the board with a column per status', async () => {

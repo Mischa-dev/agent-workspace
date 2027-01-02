@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { previewQuery } from '../api/errors'
 import { Link } from 'react-router-dom'
 
 import { toastError } from '../app/mutations'
@@ -6,12 +7,12 @@ import { useHomeExperience } from '../experience/layout'
 import { getOnboarding, onboardingKeys, progressText, STEP_TITLES, updateOnboarding } from '../onboarding/api'
 import type { AccountUsage, UsageWindow } from '../settings/account/usageApi'
 import { formatCountdown, useNow, windowTone } from '../settings/account/usageModel'
-import { ErrorState, Icon, IconButton, ListSkeleton, Section } from '../ui'
+import { Banner, ErrorState, Icon, IconButton, ListSkeleton, Section } from '../ui'
 import type { MyWork } from '../views/api'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
 import { things as taskThings } from '../../../../modules/tasks.json'
-import { homeQueries } from './homeQueries'
+import { homeQueries, homeData } from './homeQueries'
 import { MoreLink } from './MoreLink'
 import { here, spaceHref } from '../app/href'
 
@@ -20,13 +21,13 @@ const MAX_ROWS = 5
 /** The first-run path, until it's done or put away (P5). */
 export function SetupCard({ organizationId }: { organizationId: string }) {
   const queryClient = useQueryClient()
-  const onboarding = useQuery({ queryKey: onboardingKeys.workspace(organizationId), queryFn: () => getOnboarding(organizationId) })
+  const onboarding = useQuery({ ...previewQuery, queryKey: onboardingKeys.workspace(organizationId), queryFn: () => getOnboarding(organizationId) })
   const hide = useMutation({
     mutationFn: () => updateOnboarding(organizationId, { dismissed: true }),
     onSuccess: (updated) => queryClient.setQueryData(onboardingKeys.workspace(organizationId), updated),
     onError: (reason) => toastError('Setup wasn’t hidden', reason),
   })
-  const data = onboarding.data
+  const data = homeData(onboarding)
   if (!data || data.complete || data.dismissed || !data.nextStep) return null
   return (
     <section aria-label="Workspace setup" className="aw-home__setup">
@@ -63,13 +64,15 @@ function resetLabel(resetsInMs: number) {
 export function Capacity() {
   const usage = useQuery(homeQueries.capacity)
   const now = useNow(30_000)
-  const accounts = (usage.data?.accounts ?? []).filter((account) => !account.connected || nextWindow(account, now))
+  const data = homeData(usage)
+  const accounts = (data?.accounts ?? []).filter((account) => !account.connected || nextWindow(account, now))
   if (usage.isSuccess && accounts.length === 0) return null
   return (
     <Section actions={<MoreLink to="/settings/account/usage">Usage</MoreLink>} id="home-capacity" title="Capacity">
+      {usage.isError && data ? <Banner tone="warning" onRetry={() => void usage.refetch()}>Capacity may be out of date.</Banner> : null}
       {usage.isPending ? (
         <ListSkeleton label="Loading capacity" rows={2} />
-      ) : usage.isError ? (
+      ) : !data ? (
         <ErrorState error={usage.error} onRetry={() => void usage.refetch()} title="Usage didn’t load" />
       ) : (
         <ul aria-label="Capacity" className="aw-home__capacity">
@@ -138,19 +141,21 @@ function taskThing(item: MyWork['assigned']['items'][number], keys: boolean, sho
 
 export function YourTasks() {
   const work = useQuery(homeQueries.tasks)
-  const items = work.data ? [...work.data.claimed.items, ...work.data.assigned.items] : []
+  const data = homeData(work)
+  const items = data ? [...data.claimed.items, ...data.assigned.items] : []
   const seen = new Set<string>()
   const unique = items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))
   const visible = unique.slice(0, MAX_ROWS)
   const shared = visible.length > 1 && visible.every((task) => task.projectId === visible[0].projectId) ? visible[0] : null
   const experience = useHomeExperience()
-  const more = work.data ? moreTasks(work.data, visible.length, unique.length, experience.word('task', 'many')) : null
+  const more = data ? moreTasks(data, visible.length, unique.length, experience.word('task', 'many')) : null
   const keys = experience.shows('tech.task_keys')
   return (
     <Section description={shared?.projectName} actions={<MoreLink to={here('/my-work')}>My tasks</MoreLink>} id="home-tasks" title={`Your ${experience.word('task', 'many')}`}>
+      {work.isError && data ? <Banner tone="warning" onRetry={() => void work.refetch()}>Your tasks may be out of date.</Banner> : null}
       {work.isPending ? (
         <ListSkeleton label="Loading your tasks" rows={3} />
-      ) : work.isError ? (
+      ) : !data ? (
         <ErrorState error={work.error} onRetry={() => void work.refetch()} title="Your tasks didn’t load" />
       ) : unique.length === 0 ? (
         <p className="aw-home__quiet">Nothing is assigned to you. Tasks assigned to you or claimed by you show here.</p>

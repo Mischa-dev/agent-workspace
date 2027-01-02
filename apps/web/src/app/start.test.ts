@@ -129,12 +129,42 @@ describe('the first reads of a page', () => {
     await vi.waitFor(() => expect(start.take('GET', '/api/v1/nothing', undefined)).toBeNull())
     const listed = start.open('/w/acme/inbox', '/w/acme/home')
     expect(new URL(asked[2], 'http://app').searchParams.get('from')).toBe('/w/acme/home')
-    expect(start.open('/w/acme/inbox', '/w/acme/home')).toBeUndefined()
+    expect(start.open('/w/acme/inbox', '/w/acme/home')).toBe(listed)
     expect(asked).toHaveLength(3)
     expect(start.take('GET', '/api/v1/home/more', undefined)).toBeNull()
     answers[1].write(promise(['GET', '/api/v1/inbox']) + kept(0, { items: [] }))
     await listed
     expect(await (await start.take('GET', '/api/v1/inbox', undefined))!.json()).toEqual({ items: [] })
+  })
+
+  it('lets idle Home collect a hover’s listed reads once, until expiry or a drop', async () => {
+    vi.useFakeTimers()
+    try {
+      const start = openPage('/w/acme/docs')
+      const home = () => start.open('/w/acme/home', '/w/acme/docs')
+      const hover = home()
+      answers[1].write(promise(['GET', '/api/v1/my-work']) + kept(0, { assigned: [] }))
+      await hover
+      await expect(home()).resolves.toBeUndefined()
+      expect(answers).toHaveLength(2)
+      expect(await (await start.take('GET', '/api/v1/my-work', undefined))!.json()).toEqual({ assigned: [] })
+      answers[0].end()
+      answers[1].end()
+      await vi.advanceTimersByTimeAsync(10_000)
+      const next = home()
+      expect(answers).toHaveLength(3)
+      expect(home()).toBe(next)
+      start.drop()
+      const fresh = home()
+      expect(fresh).not.toBe(next)
+      expect(answers).toHaveLength(4)
+      await next
+      expect(home()).toBe(fresh)
+      start.drop()
+      await fresh
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('reads nothing on a page for people who aren’t signed in, or where the server answers something else', async () => {

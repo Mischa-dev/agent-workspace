@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 
 import { here } from '../app/href'
@@ -37,14 +37,15 @@ function lastLine(chat: DirectConversation, viewerId: string) {
   return author ? `${author}: ${text}` : text
 }
 
-function ChatRow({ chat, viewerId }: { chat: DirectConversation; viewerId: string }) {
+// A filter change can leave many of the same chats on screen.
+const ChatRow = memo(function ChatRow({ chat, viewerId, to, when }: { chat: DirectConversation; viewerId: string; to: string; when: string }) {
   const others = chat.members.filter((member) => member.id !== viewerId)
   const other = chat.kind === 'dm' ? others[0] : undefined
   const unread = isUnread(chat)
   const working = chat.working.map((id) => chat.members.find((member) => member.id === id)?.displayName).filter(Boolean)
   return (
     <li>
-      <Link className={unread ? 'aw-chatrow is-unread' : 'aw-chatrow'} data-part="chat-row" to={here(`/messages/${encodeURIComponent(chat.id)}`)}>
+      <Link className={unread ? 'aw-chatrow is-unread' : 'aw-chatrow'} data-part="chat-row" to={to}>
         {other ? (
           <Avatar kind={actorKind(other.kind)} name={other.displayName} seed={other.id} showPresence size={36} working={working.length > 0} />
         ) : (
@@ -68,14 +69,14 @@ function ChatRow({ chat, viewerId }: { chat: DirectConversation; viewerId: strin
         </span>
         <span className="aw-chats__end">
           <time dateTime={chat.lastActivityAt} title={formatFullDate(chat.lastActivityAt)}>
-            {formatRelativeShort(chat.lastActivityAt)}
+            {when}
           </time>
           {unread && chat.unreadMessages > 0 ? <Badge count={chat.unreadMessages} label={`${chat.unreadMessages} unread`} /> : null}
         </span>
       </Link>
     </li>
   )
-}
+})
 
 /** Every chat you are in, newest first, with what was last said in each. */
 export function ChatsPage() {
@@ -144,7 +145,13 @@ export function ChatsPage() {
       {shown.length ? (
         <ul aria-label="Your chats" className="aw-chats__list">
           {shown.map((chat) => (
-            <ChatRow chat={chat} key={chat.id} viewerId={viewerId} />
+            <ChatRow
+              chat={chat}
+              key={chat.id}
+              to={here(`/messages/${encodeURIComponent(chat.id)}`)}
+              viewerId={viewerId}
+              when={formatRelativeShort(chat.lastActivityAt)}
+            />
           ))}
         </ul>
       ) : null}
