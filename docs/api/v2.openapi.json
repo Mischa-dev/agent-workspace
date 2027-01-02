@@ -1067,7 +1067,7 @@
             ]
           },
           "proven": {
-            "description": "Whether a call went through since it was last asked to say hello,\nand it has answered: the call starts it.",
+            "description": "Whether it answered its last hello after a call went through, and not\nbefore one: the call starts it. Known for as long as deliveries are\nkept.",
             "type": "boolean"
           },
           "set": {

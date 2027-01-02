@@ -1033,6 +1033,11 @@ async fn an_app_that_runs_when_called_is_set_up_when_a_call_started_it() {
     .await;
     assert_eq!(check["value"]["state"], "problem", "{check}");
 
+    // A hello it never picked up, from before anything could call it,
+    // doesn't keep the next one from calling it.
+    let (status, asked) = owner_op(&world, "agent_hello_ask", hello.clone()).await;
+    assert!(status.is_success(), "{asked}");
+
     // A call that is refused proves nothing, and says why.
     let connection = id_of(&start_call_for(&world, rook.actor).await);
     let (refusing, _) = receiver(StatusCode::UNAUTHORIZED, None).await;
@@ -1064,10 +1069,24 @@ async fn an_app_that_runs_when_called_is_set_up_when_a_call_started_it() {
         .execute(world.pool())
         .await
         .expect("no waiting");
+    // Someone using the app answered first, and the call that went through
+    // after it got nothing back.
+    let (status, asked) = owner_op(&world, "agent_hello_ask", hello.clone()).await;
+    assert!(status.is_success(), "{asked}");
+    answer_all(&world, &token, &session).await;
+    let dm = asked["value"]["conversationId"].as_str().expect("DM");
+    let more = json!({ "version": 1, "nodes": [{ "type": "text", "text": "And now?" }] });
+    post(&world, dm, "after-hello", more).await;
+    push(&state, &world, connection).await;
+    assert!(!received.lock().expect("lock").is_empty());
+    let on = runs_on(&world, rook.actor).await;
+    assert!(on["helloAnsweredAt"].is_string(), "{on}");
+    assert!(on["startCall"].get("problem").is_none(), "{on}");
+    assert_eq!(on["startCall"]["proven"], false, "{on}");
+
     let (status, asked) = owner_op(&world, "agent_hello_ask", hello).await;
     assert!(status.is_success(), "{asked}");
     push(&state, &world, connection).await;
-    assert!(!received.lock().expect("lock").is_empty());
     let on = runs_on(&world, rook.actor).await;
     assert_eq!(on["startCall"]["proven"], false, "not answered yet: {on}");
     answer_all(&world, &token, &session).await;
@@ -1076,16 +1095,16 @@ async fn an_app_that_runs_when_called_is_set_up_when_a_call_started_it() {
     world.finish().await;
 }
 
-/// Answers every request waiting for whoever `token` signs in.
+/// Answers what waits for whoever `token` signs in, one at a time: an answer
+/// in a conversation can settle the others waiting there.
 async fn answer_all(world: &Workspace, token: &str, session: &str) {
-    let inbox = tool(&world.app, token, session, "inbox_list", json!({})).await;
-    let requests = inbox["value"]["requests"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{inbox}"))
-        .clone();
-    assert!(!requests.is_empty(), "{inbox}");
-    for request in requests {
-        let request = request["requestId"].as_str().expect("request");
+    let mut answered = 0;
+    loop {
+        let inbox = tool(&world.app, token, session, "inbox_list", json!({})).await;
+        let Some(request) = inbox["value"]["requests"][0]["requestId"].as_str() else {
+            assert!(answered > 0, "{inbox}");
+            return;
+        };
         let claim = tool(
             &world.app,
             token,
@@ -1107,5 +1126,6 @@ async fn answer_all(world: &Workspace, token: &str, session: &str) {
         )
         .await;
         assert_eq!(sent["outcome"], "ok", "{claim} {sent}");
+        answered += 1;
     }
 }

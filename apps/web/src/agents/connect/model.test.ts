@@ -75,7 +75,11 @@ describe('a new agent’s hello', () => {
     const at = { linkEndsAt: null, now: 1_000_000, waitedMs: 0 }
     expect(whatHoldsItUp(app({}), { ...at, waitedMs: PATIENCE_MS })).toBeNull()
     expect(whatHoldsItUp(app({ set: true }), at)).toBeNull()
-    expect(whatHoldsItUp(app({ set: true }), { ...at, waitedMs: PATIENCE_MS })?.fix).toBe('ask_again')
+    expect(whatHoldsItUp(app({ set: true }), { ...at, waitedMs: PATIENCE_MS })?.fix).toBe('start_call')
+    // Moved from another app whose call is still set: its message to paste comes first.
+    const moved = settings({ kind: 'nothing', startCall: { ...call, set: true, problem: 'the receiver refused the call' } })
+    expect(helloStage(moved)).toBe('signing_in')
+    expect(whatHoldsItUp(moved, at)).toBeNull()
     const failed = whatHoldsItUp(app({ set: true, problem: 'the receiver refused the call' }), at)
     expect(failed?.fix).toBe('start_call')
     expect(failed?.words).toContain('the receiver refused the call. Check')

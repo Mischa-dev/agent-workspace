@@ -106,8 +106,10 @@ export type HelloStage = 'signing_in' | 'calling' | 'starting' | 'answering' | '
 export function helloStage(settings: Pick<OpOutput<'agent_settings_get'>, 'reach' | 'runsOn'> | undefined): HelloStage {
   const call = settings?.runsOn?.startCall
   if (call) {
-    if (call.set) return call.proven ? 'done' : 'starting'
-    return settings.runsOn?.kind === 'app' ? 'calling' : 'signing_in'
+    // One moved here can have a start call from before it has signed in.
+    if (settings.runsOn?.kind !== 'app') return 'signing_in'
+    if (!call.set) return 'calling'
+    return call.proven ? 'done' : 'starting'
   }
   if (settings?.runsOn?.helloAnsweredAt) return 'done'
   if (settings?.runsOn?.kind === 'computer') return 'starting'
@@ -155,7 +157,7 @@ export function whatHoldsItUp(
     return { words: `${on.name} isn’t in touch. Check that it’s on and online; ${settings.displayName} starts as soon as it is.`, fix: null }
   }
   if (stage === 'calling') return null
-  if (on?.startCall?.set && on.startCall.problem) {
+  if (stage === 'starting' && on?.startCall?.problem) {
     return { words: `Calling it failed: ${on.startCall.problem.replace(/\.$/, '')}. Check that it isn’t paused there, and that the address and secret are right.`, fix: 'start_call' }
   }
   if (stage === 'signing_in' && linkEndsAt && Date.parse(linkEndsAt) <= now) {
@@ -173,8 +175,8 @@ export function whatHoldsItUp(
   }
   if (stage === 'starting' && on?.startCall) {
     return {
-      words: `${settings.displayName} hasn’t answered its call yet. Look at what it did there: it may have stopped at a question.`,
-      fix: 'ask_again',
+      words: `${settings.displayName} hasn’t answered its call yet. Look at what it did there: it may have stopped at a question. If nothing started, check the address.`,
+      fix: 'start_call',
     }
   }
   if (stage === 'starting') {

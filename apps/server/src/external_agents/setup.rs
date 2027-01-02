@@ -190,8 +190,9 @@ pub struct AppStartCall {
     /// Whether one is set and on. Without one the agent hears nothing while
     /// it isn't running.
     pub set: bool,
-    /// Whether a call went through since it was last asked to say hello,
-    /// and it has answered: the call starts it.
+    /// Whether it answered its last hello after a call went through, and not
+    /// before one: the call starts it. Known for as long as deliveries are
+    /// kept.
     pub proven: bool,
     /// Why the last call didn't go through.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,8 +223,16 @@ pub(super) async fn start_call(
     let call = sqlx::query_as::<_, (bool, bool, Option<String>)>(
         r#"
         SELECT call.state = 'active' AND (call.expires_at IS NULL OR call.expires_at > now()),
-               COALESCE(call.last_delivered_at >= hello.asked_at
-                        AND hello.answered_at >= hello.asked_at, false),
+               call.last_delivered_at >= hello.asked_at IS TRUE AND EXISTS (
+                   -- Made between the two: an answer from before it came from
+                   -- someone using the app. A call counts from when it went
+                   -- out, as the app may answer here before it answers that.
+                   SELECT 1 FROM deliveries made
+                   WHERE made.connection_id = call.id AND made.state = 'delivered'
+                     AND made.delivered_at >= hello.asked_at
+                     AND made.delivered_at - make_interval(secs => COALESCE(made.elapsed_ms, 0) / 1000.0)
+                         <= hello.answered_at
+               ),
                COALESCE(call.last_error, call.disabled_reason)
         FROM agent_connections call
         LEFT JOIN agent_hellos hello ON hello.account_id = call.account_id
