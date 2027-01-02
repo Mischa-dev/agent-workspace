@@ -156,6 +156,51 @@ async fn an_agent_reports_its_machine_and_only_it_and_its_managers_read_it() {
     .await;
     assert_ne!(status, StatusCode::OK);
 
+    // Held to its requester and acting for Lena, who doesn't manage it, rook
+    // doesn't show her its machine either.
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(world.project("WORK"))
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("rook's role is held to its requester");
+    let run = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "run_create",
+        json!({"spaceId": world.project("WORK"), "title": "For Lena", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    let run_id = run["value"]["run"]["runId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{run}"))
+        .to_owned();
+    for (asker, sees) in [
+        (world.people["lena"].actor, false),
+        (world.owner.actor, true),
+    ] {
+        sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+            .bind(&run_id)
+            .bind(asker)
+            .execute(world.pool())
+            .await
+            .expect("who asked for it");
+        let shown = tool(
+            &world.app,
+            &rook.token,
+            &rook.session,
+            "machine_list",
+            json!({"context": {"runId": run_id}}),
+        )
+        .await;
+        assert_eq!(shown["outcome"] == "ok", sees, "{shown}");
+        assert_eq!(shown.to_string().contains("Studio"), sees, "{shown}");
+    }
+
     // A manager forgets it; the next report brings it back.
     let (status, forgot) = person_op(
         &world,

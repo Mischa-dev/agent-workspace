@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { isApiError } from '../api/errors'
+import { useWorkspaceId } from '../app/workspace'
 import type { AgentHomeViewProps } from '../modules/define'
 import {
   Banner,
@@ -27,6 +29,7 @@ import {
   readReport,
   stateTone,
   uptimeText,
+  webAddress,
   type Machine,
 } from './machines'
 import './machines.css'
@@ -38,11 +41,15 @@ import './machines.css'
  * machine can report one; an agent without shows how to start.
  */
 export default function MachineView({ agentId }: AgentHomeViewProps) {
+  const workspaceId = useWorkspaceId()
   const machines = useQuery({
-    queryKey: machineKeys.list(agentId),
-    queryFn: () => listMachines(agentId),
+    queryKey: machineKeys.list(agentId, workspaceId),
+    queryFn: ({ signal }) => listMachines(agentId, workspaceId, signal),
+    enabled: Boolean(workspaceId),
     refetchInterval: MACHINE_REFRESH_MS,
   })
+  // Its machine is for whoever manages it: to anyone else it isn't found.
+  const notYours = isApiError(machines.error) && machines.error.status === 404
   return (
     <div className="aw-machines">
       <PageHeader icon="terminal" title="Machine">
@@ -51,6 +58,10 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
       </PageHeader>
       {machines.isPending ? (
         <ListSkeleton label="Loading machines" rows={3} />
+      ) : notYours ? (
+        <EmptyState icon="lock" title="Only people who manage this agent see its machine">
+          Ask one of them if you need to know what runs there.
+        </EmptyState>
       ) : machines.isError ? (
         <ErrorState error={machines.error} onRetry={() => void machines.refetch()} title="The machine report didn’t load" />
       ) : machines.data.machines.length ? (
@@ -67,11 +78,12 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
 
 function MachineCard({ agentId, loadedAt, machine }: { agentId: string; loadedAt: number; machine: Machine }) {
   const queryClient = useQueryClient()
+  const workspaceId = useWorkspaceId()
   const [forgetting, setForgetting] = useState(false)
   const forget = useMutation({
-    mutationFn: () => forgetMachine(agentId, machine.name),
+    mutationFn: () => forgetMachine(agentId, machine.name, workspaceId),
     onSuccess: () => setForgetting(false),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: machineKeys.list(agentId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: machineKeys.list(agentId, workspaceId) }),
   })
   const r = readReport(machine.report)
   const m = r.machine
@@ -158,12 +170,12 @@ function MachineCard({ agentId, loadedAt, machine }: { agentId: string; loadedAt
                 key={`t-${tunnel.name}`}
                 meta={`port ${tunnel.port ?? '?'}${tunnel.via ? ` through ${tunnel.via}` : ''}`}
                 title={
-                  tunnel.url ? (
-                    <a href={tunnel.url} rel="noreferrer" target="_blank">
+                  webAddress(tunnel.url) ? (
+                    <a href={webAddress(tunnel.url) ?? undefined} rel="noreferrer" target="_blank">
                       {tunnel.url}
                     </a>
                   ) : (
-                    `${tunnel.name} (no address yet)`
+                    (tunnel.url ?? `${tunnel.name} (no address yet)`)
                   )
                 }
               />

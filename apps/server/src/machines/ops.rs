@@ -52,18 +52,35 @@ const SELECT: &str = "SELECT id, account_id, name, report, \
     to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS reported_at \
     FROM agent_machines";
 
-/// The account a call acts on: the caller's own, or one it manages.
+/// The account a call acts on: the caller's own, or one it manages. A shared
+/// agent held to whoever asked it (K1.25) also needs them to manage that
+/// account, or its own report would reach anyone who can ask it.
 async fn account_for(call: &mut OpCall<'_>, account: Option<Uuid>) -> Result<Uuid, OpError> {
     let caller = call.ctx.caller.clone();
-    let Some(account) = account.filter(|id| *id != caller.account_id) else {
-        return Ok(caller.account_id);
-    };
+    let account = account.unwrap_or(caller.account_id);
+    // Someone who can't manage it doesn't learn whether it reports a machine.
+    let hidden = || OpError::not_found("That account");
     let tx = call.tx().await?;
-    match access::may_manage_account(tx, &caller, account).await? {
-        Ok(_) => Ok(account),
-        // Someone who can't manage it doesn't learn whether it reports a machine.
-        Err(_) => Err(OpError::not_found("That account")),
+    if account != caller.account_id
+        && access::may_manage_account(tx, &caller, account)
+            .await?
+            .is_err()
+    {
+        return Err(hidden());
     }
+    if let Some(requester) = crate::replies::asker::read_bound(tx, caller.account_id).await? {
+        let asker = crate::accounts::load(tx, requester)
+            .await?
+            .ok_or_else(hidden)?;
+        let asker = access::Caller::person(requester, asker.kind);
+        if access::may_manage_account(tx, &asker, account)
+            .await?
+            .is_err()
+        {
+            return Err(hidden());
+        }
+    }
+    Ok(account)
 }
 
 /// Says a machine of an agent's changed: ids only, so a view can look again.
@@ -126,7 +143,7 @@ impl Targeted for MachineReportInput {
 impl Operation for MachineReport {
     const NAME: &'static str = "machine_report";
     const KIND: OpKind = OpKind::Create;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["machine.changed"];
@@ -240,7 +257,7 @@ pub struct MachineListOutput {
 impl Operation for MachineList {
     const NAME: &'static str = "machine_list";
     const KIND: OpKind = OpKind::Query;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "An agent's machines";
@@ -299,7 +316,7 @@ pub struct MachineDeleteOutput {
 impl Operation for MachineDelete {
     const NAME: &'static str = "machine_delete";
     const KIND: OpKind = OpKind::Change;
-    const MODULE: &'static str = "agents";
+    const MODULE: &'static str = "agent_home";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["machine.changed"];
