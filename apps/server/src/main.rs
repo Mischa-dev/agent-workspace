@@ -261,9 +261,14 @@ async fn main() -> anyhow::Result<()> {
                 .context("parse host-local bootstrap command")?;
             let password =
                 bootstrap::read_password_interactively().context("read administrator password")?;
-            let bootstrapped = bootstrap::bootstrap_admin(&pool, command, password)
-                .await
-                .context("bootstrap administrator")?;
+            let bootstrapped = bootstrap::bootstrap_admin_in_shape(
+                &pool,
+                command,
+                password,
+                Some(agent_workspace_server::packages::first::default_shape()?),
+            )
+            .await
+            .context("bootstrap administrator")?;
             println!("{}", serde_json::to_string_pretty(&bootstrapped)?);
             return Ok(());
         }

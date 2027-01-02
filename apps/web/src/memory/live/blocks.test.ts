@@ -150,12 +150,15 @@ describe('a page’s blocks', () => {
     expect(gone).toBe(0)
   })
 
-  it('doesn’t guess between two new blocks that say the same, saved together', () => {
+  it('doesn’t take one new block for another that said the same', () => {
     const page = open([paragraph('a', 'One'), paragraph(null, 'Same'), paragraph(null, 'Same')])
     const mark = { id: null, node: page.state.doc.child(1), doc: page.state.doc }
-    save(page, 1, 'b')
     expect(indexOfMarked(page.state.doc, mark)).toBe(1)
+    // The marked one changes before both are saved: the other is the only one left that reads as it did.
+    page.view.dispatch(page.state.tr.insertText('!', (blockAtIndex(page.state.doc, 1)?.position ?? 0) + 1))
+    save(page, 1, 'b')
     save(page, 2, 'c')
+    expect(shape(page)).toEqual(['paragraph:a:One', 'paragraph:b:!Same', 'paragraph:c:Same'])
     expect(indexOfMarked(page.state.doc, mark)).toBeNull()
   })
 

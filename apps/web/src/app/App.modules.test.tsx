@@ -132,14 +132,11 @@ describe('modules that are off', () => {
     expect(second.container.querySelector(tile)).toBeNull()
   })
 
-  it('turning Projects off in Modules takes its projects out of the sidebar', async () => {
+  it('turning Projects off in Features takes its projects out of the sidebar', async () => {
     let off = false
     const standard = installStandardApi()
     const modules = () => ({
-      organizationId: organization.id,
-      canManage: true,
-      preset: null,
-      presets: [],
+      built: [],
       modules: [{ id: 'projects', name: 'Projects', description: 'Projects', switchable: true, on: !off, switchedOn: !off, needs: [] }],
     })
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -149,18 +146,48 @@ describe('modules that are off', () => {
         off = true
         return jsonResponse({ outcome: 'ok', value: { switched: { projects: false } } })
       }
-      if (path.endsWith(`/organizations/${organization.id}/modules`)) return jsonResponse(modules())
+      if (path.endsWith(`/w/${organization.id}/ops/module_list`)) return jsonResponse({ outcome: 'ok', value: modules() })
       if (path.startsWith('/api/v1/projects?')) {
         return jsonResponse({ projects: [projectA, projectB].map((project) => ({ ...project, modulesOff: off ? ['projects'] : [] })) })
       }
       return standard(input, init)
     })
-    window.history.replaceState({}, '', '/settings/workspace/modules')
+    window.history.replaceState({}, '', '/settings/workspace/features')
     const { container } = render(<App />)
     const tile = `[data-project="${projectAId}"]`
     await waitFor(() => expect(container.querySelector(tile)).toBeTruthy())
     fireEvent.click(await screen.findByRole('switch', { name: 'Projects' }))
     await waitFor(() => expect(container.querySelector(tile)).toBeNull())
+  })
+
+  it('turning off a feature with share links, or one others need, asks first and says what goes', async () => {
+    const standard = installStandardApi()
+    const sent: unknown[] = []
+    const feature = (id: string, name: string, needs: string[] = []) => ({ id, name, description: '', switchable: true, on: true, switchedOn: true, needs })
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith(`/w/${organization.id}/ops/workspace_update`)) {
+        sent.push(JSON.parse(String(init?.body)))
+        return jsonResponse({ outcome: 'ok', value: { switched: {}, linksEnded: 2 } })
+      }
+      if (path.endsWith(`/w/${organization.id}/ops/module_list`)) {
+        const modules = [feature('pages', 'Pages'), feature('collections', 'Collections'), feature('dashboards', 'Dashboards', ['collections']), feature('inbox', 'Inbox')]
+        return jsonResponse({ outcome: 'ok', value: { modules, built: [] } })
+      }
+      return standard(input, init)
+    })
+    window.history.replaceState({}, '', '/settings/workspace/features')
+    render(<App />)
+    fireEvent.click(await screen.findByRole('switch', { name: 'Collections' }))
+    expect(await screen.findByRole('dialog', { name: 'Turn off Collections?' })).toHaveTextContent('This also turns off Dashboards')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('switch', { name: 'Pages' }))
+    expect(await screen.findByRole('dialog', { name: 'Turn off Pages?' })).toHaveTextContent('end now and stay ended')
+    expect(sent).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Pages' }))
+    await waitFor(() => expect(sent).toEqual([expect.objectContaining({ modules: { pages: false } })]))
+    expect(await screen.findByText(/2 share links ended/)).toBeVisible()
   })
 
   it('turning Projects off for a role you hold takes its projects out of the sidebar', async () => {
@@ -279,7 +306,7 @@ describe('modules that are off', () => {
     withModulesOff([])
     window.history.replaceState({}, '', '/settings/account/profile')
     const first = render(<App />)
-    await waitFor(() => expect(first.container.querySelector('a[href$="/settings/modules"]')).toBeTruthy())
+    await waitFor(() => expect(first.container.querySelector('a[href$="/settings/features"]')).toBeTruthy())
     unfoldSettings()
     await waitFor(() => {
       expect(first.container.querySelector(webhooks)).toBeTruthy()
@@ -289,7 +316,7 @@ describe('modules that are off', () => {
     withModulesOff(['agents', 'runs'])
     const second = render(<App />)
     expect(await screen.findByRole('link', { name: 'Profile' })).toBeVisible()
-    await waitFor(() => expect(second.container.querySelector('a[href$="/settings/modules"]')).toBeTruthy())
+    await waitFor(() => expect(second.container.querySelector('a[href$="/settings/features"]')).toBeTruthy())
     unfoldSettings()
     await waitFor(() => {
       expect(second.container.querySelector(webhooks)).toBeNull()

@@ -1,0 +1,43 @@
+/* AWD-383: one switch per feature, with its smaller parts folded under it. */
+.aw-features {
+  margin: 0;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.aw-features__item {
+  padding: var(--space-2) 0;
+}
+
+.aw-features__item + .aw-features__item {
+  border-top: 1px solid var(--content-border);
+}
+
+.aw-features__parts > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: fit-content;
+  min-height: 28px;
+  color: var(--link);
+  font: var(--t-ui);
+  cursor: pointer;
+}
+
+.aw-features__parts > summary > span {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-features__parts > .aw-switch-row {
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  border-top: 1px solid var(--content-border);
+}
+
+@media (pointer: coarse) {
+  .aw-features__parts > summary {
+    min-height: 44px;
+  }
+}

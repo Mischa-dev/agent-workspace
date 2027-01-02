@@ -5,7 +5,7 @@ use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 use zeroize::Zeroize;
 
-use crate::{auth::password, error::AppError};
+use crate::{auth::password, error::AppError, packages::builtin::Builtin};
 
 const MIN_PASSWORD_BYTES: usize = 12;
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -298,16 +298,30 @@ async fn rotate_password_here(
     })
 }
 
+/// The first administrator and, when nobody owns one yet, their workspace
+/// with every module on. The command line starts it in a shape instead
+/// ([`bootstrap_admin_in_shape`]).
 pub async fn bootstrap_admin(
     pool: &PgPool,
     command: BootstrapCommand,
     password: String,
 ) -> Result<BootstrapResult, BootstrapError> {
+    bootstrap_admin_in_shape(pool, command, password, None).await
+}
+
+/// [`bootstrap_admin`], with a workspace it makes started in `shape`. One
+/// that exists already keeps what it shows.
+pub async fn bootstrap_admin_in_shape(
+    pool: &PgPool,
+    command: BootstrapCommand,
+    password: String,
+    shape: Option<&'static Builtin>,
+) -> Result<BootstrapResult, BootstrapError> {
     // Run from the host's command line before anyone has a scope: the
     // first account and workspace, as on first run in the browser.
     crate::tenancy::system(
         "server.first_run",
-        Box::pin(bootstrap_admin_here(pool, command, password)),
+        Box::pin(bootstrap_admin_here(pool, command, password, shape)),
     )
     .await
 }
@@ -316,6 +330,7 @@ async fn bootstrap_admin_here(
     pool: &PgPool,
     command: BootstrapCommand,
     mut password: String,
+    shape: Option<&'static Builtin>,
 ) -> Result<BootstrapResult, BootstrapError> {
     if let Err(error) = validate_password(&password) {
         password.zeroize();
@@ -383,6 +398,20 @@ async fn bootstrap_admin_here(
                 AppError::Database(error) => BootstrapError::Database(error),
                 other => BootstrapError::Application(other),
             })?;
+            if let Some(shape) = shape {
+                let auditor = crate::roles::Auditor::Server {
+                    account: person.account_id,
+                    authentication_class: "host_local_bootstrap",
+                };
+                crate::packages::first::start_in(
+                    &mut transaction,
+                    &auditor,
+                    organization_id,
+                    person.account_id,
+                    shape,
+                )
+                .await?;
+            }
             (person.account_id, organization_id, Some(person.user_id))
         }
     };

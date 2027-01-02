@@ -1,14 +1,14 @@
 {
   "id": "runs",
   "name": "Runs",
-  "description": "Handing tasks to agents on harnesses (Codex, Claude Code and others), following their runs, approvals and usage.",
+  "description": "Handing tasks to agents on harnesses (Codex, Claude Code and others), following their runs and usage.",
   "version": 1,
   "order": 110,
   "kind": "core",
   "switchable": true,
   "needs": ["tasks", "channels", "code"],
   "worksWith": ["agents", "automations"],
-  "permissions": ["runs.launch", "runs.approve", "runs.interrupt", "runs.accounts", "runs.report", "requests.raise", "requests.answer", "runs.environments", "requests.answer_sensitive"],
+  "permissions": ["runs.launch", "runs.approve", "runs.interrupt", "runs.accounts", "runs.report", "runs.environments"],
   "tools": {
     "run_start": "create",
     "task_launch": "create",
@@ -42,11 +42,6 @@
     "environment_archive": "change",
     "environment_check": "change",
     "model_catalog_set": "change",
-    "request_create": "create",
-    "request_respond": "change",
-    "request_cancel": "change",
-    "request_get": "describe",
-    "request_list": "query",
     "usage_window_list": "query",
     "usage_batch_preview": "query",
     "usage_batch_launch": "create"
@@ -68,10 +63,8 @@
     "/api/v1/organizations/{organization_id}/harnesses*",
     "/api/v1/organizations/{organization_id}/model-catalog*"
   ],
-  "events": { "emits": ["run.updated", "run.finished", "run.start", "run.cancel", "request.raised", "request.answered", "request.cancelled", "request.expired"], "listens": ["task.created", "task.updated"] },
+  "events": { "emits": ["run.updated", "run.finished", "run.start", "run.cancel"], "listens": ["task.created", "task.updated"] },
   "notifications": [
-    "request_raised",
-    "request_answered",
     "run_waiting",
     "run_completed",
     "run_failed",
@@ -128,6 +121,7 @@
     }
   ],
   "web": { "folder": "runs" },
+  "place": "area.runs",
   "slots": {
     "pages": ["/runs", "/runs/:runId", "/projects/:projectId/launches"],
     "parts": ["area.runs", "task.runs", "tech.run_usage", "tech.run_files", "home.working_now", "home.capacity", "workspace.runs"],

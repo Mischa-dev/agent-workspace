@@ -32,7 +32,7 @@ import { MODULE_ICONS, moduleIcon } from '../../modules/builtIcons'
 
 import './modules.css'
 
-// M1.7: Settings › Modules › Installed › Built here. Modules people build
+// M1.7: Settings › Features › Add-ons › Built here. Modules people build
 // from parts they already have (collections and pages in a space), shown in
 // the sidebar by the entries they choose, and switched on and off as one
 // without losing anything. Forms and automations join a module through its

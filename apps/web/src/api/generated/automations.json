@@ -1111,19 +1111,19 @@
   },
   {
     "kind": "change",
-    "module": "runs",
+    "module": "messages",
     "name": "request_cancel",
     "title": "Withdraw a request"
   },
   {
     "kind": "create",
-    "module": "runs",
+    "module": "messages",
     "name": "request_create",
     "title": "Ask someone something"
   },
   {
     "kind": "change",
-    "module": "runs",
+    "module": "messages",
     "name": "request_respond",
     "title": "Answer a request"
   },

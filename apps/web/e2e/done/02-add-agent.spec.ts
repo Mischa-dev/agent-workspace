@@ -22,7 +22,7 @@ test('add an agent you run, which is done when it says hello, and this server’
   await page.getByRole('button', { name: 'Choose the app' }).click()
   await page.getByLabel('Name').fill(`Runner ${tag}`)
   await expect(page.getByLabel('Handle')).toHaveValue(`runner-${tag}`)
-  await page.getByLabel('App').selectOption({ label: 'I’ll connect it myself with a token' })
+  await page.getByLabel('App', { exact: true }).selectOption({ label: 'I’ll connect it myself with a token' })
   await page.getByRole('button', { name: `Add Runner ${tag}` }).click()
   await expect(page.getByText('Waiting for it to sign in')).toBeVisible()
 

@@ -338,7 +338,7 @@ async fn view(
         None
     };
     let runs_on = if can_edit {
-        Some(setup::runs_on(connection, agent).await?)
+        Some(setup::runs_on(connection, workspace_id, agent).await?)
     } else {
         None
     };

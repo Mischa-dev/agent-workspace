@@ -60,6 +60,7 @@
   "links": [],
   "embeds": [],
   "web": { "folder": "automations" },
+  "place": "area.automations",
   "slots": {
     "pages": ["/jobs"],
     "parts": ["area.automations", "workspace.jobs"],
