@@ -53,13 +53,20 @@ different hosts to a browser.
   access), lets it load files from the content site only, and lets only the
   app frame it. A request to load a file as a page of its own is refused.
 - The app's own policy lets it frame the content site and nothing else.
+- Two artifacts compared side by side run in two such frames. Each has its
+  own pass, except that the same design shown twice shares one. Each is kept
+  off the page's list of frames, so neither design can find the other or send
+  it a message. What a person's own settings hold belongs to the artifact and
+  not to one design: two designs of one artifact share them, and the last one
+  to save wins.
 
 What a bundle can ask for is a short list, sent as messages to the page
 that frames it and checked on the server for the person looking: read a
 sheet range its design declares (only if that person can read the sheet),
 keep that person's own settings, send a response on a declared channel,
 cast one vote per account in a declared poll, and ask to open a place in
-the app. It can't make requests anywhere else.
+the app. In a comparison that place opens in a new tab, and only after a
+click. It can't make requests anywhere else.
 
 ## Limits and cleanup
 

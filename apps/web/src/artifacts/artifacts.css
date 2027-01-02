@@ -253,3 +253,188 @@
   border-inline-start: 2px solid var(--control-border);
   border-radius: var(--radius-sm);
 }
+
+/* Two designs next to each other. The page is as tall as the window, and each
+   design scrolls in its own half, so looking down one leaves the other where
+   it is. */
+.aw-compare {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 480px;
+  padding-bottom: var(--space-6);
+}
+
+.aw-compare > .aw-pagehead {
+  margin-bottom: var(--space-4);
+}
+
+.aw-compare__stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* Swapped sides are still read and tabbed through from left to right, where the browser can. */
+  reading-flow: flex-visual;
+}
+
+.aw-compare__pane {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.aw-compare__pane:focus {
+  outline: none;
+}
+
+/* Under its name on a narrow side, so neither squeezes the other. */
+.aw-compare__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.aw-compare__text {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.aw-compare__title {
+  margin: 0;
+  overflow: hidden;
+  font: var(--t-heading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-compare__title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.aw-compare__title a:hover {
+  text-decoration: underline;
+}
+
+.aw-compare__title a:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-compare__facts {
+  overflow: hidden;
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-compare__tools {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aw-compare__design {
+  flex: 0 1 180px;
+  min-width: 0;
+}
+
+/* The design fills its side; one that asks for more height scrolls there. */
+.aw-artifact-frame--beside {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.aw-artifact-frame__apart {
+  height: 100%;
+}
+
+.aw-compare__divider {
+  position: relative;
+  order: 1;
+  flex: none;
+  width: var(--space-4);
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.aw-compare__divider::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  border-radius: var(--radius-full);
+  translate: -50% 0;
+  background: var(--content-border);
+  content: '';
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.aw-compare__divider:hover::after,
+.aw-compare__divider.is-dragging::after {
+  background: var(--accent);
+}
+
+.aw-compare__divider:focus-visible::after {
+  background: var(--focus-ring);
+}
+
+@media (pointer: coarse) {
+  .aw-compare__divider {
+    width: var(--space-6);
+  }
+}
+
+/* A frame under the pointer would take the drag. */
+.aw-compare__stage.is-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.aw-compare__stage.is-dragging .aw-compare__pane {
+  pointer-events: none;
+}
+
+/* On a phone both keep the whole screen and one shows. The other is hidden,
+   not taken away, so it stays loaded and scrolled where it was. */
+.aw-compare__stage.is-single {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.aw-compare__stage.is-single .aw-compare__pane {
+  grid-area: 1 / 1;
+}
+
+.aw-compare__pane.is-away {
+  visibility: hidden;
+}
+
+.aw-compare__switch {
+  margin-bottom: var(--space-3);
+}
+
+.aw-compare__switch .aw-seg {
+  width: 100%;
+}
+
+.aw-compare__switch .aw-seg__opt {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

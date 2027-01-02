@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { spaceHref } from '../../src/app/href'
 import { at } from '../addresses'
 import { storageStatePath, webOrigin } from '../environment'
-import { APPEARANCE, agentIn, connectCode, notBuilt, sql, sweepArtifactsNow } from '../support/acceptance'
+import { APPEARANCE, agentIn, connectCode, sql, sweepArtifactsNow } from '../support/acceptance'
 import { freshSpace, look } from '../support/review'
 
 // AWD-340, acceptance scenario 1. In a conversation, someone asks an agent
@@ -135,7 +135,15 @@ test('1. three design alternatives tied to a pull request: compared, one kept, a
   }
   await expect(page.locator('iframe.aw-artifact-frame__window')).toHaveCount(2)
   await look(page, 'acceptance-1-conversation')
-  notBuilt('There is no single view that lays several artifacts side by side: they are compared as cards in the conversation, or each on its own page.')
+  // And next to each other in one view, from either one's menu.
+  await page.goto(address(made[0].id))
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Compare with…' }).click()
+  await page.getByRole('option', { name: made[1].title }).click()
+  for (const [index, side] of (['left', 'right'] as const).entries()) {
+    await expect(page.frameLocator(`iframe[title="${made[index].title}, ${side}"]`).getByText(takes[index].words)).toBeVisible()
+  }
+  await look(page, 'acceptance-1-side-by-side')
 
   // On its own page: the desk layout, then sized like a phone, and what it was made from.
   await page.goto(address(made[1].id))

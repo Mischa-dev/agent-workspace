@@ -43,6 +43,9 @@ be a test matrix. Unit and component tests stay in `src/` with Vitest.
 - `offline.spec.ts`: with "Read offline" on, a page and a channel opened
   earlier still read after the connection goes and the app opens again;
   turning it off forgets what the device kept (W1.31)
+- `artifact-compare.spec.ts`: two artifacts, or two designs of one, side by
+  side: swapped and widened without a frame loading again, opened again from
+  the address, for someone who may open only one of them, and on a phone
 - `perf.spec.ts`: speed on an emulated mid-range phone, release host only
   (see below)
 - `tour/`: the UI tour (AWD-84), with its own config and seed and not part

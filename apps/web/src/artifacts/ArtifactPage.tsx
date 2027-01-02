@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Columns2 } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
@@ -19,6 +20,8 @@ import { MoveArtifactDialog, RenameArtifactDialog } from './ArtifactDialogs'
 import { ArtifactFrame, type Device } from './ArtifactFrame'
 import { ArtifactResponses } from './ArtifactResponses'
 import { ArtifactSource } from './ArtifactSource'
+import { compareHref } from './compare'
+import { ComparePicker } from './ComparePicker'
 import { dependencyProblem, frameState, lifeLine, madeLine, sourceLine } from './model'
 import { SourceMoved } from './SourceMoved'
 
@@ -28,7 +31,7 @@ const PublishArtifactDialog = lazy(() => import('./PublishArtifactDialog').then(
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Tab = 'view' | 'source' | 'responses'
-type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | 'publish' | null
+type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | 'publish' | 'compare' | null
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -132,6 +135,7 @@ export function ArtifactPage() {
       artifact.revisionCount > 1 && { label: `Copy link to design ${shownRevision}`, icon: 'link' as const, onSelect: () => void copyDesignLink(shownRevision) },
     ],
     about: [
+      !archived && { label: 'Compare with…', icon: Columns2, onSelect: () => setAsking('compare') },
       can.edit && !archived && resourceItem.rename(() => setAsking('rename')),
       can.edit &&
         !archived &&
@@ -302,6 +306,14 @@ export function ArtifactPage() {
         {tab === 'responses' ? <ArtifactResponses artifact={artifact} /> : null}
       </div>
       {asking === 'rename' ? <RenameArtifactDialog artifact={artifact} onClose={() => setAsking(null)} /> : null}
+      {asking === 'compare' ? (
+        <ComparePicker
+          beside={{ artifactId, design: chosen }}
+          onClose={() => setAsking(null)}
+          onPick={(picked) => void navigate(compareHref(projectId, { left: { artifactId, design: chosen }, right: picked }))}
+          spaceId={projectId}
+        />
+      ) : null}
       {asking === 'code' ? (
         <Suspense fallback={null}>
           <CodeLinksDialog canEdit={can.edit && !archived} onClose={() => setAsking(null)} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
