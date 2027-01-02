@@ -2071,7 +2071,7 @@ mod tests {
             .iter()
             .map(|(notice, _)| std::mem::discriminant(notice))
             .collect::<std::collections::HashSet<_>>();
-        assert_eq!(kinds.len(), 40);
+        assert_eq!(kinds.len(), 41);
         // And every name a notice goes by is in the catalogue.
         for name in samples.iter().flat_map(|(_, names)| names) {
             assert!(

@@ -64,7 +64,9 @@ answer = {"act": "wait"}
 if verb == "offer":
     world["offers"].append(json.loads(pathlib.Path(option("--file")).read_text()))
     answer = {"act": "wait", "updateId": "u1", "asks": []}
-if verb == "next" and world.get("approved"):
+if verb == "next" and world.get("busy"):
+    answer = {"act": "busy", "updateId": "u1"}
+elif verb == "next" and world.get("approved"):
     offer = world["offers"][-1]; world["approved"] = False
     answer = {"act": "go", "updateId": "u1", "commit": offer["commit"], "digest": world.get("digest") or offer["digest"]}
 if verb == "switch":
@@ -228,6 +230,7 @@ class PuttingLive(Host):
         world = self.approve()
         self.assertEqual(self.live(), OLD)
         self.assertEqual(world["ended"][0], "went_back")
+        self.assertIn("after the switch: ", world["ended"][1])
         self.assertEqual(
             world["log"][-5:],
             ["restart b", "step check", "restart a", "step go_back", "end went_back"],
@@ -306,6 +309,12 @@ class Interrupted(Host):
 
     def test_before_the_switch_nothing_was_changed(self):
         self.journal("before")
+        world = self.once()
+        self.assertEqual(self.live(), OLD)
+        self.assertEqual(world["ended"][0], "stopped")
+
+    def test_one_that_started_and_left_no_journal_is_given_up(self):
+        self.world(busy=True)
         world = self.once()
         self.assertEqual(self.live(), OLD)
         self.assertEqual(world["ended"][0], "stopped")

@@ -222,6 +222,8 @@ pub enum Act {
     Go,
     /// Leave it and ask again later.
     Wait,
+    /// It was started already. The updater knows whether it still is at it.
+    Busy,
     /// It is settled: nothing more happens to this build.
     Done,
 }
@@ -417,13 +419,17 @@ pub async fn next(
     running: &str,
 ) -> Result<Said, AppError> {
     seen(transaction, safe_ones_go).await?;
-    let Some(row) =
-        sqlx::query_as::<_, UpdateRow>(&format!("{SELECT} WHERE state = 'waiting' FOR UPDATE"))
-            .fetch_optional(&mut **transaction)
-            .await?
+    let Some(row) = sqlx::query_as::<_, UpdateRow>(&format!(
+        "{SELECT} WHERE state IN ('waiting', 'working') FOR UPDATE"
+    ))
+    .fetch_optional(&mut **transaction)
+    .await?
     else {
         return Ok(Said::NOTHING);
     };
+    if row.state == "working" {
+        return Ok(Said::about(&row, Act::Busy, Vec::new()));
+    }
     if row.commit_id == running {
         replace_waiting(transaction).await?;
         return Ok(Said::about(&row, Act::Done, Vec::new()));

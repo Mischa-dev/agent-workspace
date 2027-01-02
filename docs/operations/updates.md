@@ -104,13 +104,19 @@ machine ask for `/health/ready` (`alerts.md`).
 | The app | the app's own user | show a build, and record a yes | change what a build is, start one, or change which ones ask |
 | The rule (`crates/kernel/src/updates.rs`) | inside the app | say go or wait, before the backup and again after it | |
 
-So the branch the updater follows is what matters most: a build is tried on
-the live data before anybody says yes. Keep that branch protected, and give
-nobody push access who you wouldn't give the server.
+Whoever took over the app could say yes in somebody's name, but only to a
+build the updater already holds. So the branch the updater follows is what
+matters most: a build is tried on the live data before anybody says yes. Keep
+that branch protected, and give nobody push access who you wouldn't give the
+server.
 
 ## Setting it up on the Red Hat host
 
-Do this once, after a deploy by hand of a release that has the updater.
+Do this once, after a deploy by hand of a release that has the updater. It
+backs up with the release's own `agent-workspace-host-maintenance`, which
+reads the database's name from `/etc/agent-workspace/maintenance-database`
+(root, mode 0600) and wants `/var/backups/agent-workspace` to belong to root
+with mode 0700.
 
 1. Let GitHub build each green commit of `main`, without publishing anything:
    set the repository variable `BUILD_HOST_RELEASE` to `true`.

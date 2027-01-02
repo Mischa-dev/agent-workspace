@@ -18,7 +18,7 @@ const OTHERWISE = 30_000
 /** The updater looks every minute, so this long without a word means it stopped. */
 const QUIET_TOO_LONG = 10 * 60_000
 /** Changes shown before the rest fold away. */
-const SHOWN = 5
+const SHOWN = 3
 
 const SHORT = 12
 
@@ -77,7 +77,7 @@ function OpenUpdate({ busy, onAnswer, update }: { busy: boolean; onAnswer: (upda
         <Changes update={update} />
         {working ? null : <Facts update={update} />}
         <p className="aw-serverupdate__commit">
-          {working ? 'Only this version: ' : 'Exactly this version: '}
+          {working ? 'This version: ' : 'You approve exactly this version: '}
           <code title={update.commit}>{update.commit.slice(0, SHORT)}</code>
           {update.codeAddress ? (
             <>
@@ -239,10 +239,10 @@ const PAST: Record<string, { icon: IconName; text: string }> = {
 
 function Past({ updates }: { updates: Update[] }): ReactNode {
   return (
-    <Section id="server-updates-heading" title="Updates before">
+    <Section id="server-updates-heading" title="Earlier updates">
       <details className="aw-disclosure">
         <summary>{countLabel(updates.length, 'update')}</summary>
-        <RowList label="Updates before">
+        <RowList label="Earlier updates">
           {updates.map((update) => {
             const how = PAST[update.state] ?? PAST.stopped
             const [first, ...others] = update.changes

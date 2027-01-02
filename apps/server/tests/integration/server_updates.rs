@@ -246,8 +246,8 @@ async fn a_build_waits_for_a_yes_to_exactly_it_from_who_runs_the_server() {
     let said = next(&world, true).await;
     assert_eq!(said.act, Act::Go);
     assert_eq!(said.commit, Some(commit('a')));
-    // It is taken: a second updater, or a newer build, waits.
-    assert_eq!(next(&world, true).await.act, Act::Wait);
+    // It is taken: it doesn't start twice, and a newer build waits.
+    assert_eq!(next(&world, true).await.act, Act::Busy);
     assert_eq!(offer(&world, &build('b', 0)).await.update_id, None);
     let (status, late) = decide(
         &world,

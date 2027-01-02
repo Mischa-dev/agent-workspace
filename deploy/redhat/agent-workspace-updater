@@ -399,6 +399,7 @@ class Updater:
         self.held_file = self.state / "held.json"
         self.source = source
         self.sleep = sleep
+        self.answer = "nothing answers"
         self.state.mkdir(mode=0o755, parents=True, exist_ok=True)
         # The app's own user reads what is passed to its command here.
         self.exchange = self.state / "exchange"
@@ -441,7 +442,8 @@ class Updater:
         return json.loads(answer.stdout.strip().splitlines()[-1])
 
     def serving(self):
-        """The commit that answers now, or None when nothing healthy does."""
+        """The commit that answers now, or None when nothing healthy does.
+        `self.answer` keeps what came back, for when it is the wrong one."""
         address = self.settings["UPDATER_ADDRESS"]
         direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
@@ -449,11 +451,17 @@ class Updater:
                 pass
             with direct.open(f"{address}/", timeout=10) as page:
                 if b"<html" not in page.read(4096).lower():
+                    self.answer = "its first page isn't a web page"
                     return None
             with direct.open(f"{address}/health/version", timeout=10) as answer:
-                return json.load(answer).get("commit")
+                commit = json.load(answer).get("commit")
+                self.answer = f"it answers as version {str(commit)[:40]}"
+                return commit
+        except urllib.error.HTTPError as problem:
+            self.answer = f"its health check answers {problem.code}"
         except (OSError, ValueError):
-            return None
+            self.answer = "nothing answers"
+        return None
 
     def free_bytes(self):
         places = [self.install, self.state, self.data_root()]
@@ -538,7 +546,8 @@ class Updater:
         # Offered already, and nothing about it changed. It is measured anew
         # each hour, as room on the disk comes and goes, but not where that
         # means trying database changes on the live data again.
-        fresh = time.time() - held.get("at", 0) < 3600 or held.get("migrations")
+        fresh = time.time() - held.get("at", 0) < 3600
+        fresh = fresh or held.get("migrations") or held.get("over")
         if same and held.get("checks") == found["checks"] and fresh:
             return
         held = {
@@ -569,7 +578,14 @@ class Updater:
         )
         if said["act"] == "wait" and "updateId" not in said:
             raise NotYet("the app is busy with another build")
-        write_json(self.held_file, {**held, "migrations": measured["migrations"]})
+        write_json(
+            self.held_file,
+            {
+                **held,
+                "migrations": measured["migrations"],
+                "over": said["act"] == "done",
+            },
+        )
         log(f"Offered {commit}: {said['act']} {' '.join(said.get('asks', []))}".rstrip())
 
     # -- putting it live --------------------------------------------------
@@ -665,7 +681,8 @@ class Updater:
             self.finish(journal, "live", "")
             self.tidy(journal)
             return
-        log(f"{commit} isn't well.")
+        self.note(journal, why=self.answer)
+        log(f"{commit} isn't well: {self.answer}.")
         self.go_back(journal)
 
     def well(self, commit, seconds):
@@ -713,7 +730,8 @@ class Updater:
             self.finish(
                 journal,
                 "went_back",
-                "The new version didn't answer as it should after the switch.",
+                "The new version didn't answer as it should after the switch"
+                + (f": {journal['why']}." if journal.get("why") else "."),
             )
         else:
             self.finish(
@@ -810,7 +828,19 @@ class Updater:
             # A build that waits may still have been said yes to.
             log(f"Couldn't offer a build: {why}")
         said = self.say("next", "--safe-ones-go", self.safe_ones_go, "--running", running)
-        if said["act"] == "go":
+        if said["act"] == "busy":
+            # Started, and no journal: stopped before it could write one,
+            # which is before it changes anything.
+            self.say(
+                "end",
+                "--id",
+                said["updateId"],
+                "--outcome",
+                "stopped",
+                "--detail",
+                "Nothing was changed. The updater was interrupted at the start.",
+            )
+        elif said["act"] == "go":
             self.put_live(said["updateId"], said["commit"], said["digest"], running)
 
 

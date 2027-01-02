@@ -82,7 +82,7 @@ export default function ServerPage({ workspace }: SettingsPageProps) {
         icon="info"
         title="Server"
       >
-        What’s wrong now, what’s running and when it was last backed up.
+        Updates, what’s wrong now, what’s running and when it was last backed up.
       </PageHeader>
       <ServerUpdate workspaceId={organizationId} />
       <ServerProblems workspaceId={organizationId} />
