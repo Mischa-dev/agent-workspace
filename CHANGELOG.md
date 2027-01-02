@@ -26,6 +26,14 @@ an open source licence.
   with the other where you left it. A phone shows one at a time with a
   switch. The address opens the same two again, and whoever may open only one
   of them sees that one. Share links are as they were: they open one artifact.
+- **Connected apps can show their own panels.** An app connected under
+  Settings › Features › Add-ons can add tabs to each project's sidebar, cards
+  to Home and its own settings in its menu there. Tabs and cards are off until
+  someone turns on "Show tabs and cards from connected apps", beside the apps.
+  Only people who can manage modules reach an app's own settings. A panel
+  tells the app which project it is opened in only when the app's own account
+  can read that project, so add the app to a private project where it needs to
+  know.
 - **A request that ends early can't break later ones.** When a caller went
   away while its database transaction was starting, the connection could go
   back to the pool inside that transaction, and requests that got it failed

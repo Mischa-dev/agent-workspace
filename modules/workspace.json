@@ -269,7 +269,7 @@
       "/design-system/pieces",
       "*"
     ],
-    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.usual_members", "workspace.my_space", "workspace.templates", "workspace.file_sources", "page.freshness"],
+    "parts": ["tech.ids", "thing.activity", "thing.proposals", "page.references", "search.answers", "workspace.spend_limits", "workspace.usual_members", "workspace.my_space", "workspace.templates", "workspace.file_sources", "workspace.app_panels", "page.freshness"],
     "sidebar": ["rail.home", "rail.search", "rail.settings", "home.home"],
     "home": ["setup"],
     "settings": [

@@ -18,11 +18,12 @@ use super::blocks::{self, Answer};
 use super::remote::{Posted, endpoint_of, message_of, post_signed};
 use super::{APP_COLUMNS, AppRow};
 use crate::{
+    access::{self, Caller},
     error::AppError,
     limits::LimitKey,
     ops::{
-        Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
-        refs::IdRef,
+        DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
+        Targeted, refs::IdRef,
     },
 };
 
@@ -104,6 +105,59 @@ fn slot_fits(slot: &str, space: Option<Uuid>, thing: Option<&PanelThingInput>) -
     }
 }
 
+/// The slot of an app's own settings.
+const SETTINGS_SLOT: &str = "settings.module";
+
+/// What a panel in `slot` asks of its viewer beyond seeing where it is
+/// drawn. An app's own settings are for whoever manages the app, as
+/// connecting it was; what its other panels let someone do is the app's to
+/// decide.
+fn needed_for(slot: &str) -> Option<Perm> {
+    (slot == SETTINGS_SLOT).then_some(Perm::ModulesManage)
+}
+
+/// The permission `slot` needs and `caller` doesn't hold, if there is one.
+async fn missing_for(
+    connection: &mut sqlx::PgConnection,
+    caller: &Caller,
+    workspace: Uuid,
+    slot: &str,
+) -> Result<Option<Perm>, AppError> {
+    let Some(permission) = needed_for(slot) else {
+        return Ok(None);
+    };
+    let held = access::check(
+        connection,
+        caller,
+        access::Need::permission(permission),
+        access::Target::Workspace(workspace),
+    )
+    .await?
+    .is_ok();
+    Ok((!held).then_some(permission))
+}
+
+/// A space's name, for the app whose account is `app`: none when that
+/// account can't read the space, and then the app isn't told which space it
+/// is either. Someone who opens an app's tab in a private project hasn't let
+/// the app in.
+pub(super) async fn space_told_to(
+    connection: &mut sqlx::PgConnection,
+    app: Uuid,
+    workspace: Uuid,
+    space: Uuid,
+) -> Result<Option<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT name FROM projects \
+         WHERE id = $1 AND organization_id = $2 AND space_readable_by(id, $3)",
+    )
+    .bind(space)
+    .bind(workspace)
+    .bind(app)
+    .fetch_optional(connection)
+    .await?)
+}
+
 // ------------------------------------------------------------------ list
 
 pub struct ModulePanelList;
@@ -139,8 +193,9 @@ pub struct PanelEntry {
     pub panel: String,
     pub slot: String,
     pub title: String,
-    /// Its layout part, `panel.<module key>.<panel>`, which layouts and
-    /// roles hide like any other part.
+    /// A name for it that stays the same: `panel.<module key>.<panel>`. It
+    /// isn't a layout part, so a layout can't hide this panel alone: tabs and
+    /// Home cards are all shown or hidden with `workspace.app_panels`.
     pub part: String,
 }
 
@@ -154,12 +209,14 @@ impl Operation for ModulePanelList {
     const NAME: &'static str = "module_panel_list";
     const KIND: OpKind = OpKind::Query;
     const MODULE: &'static str = "workspace";
-    // Anyone who can read where the panels are drawn sees them listed.
+    // Anyone who can read where the panels are drawn sees them listed, but
+    // for an app's own settings (`needed_for`).
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List connected module panels";
     const DESCRIPTION: &'static str = "List the panels the outside apps connected here draw, \
-        for one slot (a space's tab, a thing's side, the home page, settings) or every slot.";
+        for one slot (a space's tab, a thing's side, the home page, settings) or every slot. \
+        An app's own settings are listed for whoever may manage modules.";
 
     type Input = ModulePanelListInput;
     type Output = ModulePanelListView;
@@ -170,7 +227,11 @@ impl Operation for ModulePanelList {
     ) -> Result<ModulePanelListView, OpError> {
         let workspace = call.ctx.workspace_id;
         let space = input.space_id.map(|space| space.id());
+        let caller = call.ctx.caller.clone();
         let tx = call.tx().await?;
+        let settings = missing_for(tx, &caller, workspace, SETTINGS_SLOT)
+            .await?
+            .is_none();
         let mut panels = Vec::new();
         for install in drawable(tx, workspace, space, None).await? {
             let manifest = install.manifest()?;
@@ -180,6 +241,9 @@ impl Operation for ModulePanelList {
                     continue;
                 }
                 if input.slot.as_deref().is_some_and(|slot| slot != panel.slot) {
+                    continue;
+                }
+                if needed_for(&panel.slot).is_some() && !settings {
                     continue;
                 }
                 panels.push(PanelEntry {
@@ -330,7 +394,8 @@ pub(super) async fn round_trip(
 ) -> Result<PanelView, OpError> {
     let state = call.state;
     let workspace = call.ctx.workspace_id;
-    let account = call.ctx.caller.account_id;
+    let caller = call.ctx.caller.clone();
+    let account = caller.account_id;
     if request
         .state
         .is_some_and(|text| text.len() > blocks::MAX_STATE_BYTES)
@@ -385,6 +450,11 @@ pub(super) async fn round_trip(
         if !slot_fits(&panel.slot, request.space, request.thing) {
             return Ok(None);
         }
+        if let Some(permission) =
+            missing_for(&mut *connection, &caller, workspace, &panel.slot).await?
+        {
+            return Ok(Some(Err(permission)));
+        }
         // A thing is named only in the space the call reads.
         if let Some(thing) = request.thing {
             let here: bool = sqlx::query_scalar(
@@ -402,16 +472,10 @@ pub(super) async fn round_trip(
                 return Ok(None);
             }
         }
-        let space_name: Option<String> = match request.space {
-            Some(space) => {
-                sqlx::query_scalar(
-                    "SELECT name FROM projects WHERE id = $1 AND organization_id = $2",
-                )
-                .bind(space)
-                .bind(workspace)
-                .fetch_optional(&mut *connection)
+        let space = match request.space {
+            Some(id) => space_told_to(&mut *connection, install.account_id, workspace, id)
                 .await?
-            }
+                .map(|name| json!({ "id": id, "name": name })),
             None => None,
         };
         let Some(outbound) = install.outbound_secret_id else {
@@ -425,18 +489,28 @@ pub(super) async fn round_trip(
             "connected module panel",
         )
         .await?;
-        Ok::<_, AppError>(Some((install, panel.slot, entry, space_name, secret)))
+        Ok::<_, AppError>(Some(Ok((install, panel.slot, entry, space, secret))))
     })
     .await
     .map_err(|error| OpError::logged("module_panel_get", &error))?;
-    let (install, slot, entry, space_name, secret) = found.ok_or_else(not_found)?;
+    let (install, slot, entry, space, secret) =
+        found
+            .ok_or_else(not_found)?
+            .map_err(|permission| OpError::Denied {
+                reason: DenyReason::Role { permission },
+                message: format!(
+                    "Your role here doesn't include \"{}\", which an app's own settings need.",
+                    permission.info().label
+                )
+                .into(),
+            })?;
 
     let endpoint = endpoint_of(&install.base_url, &entry)?;
     let body = json!({
         "format": "agent-workspace-panel/1",
         "install": install.module_id,
         "workspace": { "id": workspace },
-        "space": request.space.map(|id| json!({ "id": id, "name": space_name })),
+        "space": space,
         "viewer": { "account": account },
         "context": {
             "slot": slot,
