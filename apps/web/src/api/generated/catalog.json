@@ -6208,6 +6208,20 @@
     "title": "Answer from search"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_change_note_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Say what a change to the app means"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -6252,6 +6266,36 @@
     "preview": false,
     "proposable": false,
     "title": "List the server's problems"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "notification.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_update_decide",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Approve an update of the app"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "server_update_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List updates of the app"
   },
   {
     "automation": true,

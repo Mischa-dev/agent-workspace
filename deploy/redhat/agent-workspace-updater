@@ -1,0 +1,850 @@
+#!/usr/bin/python3 -I
+"""Puts new builds of Agent Workspace live on this host.
+
+A timer runs it each minute. It finds a finished build, checks that it is the
+one it says it is, tries it against the live settings and data, and offers it
+to the app, which shows it on a card. When the app says go (a person said yes
+to that exact build, or it is a safe one and the settings below let those go
+by themselves), it backs up, tries the build again, switches, checks that the
+app is well, and goes back to the version before when it isn't.
+
+It runs as root, outside the app, so the app being down doesn't stop it. It
+talks to the app only through the server's own command on this host; nothing
+on the network can start it. Nothing from a build runs as root before it goes
+live: trying one runs it as the app's own user.
+
+    agent-workspace-updater [--config /etc/agent-workspace/updater.env]
+
+See docs/operations/updates.md. Python 3.9 or later, no packages.
+"""
+
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shlex
+import shutil
+import ssl  # noqa: F401  (loaded now: a switch may replace nothing it needs later)
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+COMMIT = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"[0-9a-f]{64}")
+# The most a build may unpack to, so a broken archive can't fill the disk.
+MOST_BYTES = 4 * 1024**3
+MOST_FILES = 50_000
+MARKER = ".updater.json"
+JOURNAL_FORMAT = 1
+
+DEFAULTS = {
+    # github: the newest commit of a branch, built by the Host release
+    # workflow. folder: archives somebody puts in UPDATER_FOLDER.
+    "UPDATER_SOURCE": "github",
+    "UPDATER_REPOSITORY": "",
+    "UPDATER_BRANCH": "main",
+    "UPDATER_TOKEN_FILE": "/etc/agent-workspace/updater-token",
+    "UPDATER_ARTIFACT": "host-release-linux-arm64",
+    "UPDATER_NEEDS_CHECKS": "ci",
+    "UPDATER_GITHUB_API": "https://api.github.com",
+    "UPDATER_FOLDER": "/var/lib/agent-workspace-updater/incoming",
+    "UPDATER_SAFE_WITHOUT_ASKING": "false",
+    "UPDATER_INSTALL_ROOT": "/opt/agent-workspace",
+    "UPDATER_STATE_DIR": "/var/lib/agent-workspace-updater",
+    "UPDATER_DATA_ROOT": "/var/lib/agent-workspace",
+    "UPDATER_BACKUP_ROOT": "/var/backups/agent-workspace",
+    "UPDATER_DATABASE_NAME_FILE": "/etc/agent-workspace/maintenance-database",
+    "UPDATER_ADDRESS": "http://127.0.0.1:3100",
+    # How long the new version has to answer, without and with database
+    # changes to make first, and how long it then has to stay well.
+    "UPDATER_START_SECONDS": "120",
+    "UPDATER_MIGRATE_SECONDS": "1800",
+    "UPDATER_WATCH_SECONDS": "60",
+    # How many of its own backups and old releases it keeps. It never
+    # removes one it didn't make.
+    "UPDATER_KEEP": "3",
+    # The commands, for a host set up another way (and for the tests).
+    # {current} is the release that runs now, {release} the one meant.
+    "UPDATER_RUN": "{current}/bin/agent-workspace-service-command --release {release}",
+    "UPDATER_RESTART": "systemctl restart agent-workspace.service",
+    "UPDATER_BACKUP": (
+        "{current}/bin/agent-workspace-host-maintenance backup --destination {backup}"
+        " --data-root {data} --release-root {current} --release-commit {commit}"
+        " --database-name-file {database} --pg-dump {current}/bin/agent-workspace-pg-dump"
+        " --psql {current}/bin/agent-workspace-psql --tar /usr/bin/tar"
+    ),
+    "UPDATER_BACKUP_CHECK": (
+        "{current}/bin/agent-workspace-host-maintenance validate --source {backup}"
+    ),
+}
+
+
+class Problem(Exception):
+    """Something that stops this, in words a person can read on the card."""
+
+
+class NotYet(Exception):
+    """Nothing is wrong, and there is nothing to do this minute."""
+
+
+def log(text):
+    print(text, flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Settings and files
+
+
+def read_settings(path):
+    settings = dict(DEFAULTS)
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        raise Problem(f"{path} doesn't exist: the updater is off.") from None
+    for number, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, equals, value = line.partition("=")
+        if not equals or name not in settings:
+            raise Problem(f"{path} line {number} isn't a setting the updater knows.")
+        settings[name] = value.strip()
+    if settings["UPDATER_SAFE_WITHOUT_ASKING"] not in ("true", "false"):
+        raise Problem("UPDATER_SAFE_WITHOUT_ASKING is true or false.")
+    if settings["UPDATER_SOURCE"] not in ("github", "folder"):
+        raise Problem("UPDATER_SOURCE is github or folder.")
+    for name in ("START_SECONDS", "MIGRATE_SECONDS", "WATCH_SECONDS", "KEEP"):
+        if not settings[f"UPDATER_{name}"].isdigit():
+            raise Problem(f"UPDATER_{name} is a whole number.")
+    return settings
+
+
+def write_json(path, value, mode=0o600):
+    """Whole or not at all, and on the disk when this returns."""
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(value, file)
+            file.flush()
+            os.fsync(file.fileno())
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+        sync_folder(path.parent)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
+
+
+def sync_folder(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def unpack(archive, destination, commit):
+    """Writes the archive's files itself: plain files and folders inside its
+    one top folder, and nothing else."""
+    top = None
+    total = files = 0
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or ".." in path.parts or not path.parts:
+                raise Problem("The build's archive names a file outside itself.")
+            top = top or path.parts[0]
+            if path.parts[0] != top:
+                raise Problem("The build's archive holds more than one folder.")
+            target = destination.joinpath(*path.parts[1:])
+            if member.isdir():
+                target.mkdir(mode=0o755, parents=True, exist_ok=True)
+                continue
+            if not member.isreg() or len(path.parts) < 2:
+                raise Problem("The build's archive holds something that isn't a plain file.")
+            total += member.size
+            files += 1
+            if total > MOST_BYTES or files > MOST_FILES:
+                raise Problem("The build's archive is larger than a build can be.")
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            source = tar.extractfile(member)
+            with open(target, "xb") as out:
+                shutil.copyfileobj(source, out, 1024 * 1024)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(target, 0o755 if member.mode & 0o100 else 0o644)
+    said = destination / "COMMIT"
+    if not said.is_file() or said.read_text(encoding="utf-8").strip() != commit:
+        raise Problem("The build wasn't made from the commit it is named after.")
+    for needed in ("bin/agent-workspace-server", "web/index.html"):
+        if not (destination / needed).is_file():
+            raise Problem(f"The build has no {needed}.")
+
+
+# ---------------------------------------------------------------------------
+# Where builds come from. Each answers with the newest build it has:
+# commit, checks, codeAddress, changes, and a way to fetch its archive.
+
+
+class Folder:
+    """Archives somebody puts in a folder, each with its .sha256 beside it,
+    and, if they like, a .json that lists the changes. Nobody vouches for
+    their checks, so these always ask."""
+
+    def __init__(self, settings):
+        self.folder = Path(settings["UPDATER_FOLDER"])
+
+    def newest(self, running):
+        found = []
+        for archive in self.folder.glob("agent-workspace-*.tar.gz"):
+            commit = COMMIT.search(archive.name)
+            if commit and archive.with_name(archive.name + ".sha256").is_file():
+                found.append((archive.stat().st_mtime, commit.group(), archive))
+        if not found:
+            raise NotYet("no build in the folder")
+        _, commit, archive = max(found)
+        notes = read_json(archive.with_name(archive.name + ".json")) or {}
+        return {
+            "commit": commit,
+            "checks": "unknown",
+            "codeAddress": None,
+            "changes": notes.get("changes", []),
+            "fetch": lambda into: (
+                archive,
+                archive.with_name(archive.name + ".sha256"),
+            ),
+        }
+
+
+class OnlyHttps(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, file, code, message, headers, address):
+        if request.full_url.startswith("https:") and not address.startswith("https:"):
+            raise Problem("The code host sent the updater to an address that isn't HTTPS.")
+        return super().redirect_request(request, file, code, message, headers, address)
+
+
+class Github:
+    """The newest commit of the branch, once its checks are through and the
+    Host release workflow has built it."""
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.repository = settings["UPDATER_REPOSITORY"]
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", self.repository):
+            raise Problem("UPDATER_REPOSITORY is owner/name.")
+        self.token = None
+        with contextlib.suppress(FileNotFoundError):
+            self.token = Path(settings["UPDATER_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
+        self.opener = urllib.request.build_opener(OnlyHttps)
+
+    def open(self, path, accept="application/vnd.github+json"):
+        request = urllib.request.Request(
+            f"{self.settings['UPDATER_GITHUB_API']}/repos/{self.repository}/{path}",
+            headers={"Accept": accept, "User-Agent": "agent-workspace-updater"},
+        )
+        if self.token:
+            # Not carried along when the answer is a link to other storage.
+            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        return self.opener.open(request, timeout=60)
+
+    def get(self, path):
+        with self.open(path) as answer:
+            return json.load(answer)
+
+    def pages(self, path, key):
+        joint = "&" if "?" in path else "?"
+        for page in range(1, 21):
+            items = self.get(f"{path}{joint}per_page=100&page={page}")[key]
+            yield from items
+            if len(items) < 100:
+                return
+
+    def newest(self, running):
+        branch = urllib.parse.quote(self.settings["UPDATER_BRANCH"], safe="")
+        commit = self.get(f"commits/{branch}")["sha"]
+        if not COMMIT.fullmatch(commit):
+            raise Problem("The code host's answer has no commit in it.")
+        if commit == running:
+            raise NotYet("the newest commit is live")
+        found = {"commit": commit, "checks": self.checks(commit)}
+        artifact = self.artifact(commit)
+        found["changes"], found["codeAddress"] = self.changes(running, commit)
+        found["fetch"] = lambda into: self.fetch(artifact, into)
+        return found
+
+    def checks(self, commit):
+        """Green only when every check there is has finished and passed, and
+        the ones that must be there are."""
+        runs = list(self.pages(f"commits/{commit}/check-runs", "check_runs"))
+        statuses = self.get(f"commits/{commit}/status?per_page=100")
+        if any(run["status"] != "completed" for run in runs) or (
+            statuses["total_count"] and statuses["state"] == "pending"
+        ):
+            raise NotYet(f"the checks of {commit[:7]} are still running")
+        passed = {run["name"] for run in runs if run["conclusion"] == "success"}
+        fine = all(run["conclusion"] in ("success", "neutral", "skipped") for run in runs)
+        if statuses["total_count"] and statuses["state"] != "success":
+            fine = False
+        needed = [name.strip() for name in self.settings["UPDATER_NEEDS_CHECKS"].split(",")]
+        if not fine:
+            return "failed"
+        return "green" if all(name in passed for name in needed if name) else "unknown"
+
+    def artifact(self, commit):
+        name = urllib.parse.quote(self.settings["UPDATER_ARTIFACT"], safe="")
+        for artifact in self.get(f"actions/artifacts?name={name}&per_page=100")["artifacts"]:
+            run = artifact.get("workflow_run") or {}
+            # Only a run on the branch itself, never one from a fork.
+            ours = (
+                run.get("repository_id") == run.get("head_repository_id")
+                and run.get("head_branch") == self.settings["UPDATER_BRANCH"]
+            )
+            if run.get("head_sha") == commit and ours and not artifact["expired"]:
+                return artifact
+        raise NotYet(f"{commit[:7]} isn't built yet")
+
+    def changes(self, running, commit):
+        compared = self.get(f"compare/{running}...{commit}?per_page=100")
+        if compared["status"] != "ahead":
+            # Somebody put another branch live by hand, or main moved back.
+            raise NotYet(f"{commit[:7]} doesn't follow the version that runs now")
+        pages = (compared["total_commits"] + 99) // 100
+        commits = list(compared["commits"])
+        for page in range(2, min(pages, 20) + 1):
+            commits += self.get(f"compare/{running}...{commit}?per_page=100&page={page}")["commits"]
+        changes = [
+            {"commit": each["sha"], "title": title_of(each["commit"]["message"])}
+            for each in reversed(commits)
+        ]
+        # A merge says what its commits were for, so where there are merges
+        # only they are listed.
+        merges = [
+            change
+            for change, each in zip(changes, reversed(commits))
+            if len(each.get("parents", [])) > 1
+        ]
+        return merges or changes, compared["html_url"]
+
+    def fetch(self, artifact, into):
+        bundle = into / "artifact.zip"
+        with self.open(f"actions/artifacts/{int(artifact['id'])}/zip") as answer:
+            with open(bundle, "xb") as out:
+                shutil.copyfileobj(answer, out, 1024 * 1024)
+        said = (artifact.get("digest") or "").removeprefix("sha256:")
+        if said and sha256_of(bundle) != said:
+            raise Problem("The download isn't the file the code host keeps.")
+        names = {}
+        with zipfile.ZipFile(bundle) as inside:
+            for info in inside.infolist():
+                name = PurePosixPath(info.filename).name
+                kind = ".sha256" if name.endswith(".sha256") else ".tar.gz"
+                if not name.endswith(kind) or kind in names or info.file_size > MOST_BYTES:
+                    raise Problem("The download isn't a Host release build.")
+                names[kind] = into / f"build{kind}"
+                with inside.open(info) as source, open(names[kind], "xb") as out:
+                    shutil.copyfileobj(source, out, 1024 * 1024)
+        bundle.unlink()
+        if len(names) != 2:
+            raise Problem("The download isn't a Host release build.")
+        return names[".tar.gz"], names[".sha256"]
+
+
+def title_of(message):
+    """A merged pull request's own title, which GitHub puts in the body."""
+    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    if len(lines) > 1 and lines[0].startswith("Merge pull request "):
+        return lines[1][:300]
+    return (lines[0] if lines else "A change without a title")[:300]
+
+
+# ---------------------------------------------------------------------------
+# The work
+
+
+class Updater:
+    def __init__(self, settings, source=None, sleep=time.sleep):
+        self.settings = settings
+        self.install = Path(settings["UPDATER_INSTALL_ROOT"])
+        self.releases = self.install / "releases"
+        self.link = self.install / "current"
+        self.state = Path(settings["UPDATER_STATE_DIR"])
+        self.backups = Path(settings["UPDATER_BACKUP_ROOT"])
+        self.safe_ones_go = settings["UPDATER_SAFE_WITHOUT_ASKING"]
+        self.journal_file = self.state / "journal.json"
+        self.held_file = self.state / "held.json"
+        self.source = source
+        self.sleep = sleep
+        self.state.mkdir(mode=0o755, parents=True, exist_ok=True)
+        # The app's own user reads what is passed to its command here.
+        self.exchange = self.state / "exchange"
+        self.exchange.mkdir(mode=0o755, exist_ok=True)
+
+    # -- small things -----------------------------------------------------
+
+    def current(self):
+        try:
+            return self.link.resolve(strict=True)
+        except FileNotFoundError:
+            raise Problem(f"{self.link} names no release.") from None
+
+    def command(self, name, **values):
+        values.setdefault("current", self.current())
+        return [
+            part.format(**{key: str(value) for key, value in values.items()})
+            for part in shlex.split(self.settings[name])
+        ]
+
+    def run(self, command, seconds):
+        return subprocess.run(
+            command, capture_output=True, text=True, timeout=seconds, cwd="/", check=False
+        )
+
+    def app(self, release, *arguments, seconds=900):
+        """The server's own command, from `release`, as the app's user."""
+        return self.run([*self.command("UPDATER_RUN", release=release), *arguments], seconds)
+
+    def say(self, verb, *arguments, release=None, file=None):
+        """Tells or asks the app something. Its answer is one line of JSON."""
+        given = list(arguments)
+        name = self.exchange / f"{verb}.json"
+        if file is not None:
+            write_json(name, file, mode=0o644)
+            given += ["--file", str(name)]
+        answer = self.app(release or self.current(), "server-update", verb, *given)
+        if answer.returncode:
+            raise Problem(f"The app's command refused {verb}: {tail(answer.stderr)}")
+        return json.loads(answer.stdout.strip().splitlines()[-1])
+
+    def serving(self):
+        """The commit that answers now, or None when nothing healthy does."""
+        address = self.settings["UPDATER_ADDRESS"]
+        direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with direct.open(f"{address}/health/ready", timeout=10):
+                pass
+            with direct.open(f"{address}/", timeout=10) as page:
+                if b"<html" not in page.read(4096).lower():
+                    return None
+            with direct.open(f"{address}/health/version", timeout=10) as answer:
+                return json.load(answer).get("commit")
+        except (OSError, ValueError):
+            return None
+
+    def free_bytes(self):
+        places = [self.install, self.state, self.data_root()]
+        if self.backups.is_dir():
+            places.append(self.backups)
+        return min(shutil.disk_usage(place).free for place in places)
+
+    def data_root(self):
+        return Path(self.settings["UPDATER_DATA_ROOT"])
+
+    def release_of(self, commit):
+        return self.releases / commit
+
+    # -- holding a build --------------------------------------------------
+
+    def hold(self, found):
+        """Fetches, checks and unpacks a build beside the others. Nothing
+        uses it yet. Answers with its digest."""
+        commit = found["commit"]
+        release = self.release_of(commit)
+        mark = read_json(release / MARKER)
+        if mark:
+            return mark["digest"]
+        if release.exists():
+            raise NotYet(f"{commit[:7]} was installed by hand")
+        self.releases.mkdir(mode=0o755, parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.state, prefix="fetch-") as folder:
+            archive, said = found["fetch"](Path(folder))
+            digest = Path(said).read_text(encoding="utf-8").split()[:1]
+            if not digest or not DIGEST.fullmatch(digest[0]):
+                raise Problem("The build's .sha256 file holds no digest.")
+            if sha256_of(archive) != digest[0]:
+                raise Problem("The build's archive isn't the file its .sha256 names.")
+            half = self.releases / f".{commit}.half"
+            shutil.rmtree(half, ignore_errors=True)
+            half.mkdir(mode=0o755)
+            try:
+                unpack(archive, half, commit)
+                write_json(half / MARKER, {"digest": digest[0], "commit": commit}, mode=0o644)
+                os.rename(half, release)
+                sync_folder(self.releases)
+            finally:
+                shutil.rmtree(half, ignore_errors=True)
+        log(f"Holding {commit}.")
+        return digest[0]
+
+    def measure(self, release, checks):
+        """Tries the build against the live settings and data, keeping
+        nothing, and counts what it would change. Answers with what was
+        measured and, when it can't go, why."""
+        facts = {"pending": 0, "unknown": 0, "changed": 0}
+        why = None
+        answer = self.app(release, "server-update", "facts")
+        if answer.returncode:
+            why = f"It doesn't start on this server: {tail(answer.stderr)}"
+        else:
+            facts = json.loads(answer.stdout.strip().splitlines()[-1])
+            if facts["commit"] != release.name:
+                why = "The server in the build was made from another commit."
+            else:
+                tried = self.app(release, "preflight", seconds=3600)
+                if tried.returncode or facts["unknown"] or facts["changed"]:
+                    why = tail(tried.stdout + tried.stderr) or "Its own checks failed."
+        return {
+            "checks": checks,
+            "migrations": facts["pending"],
+            "freeBytes": self.free_bytes(),
+            "rehearsed": why is None,
+        }, why
+
+    def offer(self, running):
+        """Looks for a newer build and offers it."""
+        if self.source is None:
+            kind = Github if self.settings["UPDATER_SOURCE"] == "github" else Folder
+            self.source = kind(self.settings)
+        found = self.source.newest(running)
+        commit = found["commit"]
+        if commit == running:
+            raise NotYet("the newest build is live")
+        held = read_json(self.held_file) or {}
+        same = held.get("commit") == commit and held.get("from") == running
+        # Offered already, and nothing about it changed. It is measured anew
+        # each hour, as room on the disk comes and goes, but not where that
+        # means trying database changes on the live data again.
+        fresh = time.time() - held.get("at", 0) < 3600 or held.get("migrations")
+        if same and held.get("checks") == found["checks"] and fresh:
+            return
+        held = {
+            "commit": commit,
+            "from": running,
+            "checks": found["checks"],
+            "at": time.time(),
+        }
+        try:
+            digest = self.hold(found)
+        except Problem:
+            # Not fetched again each minute.
+            write_json(self.held_file, held)
+            raise
+        measured, why = self.measure(self.release_of(commit), found["checks"])
+        said = self.say(
+            "offer",
+            file={
+                "commit": commit,
+                "digest": digest,
+                "fromCommit": running,
+                "measured": measured,
+                "safeOnesGo": self.safe_ones_go == "true",
+                "codeAddress": found["codeAddress"],
+                "changes": found["changes"][:200],
+                "detail": why,
+            },
+        )
+        if said["act"] == "wait" and "updateId" not in said:
+            raise NotYet("the app is busy with another build")
+        write_json(self.held_file, {**held, "migrations": measured["migrations"]})
+        log(f"Offered {commit}: {said['act']} {' '.join(said.get('asks', []))}".rstrip())
+
+    # -- putting it live --------------------------------------------------
+
+    def note(self, journal, **changes):
+        journal.update(changes)
+        write_json(self.journal_file, journal)
+
+    def put_live(self, update, commit, digest, running):
+        release = self.release_of(commit)
+        mark = read_json(release / MARKER) or {}
+        journal = {
+            "format": JOURNAL_FORMAT,
+            "phase": "before",
+            "update": update,
+            "commit": commit,
+            "before": str(self.current()),
+            "beforeCommit": running,
+            "migrations": None,
+        }
+        self.note(journal)
+        try:
+            if mark.get("digest") != digest:
+                raise Problem("This server no longer holds the build that was approved.")
+            finished = self.back_up(update, running)
+            self.step(update, "rehearse")
+            held = read_json(self.held_file) or {}
+            checks = held.get("checks") if held.get("commit") == commit else "unknown"
+            measured, why = self.measure(release, checks)
+        except (Problem, OSError, subprocess.TimeoutExpired, ValueError) as problem:
+            self.finish(journal, "stopped", f"Nothing was changed. {problem}")
+            return
+        if why:
+            self.finish(journal, "stopped", f"Nothing was changed. {why}")
+            return
+        said = self.say(
+            "switch",
+            "--id",
+            update,
+            "--safe-ones-go",
+            self.safe_ones_go,
+            "--backup-seconds",
+            str(int(max(0, time.time() - finished))),
+            file=measured,
+        )
+        if said["act"] != "go":
+            log(f"{commit} doesn't go out now: {said}")
+            self.journal_file.unlink()
+            return
+        self.note(journal, phase="switch", migrations=measured["migrations"])
+        self.switch(journal)
+
+    def back_up(self, update, running):
+        self.step(update, "backup")
+        self.backups.mkdir(mode=0o700, parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        backup = self.backups / f"update-{running[:7]}-{stamp}"
+        values = {
+            "backup": backup,
+            "data": self.data_root(),
+            "commit": running,
+            "database": self.settings["UPDATER_DATABASE_NAME_FILE"],
+        }
+        for name in ("UPDATER_BACKUP", "UPDATER_BACKUP_CHECK"):
+            answer = self.run(self.command(name, **values), 4 * 3600)
+            if answer.returncode:
+                raise Problem(f"The backup didn't work: {tail(answer.stderr)}")
+        log(f"Backed up to {backup}.")
+        return time.time()
+
+    def point_at(self, release):
+        waiting = self.install / "current.next"
+        with contextlib.suppress(FileNotFoundError):
+            waiting.unlink()
+        waiting.symlink_to(release)
+        os.replace(waiting, self.link)
+        sync_folder(self.install)
+
+    def restart(self):
+        answer = self.run(self.command("UPDATER_RESTART"), 300)
+        if answer.returncode:
+            log(f"The restart command failed: {tail(answer.stderr)}")
+
+    def switch(self, journal):
+        commit = journal["commit"]
+        log(f"Switching to {commit}.")
+        self.point_at(self.release_of(commit))
+        self.restart()
+        self.step(journal["update"], "check")
+        changes = journal["migrations"] != 0
+        seconds = self.settings["UPDATER_MIGRATE_SECONDS" if changes else "UPDATER_START_SECONDS"]
+        if self.well(commit, int(seconds)):
+            self.finish(journal, "live", "")
+            self.tidy(journal)
+            return
+        log(f"{commit} isn't well.")
+        self.go_back(journal)
+
+    def well(self, commit, seconds):
+        """It answers as the right version within `seconds`, and keeps doing
+        so. Three misses in a row while it is watched count as not well."""
+        deadline = time.monotonic() + seconds
+        while self.serving() != commit:
+            if time.monotonic() >= deadline:
+                return False
+            self.sleep(2)
+        deadline = time.monotonic() + int(self.settings["UPDATER_WATCH_SECONDS"])
+        misses = 0
+        while time.monotonic() < deadline:
+            misses = 0 if self.serving() == commit else misses + 1
+            if misses == 3:
+                return False
+            self.sleep(5)
+        return misses == 0 or self.serving() == commit
+
+    def go_back(self, journal):
+        before = Path(journal["before"])
+        if journal["migrations"] != 0:
+            # The version before can serve only a database it knows.
+            try:
+                answer = self.app(before, "server-update", "facts")
+                facts = json.loads(answer.stdout.strip().splitlines()[-1])
+                knows = not answer.returncode and not facts["unknown"] and not facts["changed"]
+            except (Problem, OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+                knows = False
+            if not knows:
+                self.finish(
+                    journal,
+                    "stuck",
+                    "The new version doesn't answer as it should, and it already changed the "
+                    "database, so the version before can't run on it. The backup from just "
+                    "before the switch is on the server.",
+                )
+                return
+        self.note(journal, phase="go_back")
+        log(f"Going back to {before.name}.")
+        self.point_at(before)
+        self.restart()
+        self.step(journal["update"], "go_back")
+        if self.well(journal["beforeCommit"], int(self.settings["UPDATER_START_SECONDS"])):
+            self.finish(
+                journal,
+                "went_back",
+                "The new version didn't answer as it should after the switch.",
+            )
+        else:
+            self.finish(
+                journal,
+                "stuck",
+                "The new version didn't work, and the version before doesn't answer either.",
+            )
+
+    def step(self, update, step):
+        """Only for the card, so not being heard stops nothing."""
+        try:
+            self.say("step", "--id", update, "--step", step)
+        except (Problem, OSError, subprocess.TimeoutExpired, ValueError) as problem:
+            log(f"Couldn't say where it is: {problem}")
+
+    def finish(self, journal, outcome, detail):
+        """How it ended, said until the app has heard it."""
+        log(f"{journal['commit']}: {outcome}. {detail}".rstrip())
+        self.note(journal, phase="tell", outcome=outcome, detail=detail)
+        self.tell(journal)
+
+    def tell(self, journal):
+        arguments = (
+            "--id",
+            journal["update"],
+            "--outcome",
+            journal["outcome"],
+            "--detail",
+            journal["detail"],
+        )
+        last = None
+        # The version that runs, then the other one: after a switch that
+        # went wrong only one of them may know the database as it is.
+        for release in (self.current(), self.release_of(journal["commit"]), Path(journal["before"])):
+            try:
+                self.say("end", *arguments, release=release)
+                self.journal_file.unlink()
+                return
+            except (Problem, OSError, subprocess.TimeoutExpired, ValueError) as problem:
+                last = problem
+        raise Problem(f"The app hasn't heard how the update ended: {last}")
+
+    def pick_up(self, journal):
+        """The updater stopped halfway, with the host perhaps. Each part can
+        be done again."""
+        if journal.get("format") != JOURNAL_FORMAT:
+            raise Problem(f"{self.journal_file} was written by another updater; look at it first.")
+        phase = journal["phase"]
+        log(f"Picking up {journal['commit']} at {phase}.")
+        if phase == "before":
+            self.finish(journal, "stopped", "Nothing was changed. The updater was interrupted before the switch.")
+        elif phase == "switch":
+            self.switch(journal)
+        elif phase == "go_back":
+            self.go_back(journal)
+        else:
+            self.tell(journal)
+
+    def tidy(self, journal):
+        """Keeps the newest few of the builds and backups it made itself. The
+        running version, the one before and what waits always stay."""
+        keep = max(1, int(self.settings["UPDATER_KEEP"]))
+        held = read_json(self.held_file) or {}
+        stay = {self.current().name, Path(journal["before"]).name, held.get("commit")}
+        made = [path.parent for path in self.releases.glob(f"*/{MARKER}")]
+        backups = [
+            path
+            for path in self.backups.glob("update-*")
+            if re.fullmatch(r"update-[0-9a-f]{7}-\d{8}T\d{6}Z", path.name) and path.is_dir()
+        ]
+        for paths in (made, backups):
+            for path in sorted(paths, key=lambda path: path.stat().st_mtime, reverse=True)[keep:]:
+                if path.name not in stay and not path.is_symlink():
+                    log(f"Removing {path}.")
+                    shutil.rmtree(path, ignore_errors=True)
+
+    # -- once a minute ----------------------------------------------------
+
+    def once(self):
+        journal = read_json(self.journal_file)
+        if journal:
+            self.pick_up(journal)
+            return
+        running = self.serving()
+        if running is None:
+            raise NotYet("the app isn't well, so nothing is changed")
+        if not COMMIT.fullmatch(running) or self.current().name != running:
+            raise NotYet("the app that answers isn't the installed release")
+        try:
+            self.offer(running)
+        except NotYet as nothing:
+            log(f"Nothing to offer: {nothing}.")
+        except (Problem, OSError, KeyError, ValueError, tarfile.TarError, zipfile.BadZipFile) as why:
+            # A build that waits may still have been said yes to.
+            log(f"Couldn't offer a build: {why}")
+        said = self.say("next", "--safe-ones-go", self.safe_ones_go, "--running", running)
+        if said["act"] == "go":
+            self.put_live(said["updateId"], said["commit"], said["digest"], running)
+
+
+def tail(text):
+    """The last words of what a command printed, short enough for a card."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    stops = [line for line in lines if line.lower().startswith(("fail", "error", "stop"))]
+    return " ".join((stops or lines)[-4:])[:600]
+
+
+def main(arguments):
+    config = "/etc/agent-workspace/updater.env"
+    if arguments[:1] == ["--config"] and len(arguments) == 2:
+        config = arguments[1]
+    elif arguments:
+        print(__doc__, file=sys.stderr)
+        return 2
+    os.umask(0o022)
+    try:
+        updater = Updater(read_settings(config))
+        with open(updater.state / "lock", "w", encoding="utf-8") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                log("Another updater is at work.")
+                return 0
+            updater.once()
+    except NotYet as nothing:
+        log(f"Nothing to do: {nothing}.")
+    except Problem as problem:
+        print(f"agent-workspace-updater: {problem}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

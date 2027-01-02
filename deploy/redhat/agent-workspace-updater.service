@@ -1,0 +1,18 @@
+[Unit]
+Description=Agent Workspace updates
+After=agent-workspace.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/agent-workspace/updater.env
+
+[Service]
+Type=oneshot
+# Settings live in /etc/agent-workspace/updater.env.
+# See docs/operations/updates.md.
+ExecStart=/opt/agent-workspace/current/bin/agent-workspace-updater --config /etc/agent-workspace/updater.env
+StateDirectory=agent-workspace-updater
+WorkingDirectory=/
+# It backs up, switches and watches the app before it ends. Stopped halfway,
+# the next run picks up where it was.
+TimeoutStartSec=6h
+# No ProtectHome: the backup runs pg_dump in the PostgreSQL container, which
+# belongs to an ordinary user whose files are under /home.

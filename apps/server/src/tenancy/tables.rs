@@ -470,12 +470,28 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
         "an operator's offer to link an account's next sign-in by its verified email: accounts are server-wide (AWD-336)",
     ),
     (
+        "server_change_notes",
+        "what a change to the app means, in plain words, for the people who run the server: the server's own code, never a workspace's content (AWD-393)",
+    ),
+    (
         "server_first_look",
         "who looks at a problem with the server before its operators are told: the server's, above every workspace (AWD-301)",
     ),
     (
         "server_problems",
         "what is wrong with the server itself, for its operators: above every workspace, and never anyone's content (AWD-301)",
+    ),
+    (
+        "server_update_changes",
+        "the changes in a build offered to this server: the server's, above every workspace (AWD-393)",
+    ),
+    (
+        "server_updater",
+        "when the host's updater was last heard from: the server's, above every workspace (AWD-393)",
+    ),
+    (
+        "server_updates",
+        "builds offered to this server and who said yes to each: the server's, above every workspace (AWD-393)",
     ),
     (
         "server_roles",
@@ -541,6 +557,10 @@ pub const MUST_BE_GLOBAL: &[&str] = &[
     "server_roles",
     "server_first_look",
     "server_problems",
+    "server_change_notes",
+    "server_update_changes",
+    "server_updater",
+    "server_updates",
     "agent_connections",
     "connection_signing_secrets",
     "hosts",

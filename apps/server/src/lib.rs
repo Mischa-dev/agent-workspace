@@ -139,6 +139,7 @@ pub mod seed;
 pub mod server;
 pub mod server_problems;
 pub mod server_status;
+pub mod server_updates;
 pub mod settings;
 pub mod setup;
 pub mod shared;

@@ -113,7 +113,10 @@ impl From<ProblemRow> for ServerProblemView {
 }
 
 /// The accounts that run the server may; `also` names one more who may.
-async fn require_operator(call: &mut OpCall<'_>, also: Option<Uuid>) -> Result<(), OpError> {
+pub(crate) async fn require_operator(
+    call: &mut OpCall<'_>,
+    also: Option<Uuid>,
+) -> Result<(), OpError> {
     let account = call.account_id();
     let config = call.state.config.clone();
     let tx = call.tx().await?;

@@ -213,6 +213,7 @@ mod search_grammar;
 mod search_kinds;
 mod server_operators;
 mod server_problems;
+mod server_updates;
 mod settings_accounts;
 mod shapes;
 mod sign_in_providers;

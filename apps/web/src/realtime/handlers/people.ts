@@ -116,6 +116,7 @@ export const peopleHandlers: Record<string, Handler> = {
   'message_draft.changed': ownList('message_draft_list'),
   'notification_keywords.changed': ownList('notification_keyword_list'),
   'server_first_look.changed': ownList('server_problem_list'),
+  'server_update.changed': ownList('server_update_list'),
   'sidebar.changed': ownList('sidebar_list'),
   'saved_searches.changed': ownList('saved_search_list'),
   'inbox_views.changed': ownList('inbox_view_list'),

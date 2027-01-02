@@ -104,24 +104,7 @@ sudo install -m 0755 \
 sudo install -m 0755 \
   "${maintenance_binary}" \
   "${release_root}/bin/agent-workspace-host-maintenance"
-sudo install -m 0755 \
-  deploy/redhat/agent-workspace-service-command \
-  "${release_root}/bin/agent-workspace-service-command"
-sudo install -m 0755 \
-  deploy/redhat/agent-workspace-pg-dump \
-  deploy/redhat/agent-workspace-backup \
-  deploy/redhat/agent-workspace-backup-key \
-  deploy/redhat/agent-workspace-backup-report \
-  deploy/redhat/agent-workspace-backup-lib.sh \
-  deploy/redhat/agent-workspace-daily-backup \
-  deploy/redhat/agent-workspace-restore-drill \
-  deploy/redhat/agent-workspace-pg-restore \
-  deploy/redhat/agent-workspace-psql \
-  deploy/redhat/agent-workspace-app-role \
-  deploy/redhat/install-file-secret.sh \
-  deploy/redhat/measure-service-lifecycle.sh \
-  "${release_root}/bin/"
-sudo install -m 0644 deploy/redhat/app-role.sql "${release_root}/bin/app-role.sql"
+sudo deploy/redhat/install-host-scripts.sh "${release_root}/bin"
 sudo cp -R "${web_dist}/." "${release_root}/web/"
 sudo chown -R root:root "${release_root}"
 

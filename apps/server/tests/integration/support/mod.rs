@@ -64,7 +64,7 @@ pub(crate) const NOTICES: &str = "(SELECT id AS event_id, type AS event_type, \
         'theme.changed', 'workspace_themes.changed', 'module.created', \
         'module.updated', 'module.switched', 'module.removed', 'module.connected', \
         'sidebar.changed', 'saved_searches.changed', 'follows.changed', \
-        'inbox_views.changed', 'dm_rules.changed', 'server_first_look.changed', \
+        'inbox_views.changed', 'dm_rules.changed', 'server_first_look.changed', 'server_update.changed', \
         'workspace.lifecycle_changed'))";
 
 /// The run record of a built-in run a test writes by hand (the server opens

@@ -477,6 +477,81 @@
   border-radius: var(--radius-sm);
 }
 
+/* A new version of the app: what changes, what to know first, and the yes. */
+.aw-serverupdate {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 640px;
+}
+
+.aw-serverupdate p {
+  margin: 0;
+}
+
+.aw-serverupdate ul,
+.aw-serverupdate ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-serverupdate ul.aw-serverupdate__changes {
+  gap: var(--space-4);
+}
+
+.aw-serverupdate__changes li {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aw-serverupdate__title,
+.aw-serverupdate__commit {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The icon is as tall as the first line, so the two sit level. */
+.aw-serverupdate__facts li,
+.aw-serverupdate__steps li,
+.aw-serverupdate__answer p {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.aw-serverupdate__facts svg,
+.aw-serverupdate__steps svg,
+.aw-serverupdate__answer p svg {
+  flex: none;
+  height: 1lh;
+  color: var(--content-fg-muted);
+}
+
+.aw-serverupdate__facts .is-marked svg {
+  color: var(--warning);
+}
+
+.aw-serverupdate__steps .is-next {
+  color: var(--content-fg-muted);
+}
+
+.aw-serverupdate__answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The one thing to do here, as wide as the thumb that does it. */
+@media (max-width: 640px) {
+  .aw-serverupdate__answer .aw-btn {
+    width: 100%;
+  }
+}
+
 /* A server check that passed: a quiet tick where a problem has a chip. */
 .aw-servercheck__ok {
   display: inline-flex;

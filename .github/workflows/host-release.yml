@@ -5,8 +5,10 @@ name: Host release
 # with the memory the server's release compile needs. The host shares its
 # memory with other services and can't give the build more than about 8 GB,
 # which the server crate now outgrows. Manual runs only produce a seven-day
-# artifact. To also publish a rolling ARM64 pre-release after CI succeeds
-# on main, set the repository variable PUBLISH_HOST_PREVIEW to true.
+# artifact. Two repository variables turn on automatic ones after CI succeeds
+# on main: BUILD_HOST_RELEASE=true makes the same artifact, which the host's
+# updater takes (docs/operations/updates.md), and PUBLISH_HOST_PREVIEW=true
+# also publishes it as a rolling ARM64 pre-release.
 on:
   workflow_dispatch:
   workflow_run:
@@ -21,7 +23,7 @@ jobs:
   arm64:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (vars.PUBLISH_HOST_PREVIEW == 'true' &&
+      ((vars.PUBLISH_HOST_PREVIEW == 'true' || vars.BUILD_HOST_RELEASE == 'true') &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -67,6 +69,7 @@ jobs:
           out="agent-workspace-${GITHUB_SHA}-linux-arm64"
           mkdir -p "${out}/bin" "${out}/web"
           cp target/release/agent-workspace-server target/release/agent-workspace-host-maintenance "${out}/bin/"
+          deploy/redhat/install-host-scripts.sh "${out}/bin"
           cp -R apps/web/dist/. "${out}/web/"
           printf '%s\n' "${GITHUB_SHA}" > "${out}/COMMIT"
           tar -czf "${out}.tar.gz" "${out}"

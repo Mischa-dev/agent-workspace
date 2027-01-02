@@ -19,7 +19,8 @@
 - [`hosting/shapes.md`](hosting/shapes.md): one box, small hosted and edge,
   and what each costs at idle.
 - [`operations/`](operations/): backups, [being told when something is
-  wrong](operations/alerts.md), retention, abuse controls,
+  wrong](operations/alerts.md), [updates you approve in the
+  app](operations/updates.md), retention, abuse controls,
   performance, the threat model for outside agents, and
   [the cryptography inventory](operations/cryptography.md) (what is
   post-quantum, and what isn't yet).

@@ -358,6 +358,8 @@ export type FileStore = { description: string; moduleId: string; name: string; p
 
 export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; media?: MediaKind | null; name: string; size: number; width?: number | null }
 
+export type FileView = { commentId?: string | null; contentType: string; createdAt: string; height?: number | null; id: string; media?: MediaKind | null; name: string; preview?: string | null; size: number; uploadedBy: string; width?: number | null }
+
 export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "greaterThan" | "lessThan" | "atLeast" | "atMost" | "empty" | "notEmpty") | "oneOf"
 
 export type FilterWrite = { field: string; op: FieldOp; values?: string[] }
@@ -900,7 +902,13 @@ export type SectionSort = "manual" | "alpha" | "recent"
 
 export type SentMessage = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
 
+export type ServerChangeView = { commit: string; pictures: FileView[]; title: string; words?: string | null }
+
 export type ServerProblemView = { answered: boolean; askedAt?: string | null; clearedAt?: string | null; detail: string; firstSeenAt: string; headline: string; hidden: boolean; id: string; key: string; lastSeenAt: string; meaning: string; subject: string }
+
+export type ServerUpdateView = { approvedAt?: string | null; approvedBy?: string | null; asks: string[]; canGo: boolean; changes: ServerChangeView[]; checks: string; codeAddress?: string | null; commit: string; databaseChanges: number; detail?: string | null; finishedAt?: string | null; freeBytes: number; fromCommit: string; id: string; offeredAt: string; startedAt?: string | null; state: string; step?: string | null; undoesItself: boolean }
+
+export type ServerUpdaterView = { safeOnesGo: boolean; seenAt: string }
 
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
@@ -2822,6 +2830,10 @@ export type SearchAnswerInput = { projectId?: string | null; question: string }
 
 export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; related: SearchResult[]; sources: SearchResult[] }
 
+export type ServerChangeNoteSetInput = { commit: string; pictures?: string[]; words: string }
+
+export type ServerChangeNoteSetOutput = { commit: string; pictures: string[]; words?: string | null }
+
 export type ServerFirstLookSetInput = { account?: string | null }
 
 export type ServerFirstLookSetOutput = { firstLook?: FirstLookView | null }
@@ -2833,6 +2845,14 @@ export type ServerProblemHideOutput = { answered: boolean; askedAt?: string | nu
 export type ServerProblemListInput = Record<string, never>
 
 export type ServerProblemListOutput = { cleared: ServerProblemView[]; firstLook?: FirstLookView | null; firstLookMinutes: number; open: ServerProblemView[] }
+
+export type ServerUpdateDecideInput = { accepts?: string[]; approved: boolean; commit: string; updateId: string }
+
+export type ServerUpdateDecideOutput = { approvedAt?: string | null; approvedBy?: string | null; asks: string[]; canGo: boolean; changes: ServerChangeView[]; checks: string; codeAddress?: string | null; commit: string; databaseChanges: number; detail?: string | null; finishedAt?: string | null; freeBytes: number; fromCommit: string; id: string; offeredAt: string; startedAt?: string | null; state: string; step?: string | null; undoesItself: boolean }
+
+export type ServerUpdateListInput = Record<string, never>
+
+export type ServerUpdateListOutput = { open?: ServerUpdateView | null; past: ServerUpdateView[]; updater?: ServerUpdaterView | null }
 
 export type SessionBindInput = { conversationId: string; externalRef: string; harness?: string | null; state?: string | null; url?: string | null }
 
@@ -3868,9 +3888,12 @@ export type Operations = {
   schedule_update: { input: ScheduleUpdateInput; output: ScheduleUpdateOutput }
   scheduled_message_update: { input: ScheduledMessageUpdateInput; output: ScheduledMessageUpdateOutput }
   search_answer: { input: SearchAnswerInput; output: SearchAnswerOutput }
+  server_change_note_set: { input: ServerChangeNoteSetInput; output: ServerChangeNoteSetOutput }
   server_first_look_set: { input: ServerFirstLookSetInput; output: ServerFirstLookSetOutput }
   server_problem_hide: { input: ServerProblemHideInput; output: ServerProblemHideOutput }
   server_problem_list: { input: ServerProblemListInput; output: ServerProblemListOutput }
+  server_update_decide: { input: ServerUpdateDecideInput; output: ServerUpdateDecideOutput }
+  server_update_list: { input: ServerUpdateListInput; output: ServerUpdateListOutput }
   session_bind: { input: SessionBindInput; output: SessionBindOutput }
   setting_list: { input: SettingListInput; output: SettingListOutput }
   setting_update: { input: SettingUpdateInput; output: SettingUpdateOutput }

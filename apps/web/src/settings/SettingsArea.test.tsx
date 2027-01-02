@@ -177,6 +177,7 @@ describe('settings addresses', () => {
     fetchMock.mockImplementation((input, init) => {
       const path = String(input)
       if (path.endsWith('/server')) return jsonResponse({ error: { code: 'permission_denied', message: 'Not for your role.' } }, 403)
+      if (path.includes('server_update_list')) return jsonResponse({ outcome: 'ok', value: { open: null, past: [], updater: null } })
       if (path.includes('server_problem_list')) return jsonResponse({ outcome: 'ok', value: { open: [], cleared: [], firstLook: null, firstLookMinutes: 30 } })
       return standard ? standard(input, init) : jsonResponse({})
     })

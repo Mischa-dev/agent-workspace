@@ -1261,6 +1261,11 @@
   },
   {
     "kind": "change",
+    "name": "server_change_note_set",
+    "title": "Say what a change to the app means"
+  },
+  {
+    "kind": "change",
     "name": "server_first_look_set",
     "title": "Set who looks at server problems first"
   },
@@ -1268,6 +1273,11 @@
     "kind": "change",
     "name": "server_problem_hide",
     "title": "Hide a server problem"
+  },
+  {
+    "kind": "change",
+    "name": "server_update_decide",
+    "title": "Approve an update of the app"
   },
   {
     "kind": "change",

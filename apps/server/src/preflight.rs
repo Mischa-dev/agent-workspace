@@ -216,27 +216,7 @@ pub async fn run(config: &AppConfig, pool: &PgPool) -> anyhow::Result<Report> {
         Err(_) => report.push(Level::Warn, "couldn't measure the app data folder"),
     }
 
-    let known: Vec<(i64, Vec<u8>, String)> = migrator()
-        .iter()
-        .filter(|migration| !migration.migration_type.is_down_migration())
-        .map(|migration| {
-            (
-                migration.version,
-                migration.checksum.to_vec(),
-                migration.description.to_string(),
-            )
-        })
-        .collect();
-    let applied: Vec<(i64, Vec<u8>)> = if migrations_table_exists(pool).await? {
-        sqlx::query_as(
-            "SELECT version, checksum FROM _sqlx_migrations WHERE success ORDER BY version",
-        )
-        .fetch_all(crate::db::scoped(pool))
-        .await?
-    } else {
-        Vec::new()
-    };
-    let plan = compare_migrations(&known, &applied);
+    let plan = migration_plan(pool).await?;
     if !plan.unknown.is_empty() {
         report.push(
             Level::Fail,
@@ -270,6 +250,31 @@ pub async fn run(config: &AppConfig, pool: &PgPool) -> anyhow::Result<Report> {
         ),
     }
     Ok(report)
+}
+
+/// This build's migrations beside the ones the database has run.
+pub async fn migration_plan(pool: &PgPool) -> anyhow::Result<MigrationPlan> {
+    let known: Vec<(i64, Vec<u8>, String)> = migrator()
+        .iter()
+        .filter(|migration| !migration.migration_type.is_down_migration())
+        .map(|migration| {
+            (
+                migration.version,
+                migration.checksum.to_vec(),
+                migration.description.to_string(),
+            )
+        })
+        .collect();
+    let applied: Vec<(i64, Vec<u8>)> = if migrations_table_exists(pool).await? {
+        sqlx::query_as(
+            "SELECT version, checksum FROM _sqlx_migrations WHERE success ORDER BY version",
+        )
+        .fetch_all(crate::db::scoped(pool))
+        .await?
+    } else {
+        Vec::new()
+    };
+    Ok(compare_migrations(&known, &applied))
 }
 
 async fn migrations_table_exists(pool: &PgPool) -> Result<bool, sqlx::Error> {

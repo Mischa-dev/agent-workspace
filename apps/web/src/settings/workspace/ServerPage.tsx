@@ -22,6 +22,7 @@ import {
 import { workspaceSettingsHref } from '../paths'
 import type { SettingsPageProps } from '../types'
 import { ServerProblems } from './ServerProblems'
+import { ServerUpdate } from './ServerUpdate'
 import { type BackupState, type CheckLevel, type ServerStatus, getServerStatus, mailKeys } from './mailApi'
 
 const CHECK_TONE: Record<CheckLevel, ChipTone> = { ok: 'success', warn: 'warning', fail: 'danger' }
@@ -83,6 +84,7 @@ export default function ServerPage({ workspace }: SettingsPageProps) {
       >
         What’s wrong now, what’s running and when it was last backed up.
       </PageHeader>
+      <ServerUpdate workspaceId={organizationId} />
       <ServerProblems workspaceId={organizationId} />
       {status.isPending ? (
         <SettingsSkeleton label="Checking the server" sections={3} />
