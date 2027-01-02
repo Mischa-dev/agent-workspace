@@ -40,8 +40,8 @@ function useSettled(value: string, delay = 250) {
 
 /**
  * Private notes: what you and the agents you let in know about you, and
- * the notes of agents you own. Nobody else reads them, whatever their role;
- * here you see every one, correct it, forget it, and choose who reads.
+ * the notes of agents you own. No role opens them by itself. Here you see
+ * every one, correct it, forget it, and choose who reads.
  */
 export function KnowledgePage() {
   useShellPage({ mainClassName: 'aw-main--page' })
@@ -105,10 +105,12 @@ export function KnowledgePage() {
       />
       <p className="aw-knowledge__intro">
         {!about
-          ? 'What you, and the agents you let in, keep about you. Nobody else reads these notes, whatever their role in the workspace.'
+          ? 'What you, and whoever you let in, keep about you. No role in the workspace opens these notes by itself.'
           : view?.about.kind === 'person'
             ? `${view.about.name} let you read these. Keep what they say here out of shared places.`
-            : 'An agent’s own notes. You and whoever it lets in read them.'}
+            : view
+              ? 'An agent’s own notes. You and whoever it lets in read them.'
+              : 'Only the people and agents who were let in can open these notes.'}
       </p>
 
       <div className="aw-knowledge__bar">
