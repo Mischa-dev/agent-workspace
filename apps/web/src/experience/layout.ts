@@ -102,7 +102,7 @@ export function normalizeEffective(value: unknown): EffectiveLayout {
  * a test. They stay away while the layout loads, so none shows for a moment
  * to somebody whose workspace never asked for it.
  */
-export const OFF_BY_DEFAULT: readonly PartId[] = ['home.brief']
+export const OFF_BY_DEFAULT: readonly PartId[] = ['home.brief', 'workspace.app_panels']
 
 /** What the person sees, with helpers for pages to ask. */
 export type Experience = {

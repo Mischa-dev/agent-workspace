@@ -72,13 +72,12 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
     let finch_browser = login_as(app, "finch").await;
     let project_layout = format!("/api/v1/projects/{work}/layout");
 
-    // Nothing chosen: everything shows, and members can't change it.
+    // Nothing chosen: everything shows but what's off by default, and members can't change it.
     let fresh = get(app, &rook_browser, &project_layout).await;
     assert_eq!(fresh["effective"]["source"], "default", "{fresh}");
-    // Everything shows but what is off until somebody turns it on.
     assert_eq!(
         strings(&fresh["effective"]["hidden"]),
-        ["home.brief"],
+        ["home.brief", "workspace.app_panels"],
         "{fresh}"
     );
     assert_eq!(fresh["capabilities"]["manage"], false);
@@ -282,7 +281,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
     // What nobody turned on stays off: it isn't hidden.
     assert_eq!(
         strings(&owner_view["effective"]["hidden"]),
-        ["home.brief"],
+        ["home.brief", "workspace.app_panels"],
         "{owner_view}"
     );
     assert!(!strings(&owner_view["effective"]["layoutHidden"]).is_empty());

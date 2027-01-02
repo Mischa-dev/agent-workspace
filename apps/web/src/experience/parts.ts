@@ -105,6 +105,7 @@ export const PART_IDS = [
   'workspace.my_space',
   'workspace.templates',
   'workspace.file_sources',
+  'workspace.app_panels',
   'workspace.agent_directory',
   'workspace.inbox_triage',
   'workspace.inbox_views',

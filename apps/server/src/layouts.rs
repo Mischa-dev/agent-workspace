@@ -1982,6 +1982,8 @@ mod tests {
 
     #[test]
     fn software_team_shows_everything_on_by_default_and_nothing_chosen_does_too() {
+        // By name: a new one is a choice, never a slip.
+        assert_eq!(off_by_default(), ["home.brief", "workspace.app_panels"]);
         let everything = Shape::everything();
         let on = registry().parts.len() - off_by_default().len();
         assert_eq!(everything.visible.len(), on);
@@ -1999,10 +2001,14 @@ mod tests {
     fn a_part_that_is_off_by_default_shows_once_a_layout_turns_it_on() {
         for preset in &registry().presets {
             let shape = Shape::builtin(preset);
-            assert!(!shape.visible.contains("home.brief"), "{}", preset.id);
+            for part in off_by_default() {
+                assert!(!shape.visible.contains(part), "{}: {part}", preset.id);
+            }
         }
         let mut layout = Layout::preset("software_team".to_owned());
-        layout.changes.insert("home.brief".to_owned(), true);
+        for part in off_by_default() {
+            layout.changes.insert(part.to_owned(), true);
+        }
         let mut chosen = inputs(&[], &[]);
         chosen.project = Some(&layout);
         assert!(effective(&chosen).hidden.is_empty());
@@ -2087,7 +2093,7 @@ mod tests {
         let showing = effective(&chosen);
         assert_eq!(
             hidden(&showing),
-            BTreeSet::from(["area.tasks", "home.brief"])
+            BTreeSet::from(["area.tasks", "home.brief", "workspace.app_panels"])
         );
         assert!(showing.layout_hidden.contains(&"area.runs") && showing.showing_hidden);
     }
@@ -2147,11 +2153,14 @@ mod tests {
         assert_eq!(effective.words["page"].one, "note");
         let preset = effective.preset.expect("preset");
         assert!(!preset.built_in && preset.removed && preset.name == "Chores");
-        // Another workspace's preset isn't among `saved`, so it isn't used.
+        // Another workspace's preset isn't among `saved`: it's as if none was chosen.
         let elsewhere = Layout::preset(Uuid::now_v7().to_string());
         let mut chosen = inputs(&[], &[]);
         chosen.project = Some(&elsewhere);
-        assert_eq!(super::effective(&chosen).hidden, off_by_default());
+        assert_eq!(
+            super::effective(&chosen).hidden,
+            super::effective(&inputs(&[], &[])).hidden
+        );
     }
 
     #[test]

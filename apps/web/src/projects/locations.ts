@@ -63,6 +63,11 @@ export function projectAreaHref(
   return query ? `${path}?${query}` : path
 }
 
+/** A connected module's tab in a space: `/w/<slug>/s/<space>/apps/<module>/<panel>`. */
+export function modulePanelHref(projectId: string, moduleId: string, panel: string): string {
+  return spaceHref(projectId, `/apps/${encodeURIComponent(moduleId)}/${encodeURIComponent(panel)}`)
+}
+
 export function safeProjectHref(
   projectId: string,
   href: string | null | undefined,
