@@ -24,7 +24,6 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use axum::{Json, http::StatusCode};
 use chrono::{DateTime, Utc};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -1608,20 +1607,6 @@ pub(crate) async fn remove(
         )
         .await?;
     Ok(true)
-}
-
-/// A refusal the person can act on, as the browser shows it.
-pub(crate) fn refused(problem: Problem) -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::UNPROCESSABLE_ENTITY,
-        Json(json!({
-            "error": {
-                "code": "template_refused",
-                "message": problem.message,
-                "field": problem.field,
-            }
-        })),
-    )
 }
 
 #[cfg(test)]

@@ -20,7 +20,6 @@ impl CoreModule for Module {
         module.routes(crate::harnesses::router);
         module.routes(crate::launch::router);
         module.operations(crate::runs::operations::register_ops);
-        module.operations(crate::requests::ops::register_ops);
         module.operations(crate::runs::tool_ops::register_ops);
     }
 }

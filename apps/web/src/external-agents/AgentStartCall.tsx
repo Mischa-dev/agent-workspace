@@ -178,14 +178,23 @@ export function AgentStartCall({ accountId, name }: { accountId: string; name: s
   )
 }
 
-function StartCallForm({
+/**
+ * The address and secret of a start call. `plain` asks for those two only:
+ * the step of setting up an app that says where it shows them.
+ */
+export function StartCallForm({
   accountId,
   call,
   onClose,
+  onSaved,
+  plain = false,
 }: {
   accountId: string
   call: ConnectionView | undefined
-  onClose: () => void
+  onClose?: () => void
+  /** It was saved, said by whoever asked for it instead of a toast. */
+  onSaved?: () => void
+  plain?: boolean
 }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const savedUrl = call?.webhookUrl ?? ''
@@ -196,11 +205,13 @@ function StartCallForm({
   const [others, setOthers] = useState(headerLines(call?.startCall?.headers))
   const [error, setError] = useState<string | null>(null)
   const done = () => {
-    showToast({ tone: 'success', title: 'Start call saved' })
-    onClose()
+    if (onSaved) onSaved()
+    else showToast({ tone: 'success', title: 'Start call saved' })
+    onClose?.()
   }
-  const create = useOp('connection_create', { workspaceId, invalidates: ['connection_list'], onSuccess: done })
-  const update = useOp('connection_update', { workspaceId, invalidates: ['connection_list'], onSuccess: done })
+  const invalidates = ['connection_list' as const, 'agent_settings_get' as const, 'agent_connection_get' as const]
+  const create = useOp('connection_create', { workspaceId, invalidates, onSuccess: done })
+  const update = useOp('connection_update', { workspaceId, invalidates, onSuccess: done })
   const busy = create.isPending || update.isPending
   const headers = parseHeaders(others)
   const moved = Boolean(call) && url.trim() !== savedUrl
@@ -263,34 +274,40 @@ function StartCallForm({
         type="password"
         value={secret}
       />
-      <TextField
-        disabled={busy}
-        hint="The header the secret is sent in. Under Authorization, a secret with no scheme goes as a Bearer token."
-        id={`start-call-header-${accountId}`}
-        label="Secret header"
-        onChange={(event) => setHeader(event.target.value)}
-        spellCheck={false}
-        value={header}
-      />
-      <TextArea
-        disabled={busy}
-        error={headers ? undefined : 'Write each header as Name: value, one to a line.'}
-        hint="Sent as written with every call, one Name: value to a line. Nothing secret here: these are shown again."
-        id={`start-call-headers-${accountId}`}
-        label="Other headers (optional)"
-        onChange={(event) => setOthers(event.target.value)}
-        rows={2}
-        spellCheck={false}
-        value={others}
-      />
+      {plain ? null : (
+        <>
+          <TextField
+            disabled={busy}
+            hint="The header the secret is sent in. Under Authorization, a secret with no scheme goes as a Bearer token."
+            id={`start-call-header-${accountId}`}
+            label="Secret header"
+            onChange={(event) => setHeader(event.target.value)}
+            spellCheck={false}
+            value={header}
+          />
+          <TextArea
+            disabled={busy}
+            error={headers ? undefined : 'Write each header as Name: value, one to a line.'}
+            hint="Sent as written with every call, one Name: value to a line. Nothing secret here: these are shown again."
+            id={`start-call-headers-${accountId}`}
+            label="Other headers (optional)"
+            onChange={(event) => setOthers(event.target.value)}
+            rows={2}
+            spellCheck={false}
+            value={others}
+          />
+        </>
+      )}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <div className="aw-card__actions">
         <Button busy={busy} disabled={!ready || !headers} size="sm" type="submit" variant="primary">
           Save start call
         </Button>
-        <Button disabled={busy} onClick={onClose} size="sm">
-          Cancel
-        </Button>
+        {onClose ? (
+          <Button disabled={busy} onClick={onClose} size="sm">
+            Cancel
+          </Button>
+        ) : null}
       </div>
     </form>
   )

@@ -44,7 +44,7 @@ export type AgentProject = { id: string; key: string; name: string; role?: strin
 
 export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: string; toName: string }
 
-export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null }
+export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null; startCall?: AppStartCall | null }
 
 export type AgentSettingsView = { accountId: string; displayName: string; handle: string; hearsEverything: boolean; setHere?: boolean | null }
 
@@ -63,6 +63,8 @@ export type AnswerEntry = { columns: string[]; durationMs?: number | null; error
 export type AnswerPlace = "channel" | "thread"
 
 export type AppAgent = { accountId: string; actAs: string; agentConnectionId: string; handle: string; name: string; paused: boolean }
+
+export type AppStartCall = { help: string; problem?: string | null; proven: boolean; set: boolean }
 
 export type ArchiveParts = "archive" | "keep"
 

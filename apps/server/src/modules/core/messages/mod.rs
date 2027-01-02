@@ -26,6 +26,9 @@ impl CoreModule for Module {
         module.operations(crate::conversations::thread_ops::register_conversation_ops);
         module.operations(crate::replies::ops::register_ops);
         module.operations(crate::replies::room::register_ops);
+        // Questions and approvals are answered where people talk: they work
+        // with Runs off.
+        module.operations(crate::requests::ops::register_ops);
         module.operations(crate::conversations::sidebar_ops::register_ops);
         module.operations(crate::direct_rules::ops::register_ops);
         module.filter(ModuleFilter::Conversations { direct: true });

@@ -187,13 +187,6 @@ button.aw-steps__line:hover {
   padding-left: calc(var(--space-4) + var(--size-avatar) + var(--space-3) - var(--space-2));
 }
 
-/* The choices say it on a phone; the group is named for those who hear it. */
-@media (max-width: 640px) {
-  .aw-while__label {
-    display: none;
-  }
-}
-
 @media (pointer: coarse) {
   button.aw-live__toggle,
   button.aw-steps__line,

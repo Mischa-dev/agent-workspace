@@ -33,6 +33,7 @@
   "links": [],
   "embeds": [],
   "web": { "folder": "dashboards" },
+  "place": "area.dashboards",
   "slots": {
     "pages": ["/projects/:projectId/dashboards/*"],
     "parts": ["area.dashboards"],

@@ -59,7 +59,7 @@ export function WhatNext({
         ) : null}
         {manages ? (
           <Next icon="layers" says="Turn on code, whiteboards and the rest when you need them.">
-            <Link className="aw-row__link" to={workspaceSettingsHref('modules')}>
+            <Link className="aw-row__link" to={workspaceSettingsHref('features')}>
               Choose what this workspace has
             </Link>
           </Next>
