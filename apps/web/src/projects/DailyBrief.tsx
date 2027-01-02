@@ -1,9 +1,11 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { opQuery, type OpOutput } from '../api/ops'
+import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
+import { isExternalHref, notificationQuery } from '../inbox/api'
 import { KIND_ICON } from '../inbox/kinds'
 import { Avatar, ErrorState, Icon, ListSkeleton, Section, SelectField, countLabel, formatFullDate, formatRelativeShort, type IconName } from '../ui'
 import { actorKind } from '../ui/identityModel'
@@ -94,7 +96,21 @@ export default function DailyBrief({ queue }: { queue: HomeQueue }) {
     refetchInterval: 10 * 60_000,
   })
   const data = brief.data
-  const waiting = new Map([...queue.needs, ...queue.news].map((item) => [item.id, item]))
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  /** Opens it here: from the list beside the brief, or read on its own once it is read or too far down to be there. */
+  const openHere = async (id: string, href: string) => {
+    const listed = [...queue.needs, ...queue.news].find((item) => item.id === id)
+    if (listed) return queue.pick(listed)
+    try {
+      const item = (await queryClient.fetchQuery(notificationQuery(id))).notifications[0]
+      if (item) queue.pick(item)
+      else if (isExternalHref(href)) window.location.assign(href)
+      else void navigate(href)
+    } catch (reason) {
+      toastError('It didn’t open', reason)
+    }
+  }
 
   return (
     <div className="aw-brief" data-part="daily-brief">
@@ -124,13 +140,13 @@ export default function DailyBrief({ queue }: { queue: HomeQueue }) {
             {data.lines.length ? (
               <ol aria-label="What matters today" className="aw-brief__lines">
                 {data.lines.map((line, index) => {
-                  const item = line.notificationId && !line.taskId ? waiting.get(line.notificationId) : undefined
+                  const notice = line.taskId ? null : line.notificationId
                   return (
                     <Row
                       href={line.href}
                       key={line.notificationId ?? line.taskId ?? line.href}
                       mark={<LineMark line={line} />}
-                      onOpen={item ? () => queue.pick(item) : undefined}
+                      onOpen={notice ? () => void openHere(notice, line.href) : undefined}
                       space={line.space}
                     >
                       <strong>{line.title}</strong>
@@ -172,7 +188,7 @@ export default function DailyBrief({ queue }: { queue: HomeQueue }) {
             ) : null}
             <p className="aw-brief__from">
               {[
-                data.more ? `${countLabel(data.more, 'more thing')} can wait.` : null,
+                data.more ? `${data.more} more not shown.` : null,
                 data.finishedTotal > data.finished.length ? `${data.finishedTotal} tasks were finished for you in all.` : null,
                 readFrom(data),
               ]

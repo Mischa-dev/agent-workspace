@@ -25,7 +25,7 @@ use crate::{
     addresses::{self, Addresses, Target},
     error::AppError,
     modules::state::ProjectModules,
-    notifications::{self, ListFilter, NotificationView, View, kind},
+    notifications::{self, NotificationView, kind},
     ops::Operation,
     spaces::DIRECT,
     work_item_planning::HAS_OPEN_BLOCKER,
@@ -54,6 +54,16 @@ const BROKEN: &[&str] = &[
     kind::AGENT_UNRESPONSIVE,
     kind::BUDGET_WARNING,
 ];
+
+/// What a full inbox keeps for the brief first: the order of [`Why`], for
+/// the reasons a notice can have.
+fn pressing() -> Vec<&'static str> {
+    [kind::REQUEST_RAISED, kind::RUN_WAITING]
+        .into_iter()
+        .chain(BROKEN.iter().copied())
+        .chain([kind::REVIEW_REQUESTED])
+        .collect()
+}
 
 #[derive(Debug, JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,7 +189,14 @@ pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyB
     let today = ask.now.with_timezone(&zone).date_naive();
 
     let tasks = open_tasks(pool, ask.reader, &task_spaces).await?;
-    let notices = needing_you(state, ask.reader, &inbox_spaces).await?;
+    let notices = notifications::needing_you(
+        pool,
+        Addresses::of(state),
+        ask.reader,
+        &inbox_spaces,
+        &pressing(),
+    )
+    .await?;
     let (finished, finished_total) =
         finished_since(state, ask.reader, &task_spaces, yesterday(zone, today)).await?;
     let from = BriefSources {
@@ -307,38 +324,6 @@ async fn open_tasks(
     .bind(MAX_TASKS)
     .fetch_all(crate::db::scoped(pool))
     .await?)
-}
-
-/// What in the reader's inbox asks something of them, newest first: what is
-/// unread, and questions they have read but nobody has answered.
-async fn needing_you(
-    state: &AppState,
-    reader: Uuid,
-    spaces: &[Uuid],
-) -> Result<Vec<NotificationView>, AppError> {
-    let page = notifications::list(
-        &state.pool,
-        Addresses::of(state),
-        reader,
-        &ListFilter {
-            view: View::Unread,
-            within: Some(spaces.to_vec()),
-            limit: notifications::MAX_PAGE_SIZE,
-            ..ListFilter::default()
-        },
-    )
-    .await?;
-    let waiting =
-        notifications::read_and_unanswered(&state.pool, Addresses::of(state), reader, spaces)
-            .await?;
-    let mut notices: Vec<_> = page
-        .notifications
-        .into_iter()
-        .filter(|notice| notice.attention == notifications::Attention::NeedsYou)
-        .chain(waiting)
-        .collect();
-    notices.sort_by(|left, right| right.at.cmp(&left.at));
-    Ok(notices)
 }
 
 #[derive(FromRow)]

@@ -2248,27 +2248,48 @@ pub async fn get_many(
         .collect())
 }
 
-/// Questions put to the viewer that they have read and nobody has answered:
-/// what [`View::Unread`] no longer says though somebody still waits. Newest
-/// first, at most a page of them.
-pub async fn read_and_unanswered(
+/// What in the viewer's inbox asks something of them: what is unread, and
+/// questions they have read though nobody has answered, which
+/// [`View::Unread`] no longer says. At most a page, newest first.
+///
+/// When more than a page waits, the kinds in `pressing` are kept first, in
+/// that order, and of questions the ones that have waited longest, so
+/// however much newer there is, it never pushes an old question out.
+pub async fn needing_you(
     pool: &PgPool,
     addresses: Addresses,
     viewer: Uuid,
     within: &[Uuid],
+    pressing: &[&str],
 ) -> Result<Vec<NotificationView>, AppError> {
     let sql = list_sql(
-        &format!("{} AND n.read_at IS NOT NULL", View::Inbox.condition()),
-        "AND request.status = 'open' ORDER BY n.surfaced_at DESC, n.id DESC LIMIT $5",
+        &format!("{} AND {}", View::Inbox.condition(), needs_you_sql("$2")),
+        r#"
+          AND (n.read_at IS NULL
+               OR (n.kind = 'request_raised' AND request.status = 'open'))
+          -- As in `list`: a credential's limit reaches DMs and groups too.
+          AND ($5::uuid[] IS NULL OR n.project_id IS NOT NULL
+               OR COALESCE(conversation.workspace_id, n.workspace_id) = ANY($5))
+        ORDER BY array_position($6::text[], n.kind) NULLS LAST,
+                 CASE WHEN n.kind IN ('request_raised', 'run_waiting') THEN n.surfaced_at END,
+                 n.surfaced_at DESC, n.id DESC
+        LIMIT $7
+        "#,
     );
-    let rows = sqlx::query_as::<_, NotificationRow>(&sql)
+    let mut rows = sqlx::query_as::<_, NotificationRow>(&sql)
         .bind(viewer)
-        .bind(vec![kind::REQUEST_RAISED.to_owned()])
+        .bind(kind::NEEDS_YOU)
         .bind(None::<Uuid>)
         .bind(within)
+        .bind(crate::policy::agent_limit_direct_workspaces(
+            viewer,
+            crate::policy::Permission::ProjectsView,
+        ))
+        .bind(pressing)
         .bind(MAX_PAGE_SIZE)
         .fetch_all(crate::db::scoped(pool))
         .await?;
+    rows.sort_by_key(|row| std::cmp::Reverse((row.at_micros, row.id)));
     Ok(rows
         .into_iter()
         .filter(|row| !hidden_by_limit(viewer, row))
@@ -3058,6 +3079,9 @@ struct ListQuery {
     project_id: Option<Uuid>,
     /// Only these spaces, comma-separated (a saved inbox view's, C2.11).
     spaces: Option<String>,
+    /// Only this notification, wherever it now is: read, snoozed or
+    /// archived. Nothing else narrows it.
+    id: Option<Uuid>,
     cursor: Option<String>,
     limit: Option<i64>,
 }
@@ -3067,6 +3091,14 @@ async fn list_http(
     principal: AuthenticatedActor,
     ApiQuery(query): ApiQuery<ListQuery>,
 ) -> Result<Json<NotificationPage>, AppError> {
+    if let Some(id) = query.id {
+        let viewer = principal.actor_id;
+        return Ok(Json(NotificationPage {
+            notifications: get_many(&state.pool, Addresses::of(&state), viewer, &[id]).await?,
+            next_cursor: None,
+            unread_count: unread_count(&state.pool, viewer, None).await?,
+        }));
+    }
     let spaces = query
         .spaces
         .as_deref()

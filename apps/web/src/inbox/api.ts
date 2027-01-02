@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { infiniteQueryOptions, queryOptions, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { requestJson } from '../api/client'
@@ -15,6 +15,8 @@ import type { ProjectListResponse } from '../projects/types'
 export const inboxKeys = {
   root: queryKeys.inbox,
   list: (view: InboxView, category: InboxCategory, spaces: readonly string[] = []) => ['inbox', 'list', view, category, spaces.join(',')] as const,
+  /** One notification by its id. */
+  item: (id: string) => ['inbox', 'item', id] as const,
   /** One project's unread notifications (its overview). */
   project: (projectId: string) => ['inbox', 'project', projectId] as const,
 }
@@ -190,6 +192,12 @@ export function normalizePage(value: unknown): InboxPage {
   }
 }
 
+const readInbox = async (search: URLSearchParams) => normalizePage(await requestJson<unknown>(`/api/v1/inbox?${search}`))
+
+/** One notification, read or not: for opening one the lists on screen don't hold. Empty when it is gone. */
+export const notificationQuery = (id: string) =>
+  queryOptions({ queryKey: inboxKeys.item(id), queryFn: () => readInbox(new URLSearchParams({ id })) })
+
 export const inboxQuery = (view: InboxView, category: InboxCategory, spaces: readonly string[] = []) =>
   infiniteQueryOptions({
     queryKey: inboxKeys.list(view, category, spaces),
@@ -198,7 +206,7 @@ export const inboxQuery = (view: InboxView, category: InboxCategory, spaces: rea
       const search = new URLSearchParams({ view, category, limit: '50' })
       if (spaces.length > 0) search.set('spaces', spaces.join(','))
       if (pageParam) search.set('cursor', pageParam)
-      return normalizePage(await requestJson<unknown>(`/api/v1/inbox?${search}`))
+      return readInbox(search)
     },
     getNextPageParam: (page) => page.nextCursor,
   })

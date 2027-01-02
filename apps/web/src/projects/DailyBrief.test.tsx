@@ -7,6 +7,8 @@ import DailyBrief from './DailyBrief'
 import type { HomeQueue } from './homeQueue'
 
 const callOp = vi.hoisted(() => vi.fn())
+const requestJson = vi.hoisted(() => vi.fn())
+vi.mock('../api/client', async (original) => ({ ...(await original<typeof import('../api/client')>()), requestJson }))
 vi.mock('../api/ops', () => ({
   opQuery: (name: string, input: unknown) => ({ queryKey: ['op', name, input], queryFn: () => callOp(name, input) as unknown }),
 }))
@@ -46,6 +48,7 @@ function show(answer: unknown, needs: unknown[] = []) {
 afterEach(() => {
   cleanup()
   callOp.mockReset()
+  requestJson.mockReset()
 })
 
 describe('daily brief', () => {
@@ -56,13 +59,32 @@ describe('daily brief', () => {
     expect(lines[0]).toHaveTextContent('Start here. Rook is waiting for your answer')
     expect(lines[1]).toHaveTextContent('3 days late')
     expect(lines[1]).not.toHaveTextContent('Start here')
-    expect(screen.getByText('2 more things can wait. From 9 open tasks and 1 inbox item.')).toBeVisible()
+    expect(screen.getByText('2 more not shown. From 9 open tasks and 1 inbox item.')).toBeVisible()
     // An inbox line opens here; a task goes to its own page.
     fireEvent.click(lines[0])
     expect(pick).toHaveBeenCalledWith(item)
     expect(screen.getByLabelText('Route')).toHaveTextContent('/home')
     fireEvent.click(lines[1])
     expect(screen.getByLabelText('Route')).toHaveTextContent('/w/-/seeds')
+  })
+
+  it('opens a question here once it is read and no longer in the list', async () => {
+    requestJson.mockResolvedValue({
+      notifications: [{ id: 'n1', kind: 'request_raised', projectId: 'garden', title: 'Rook asked you', at: '2027-01-02T08:00:00Z', read: true }],
+    })
+    const pick = show(brief)
+    fireEvent.click(await screen.findByRole('link', { name: /Which paint/ }))
+    await vi.waitFor(() => expect(pick).toHaveBeenCalledWith(expect.objectContaining({ id: 'n1', read: true })))
+    expect(requestJson).toHaveBeenCalledWith('/api/v1/inbox?id=n1')
+    expect(screen.getByLabelText('Route')).toHaveTextContent('/home')
+  })
+
+  it('follows the link when the notification is gone', async () => {
+    requestJson.mockResolvedValue({ notifications: [] })
+    const pick = show(brief)
+    fireEvent.click(await screen.findByRole('link', { name: /Which paint/ }))
+    await vi.waitFor(() => expect(screen.getByLabelText('Route')).toHaveTextContent('/w/-/ask'))
+    expect(pick).not.toHaveBeenCalled()
   })
 
   it('asks for one project when one is picked, and says when nothing matters', async () => {
