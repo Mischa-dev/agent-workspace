@@ -3,12 +3,12 @@
 //! the pool inside that transaction, and every later request it is handed to
 //! fails until the server restarts.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
-use agent_workspace_server::db;
+use agent_workspace_server::{config::AppConfig, db};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{ConnectOptions, Connection, PgPool};
 
 use crate::support::{
     app::{create_agent, initialize, send, test_app, tool},
@@ -16,20 +16,30 @@ use crate::support::{
     world::{create_project, setup},
 };
 
-/// The server's own pool on the test's database.
+/// The pool a server makes for itself ([`db::connect`]), on the test's
+/// database.
 async fn server_pool(pool: &PgPool, connections: u32) -> PgPool {
-    db::pool_options()
-        .max_connections(connections)
-        .connect_with((*pool.connect_options()).clone())
-        .await
-        .expect("the server's pool")
+    let config = AppConfig::from_values(&BTreeMap::from([
+        (
+            "AGENT_WORKSPACE_DATABASE_URL".to_owned(),
+            pool.connect_options().to_url_lossy().to_string(),
+        ),
+        (
+            "AGENT_WORKSPACE_DATABASE_MAX_CONNECTIONS".to_owned(),
+            connections.to_string(),
+        ),
+    ]))
+    .expect("test configuration");
+    db::connect(&config).await.expect("the server's pool")
 }
 
-/// Leaves while PostgreSQL is still answering `BEGIN`.
+/// Leaves while PostgreSQL is still answering `BEGIN`. The connection is
+/// taken first, so the time limit covers the `BEGIN` alone.
 async fn leave_while_beginning(pool: &PgPool) {
+    let mut connection = pool.acquire().await.expect("a connection");
     let begun = tokio::time::timeout(
-        Duration::from_millis(20),
-        pool.begin_with("BEGIN; SELECT pg_sleep(0.1)"),
+        Duration::from_millis(100),
+        connection.begin_with("BEGIN; SELECT pg_sleep(0.5)"),
     )
     .await;
     assert!(begun.is_err(), "the caller left before the answer");
