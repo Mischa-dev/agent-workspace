@@ -286,6 +286,10 @@
   min-height: 0;
 }
 
+.aw-compare__pane:focus {
+  outline: none;
+}
+
 /* Under its name on a narrow side, so neither squeezes the other. */
 .aw-compare__head {
   display: flex;

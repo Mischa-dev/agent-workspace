@@ -7,7 +7,7 @@ import { useMoveDestinations } from '../projects/moveBetween'
 import { Dialog, ErrorState, SelectField, formatRelative } from '../ui'
 import { ComboboxList, type ComboboxOption } from '../ui/Combobox'
 import { designIn, type Compared } from './compare'
-import { MOST_DESIGNS } from './useCompared'
+import { useCompared } from './useCompared'
 
 /** The most of a space's artifacts one list holds. */
 const MOST_LISTED = 200
@@ -36,11 +36,10 @@ export function ComparePicker({
   const space = useProject(spaceId)
   const { destinations } = useMoveDestinations(spaceId)
   const listed = useQuery(opQuery('artifact_list', { spaceId: from, limit: MOST_LISTED }))
-  const stays = useQuery(opQuery('artifact_get', { artifactId: beside.artifactId, revision: beside.design }))
-  const history = useQuery(opQuery('artifact_history', { artifactId: beside.artifactId, limit: MOST_DESIGNS }))
+  const stays = useCompared(beside)
 
-  const title = stays.data?.artifact.title
-  const revisions = stays.data ? (history.data?.revisions ?? []) : []
+  const title = stays.found?.artifact.title
+  const revisions = stays.revisions
   const showing = beside.design ?? revisions.find((revision) => revision.current)?.revision
   const designs: ComboboxOption[] = revisions
     .filter((revision) => revision.revision !== showing)
@@ -56,9 +55,11 @@ export function ComparePicker({
     .map((artifact) => ({ value: `artifact:${artifact.id}`, label: artifact.title, description: `changed ${formatRelative(artifact.updatedAt)}` }))
   const selected = now ? [now.artifactId === beside.artifactId ? `design:${now.design ?? ''}` : `artifact:${now.artifactId}`] : []
 
+  // Not the list's `onClose`: with that, Tab closes it before the space below is reached.
   const pick = (value: string) => {
     const [kind, which = ''] = value.split(':')
     onPick(kind === 'design' ? { artifactId: beside.artifactId, design: designIn(which) } : { artifactId: which, design: null })
+    onClose()
   }
 
   return (
@@ -67,8 +68,7 @@ export function ComparePicker({
       <ComboboxList
         emptyText="Nothing else here to compare with"
         label="Artifact or design"
-        loading={listed.isPending || history.isLoading}
-        onClose={onClose}
+        loading={listed.isPending || stays.listing}
         onSelect={pick}
         options={[...designs, ...others]}
         placeholder="Find an artifact or a design"

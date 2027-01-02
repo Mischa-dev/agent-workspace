@@ -11,6 +11,8 @@ describe('a comparison’s address', () => {
     expect(compareHref('space', { left: one, right: two })).toBe('/w/-/s/space/artifacts/one/compare/two?otherDesign=3')
     expect(compareHref('space', { left: older, right: one })).toBe('/w/-/s/space/artifacts/one/compare/one?design=1')
     expect(compareHref('space', { left: one, right: { artifactId: 'two', design: null } })).toBe('/w/-/s/space/artifacts/one/compare/two')
+    // One that was closed leaves room for another.
+    expect(compareHref('space', { left: older, right: null })).toBe('/w/-/s/space/artifacts/one/compare?design=1')
   })
 
   it('takes a design only when it could be one', () => {
@@ -31,6 +33,16 @@ describe('which frame is where', () => {
     expect(leftSlotAfter({ left: one, right: two }, { left: older, right: two }, 'b')).toBe('b')
     expect(leftSlotAfter({ left: one, right: two }, { left: one, right: older }, 'a')).toBe('a')
     expect(leftSlotAfter({ left: one, right: one }, { left: one, right: one }, 'a')).toBe('a')
+  })
+
+  it('keeps the one that stays when the other is closed, and when it comes back', () => {
+    expect(leftSlotAfter({ left: one, right: two }, { left: two, right: null }, 'a')).toBe('b')
+    expect(leftSlotAfter({ left: one, right: two }, { left: one, right: null }, 'a')).toBe('a')
+    expect(leftSlotAfter({ left: two, right: null }, { left: one, right: two }, 'b')).toBe('a')
+    expect(leftSlotAfter({ left: two, right: null }, { left: two, right: one }, 'b')).toBe('b')
+    // The same design twice: only what was closed says which one stays.
+    expect(leftSlotAfter({ left: one, right: one }, { left: one, right: null }, 'a', 'a')).toBe('b')
+    expect(leftSlotAfter({ left: one, right: one }, { left: one, right: null }, 'a', 'b')).toBe('a')
   })
 
   it('never lets either side close up', () => {

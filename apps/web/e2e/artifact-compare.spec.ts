@@ -39,6 +39,8 @@ function design(name: string, colour: string) {
 }
 
 const artifactFrames = (page: Page) => page.frames().filter((frame) => new URL(frame.url()).host === `localhost:${ports.server}`)
+/** The one that is left after the other was closed. */
+const alone = (page: Page, title: string) => page.frameLocator(`iframe[title="${title}"]`)
 const inside = (page: Page, name: string) => page.frameLocator(`iframe[title^="${name}, "]`)
 
 async function frameShowing(page: Page, heading: string): Promise<Frame> {
@@ -185,10 +187,29 @@ test('two artifacts side by side: chosen, swapped, widened, changed, reopened an
   await designs.selectOption('2')
   await expect(page).toHaveURL(/\?design=1$/)
 
-  // Closing one goes on with the other, on the design it was compared on.
+  // Closing one goes on with the other, which keeps running with whatever was done in it, and another can join it.
+  await page.locator(`iframe[title="${banner.title}, left"]`).contentFrame().getByRole('button').click()
   await page.getByRole('button', { name: 'Close the right one' }).click()
-  await expect(page).toHaveURL(new RegExp(`/artifacts/${banner.id}\\?design=1$`))
-  await expect(page.getByText('This is design 1')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${banner.id}/compare\\?design=1$`))
+  await expect(alone(page, banner.title).getByRole('button')).toHaveText('Pressed 1 times')
+  await expect(page.getByRole('region', { name: `${banner.title}, design 1`, exact: true })).toBeFocused()
+  await look(page, 'compare-alone')
+  await accessible(page)
+  await page.getByRole('button', { name: 'Compare with…' }).click()
+  await page.getByRole('option', { name: toast.title }).click()
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${banner.id}/compare/${toast.id}\\?design=1$`))
+  await inside(page, toast.title).getByRole('button').click()
+  await expect(inside(page, banner.title).getByRole('button')).toHaveText('Pressed 1 times')
+  // The left one too, and with the same design on both sides.
+  await page.getByRole('button', { name: 'Close the left one' }).click()
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${toast.id}/compare$`))
+  await expect(alone(page, toast.title).getByRole('button')).toHaveText('Pressed 1 times')
+  await page.goto(address(`${toast.id}/compare/${toast.id}`))
+  await page.locator(`iframe[title="${toast.title}, right"]`).contentFrame().getByRole('button').click()
+  await page.getByRole('button', { name: 'Close the left one' }).click()
+  await expect(alone(page, toast.title).getByRole('button')).toHaveText('Pressed 1 times')
+  await page.getByRole('link', { name: 'Open its page' }).click()
+  await expect(page).toHaveURL(new RegExp(`/artifacts/${toast.id}$`))
   expect(errors).toEqual([])
 })
 
@@ -227,7 +248,7 @@ test('someone who may open only one of the two sees that one and learns nothing 
   await mate.page.keyboard.press('Escape')
   // The one that stays is gone on with.
   await mate.page.getByRole('button', { name: 'Close the left one' }).click()
-  await expect(mate.page).toHaveURL(new RegExp(`/artifacts/${toast.id}$`))
+  await expect(mate.page).toHaveURL(new RegExp(`/artifacts/${toast.id}/compare$`))
   expect(answers.length).toBeGreaterThan(5)
   expect(answers.filter((answer) => answer.includes('Layoff plan') || answer.includes(closed.name))).toEqual([])
   await mate.context.close()
@@ -236,7 +257,7 @@ test('someone who may open only one of the two sees that one and learns nothing 
 test('on a phone one shows at a time, and each keeps its place', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 390, height: 844 })
-  const { banner, projectId, toast } = await seed(page)
+  const { address, banner, make, projectId, toast } = await seed(page)
   await page.goto(spaceHref(projectId, `/artifacts/${banner.id}/compare/${toast.id}`, 'smoke-org'))
   await expect(inside(page, banner.title).getByRole('heading', { name: banner.title })).toBeVisible()
   const first = page.getByRole('region', { name: `First: ${banner.title}` })
@@ -261,5 +282,129 @@ test('on a phone one shows at a time, and each keeps its place', async ({ page }
   expect(await scrolledTo(one)).toBe(500)
   await page.getByRole('radio', { name: toast.title }).click()
   expect(await scrolledTo(two)).toBe(900)
+  await expect(inside(page, toast.title).getByRole('button')).toHaveText('Pressed 1 times')
+
+  // Two with one title are told apart in the switch.
+  const twin = await make(projectId, banner.title, '#475569')
+  await page.goto(address(`${banner.id}/compare/${twin.id}`))
+  await expect(page.getByRole('radio', { name: `First: ${banner.title}` })).toBeVisible()
+  await expect(page.getByRole('radio', { name: `Second: ${banner.title}` })).toBeVisible()
+})
+
+test('the keyboard reaches another space’s artifacts, and an address follows where they are', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { address, banner, make, op, projectId, tag } = await seed(page)
+  const elsewhere = await op('space_create', { name: `Print ${tag}`, key: `PR${tag.toUpperCase()}` })
+  const poster = await make(elsewhere.id, `Poster ${tag}`, '#4338ca')
+  const empty = await op('space_create', { name: `Empty ${tag}`, key: `EM${tag.toUpperCase()}` })
+
+  await page.goto(address(banner.id))
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Compare with…' }).click()
+  const find = page.getByRole('combobox', { name: 'Artifact or design' })
+  await expect(find).toBeFocused()
+  const from = page.getByRole('combobox', { name: 'Artifacts from' })
+  await expect(from).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(from).toBeFocused()
+  await from.selectOption({ label: elsewhere.name })
+  await expect(page.getByRole('option', { name: poster.title })).toBeVisible()
+  await page.keyboard.press('Shift+Tab')
+  await expect(find).toBeFocused()
+  await page.keyboard.type('poster')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/s/${projectId}/artifacts/${banner.id}/compare/${poster.id}$`))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(inside(page, poster.title).getByRole('heading', { name: poster.title })).toBeVisible()
+
+  // A space that holds neither leads to the one that holds the first.
+  await page.goto(spaceHref(empty.id, `/artifacts/${banner.id}/compare/${poster.id}`, 'smoke-org'))
+  await expect(page).toHaveURL(new RegExp(`/s/${projectId}/artifacts/${banner.id}/compare/${poster.id}$`))
+  await expect(inside(page, banner.title).getByRole('heading', { name: banner.title })).toBeVisible()
+})
+
+test('losing a space takes its artifact off the screen at once, and leaves the other running', async ({ browser, page }) => {
+  test.setTimeout(180_000)
+  const { make, op, projectId, tag, toast } = await seed(page)
+  const closing = await op('space_create', { name: `Closing ${tag}`, key: `CL${tag.toUpperCase()}`, visibility: 'members' })
+  const plan = await make(closing.id, `Move plan ${tag}`, '#991b1b')
+  const mate = await teammate(browser, page, { width: 1440, height: 900 })
+  for (const spaceId of [projectId, closing.id]) await op('space_member_add', { spaceId, account: mate.actorId, role: 'member' })
+
+  await mate.page.goto(spaceHref(projectId, `/artifacts/${toast.id}/compare/${plan.id}`, 'smoke-org'))
+  await expect(inside(mate.page, plan.title).getByRole('heading', { name: plan.title })).toBeVisible()
+  await inside(mate.page, toast.title).getByRole('button').click()
+  // What was said of it is taken back too.
+  await mate.page.getByRole('button', { name: 'Swap sides' }).click()
+  await expect(mate.page.getByRole('status').filter({ hasText: plan.title })).toBeAttached()
+  // And from an address in the space they lose.
+  const there = await mate.context.newPage()
+  await there.goto(spaceHref(closing.id, `/artifacts/${plan.id}/compare/${toast.id}`, 'smoke-org'))
+  await expect(inside(there, plan.title).getByRole('heading', { name: plan.title })).toBeVisible()
+  // Every name the side has from here on.
+  await mate.page.evaluate(() => {
+    const side = document.querySelector('[aria-label^="Left: "]')
+    const names: string[] = []
+    Object.assign(window, { names })
+    if (side) new MutationObserver(() => names.push(side.getAttribute('aria-label') ?? '')).observe(side, { attributeFilter: ['aria-label'] })
+  })
+
+  await op('space_member_remove', { spaceId: closing.id, account: mate.actorId })
+  await expect(mate.page.getByRole('region', { name: 'Left: Not available' })).toBeVisible()
+  await expect(there.getByRole('region', { name: 'Left: Not available' })).toBeVisible()
+  await expect(there).toHaveURL(new RegExp(`/s/${projectId}/artifacts/${plan.id}/compare/${toast.id}$`))
+  for (const tab of [mate.page, there]) {
+    await expect(tab.locator('html')).not.toContainText(plan.title)
+    expect(artifactFrames(tab)).toHaveLength(1)
+  }
+  await expect(inside(mate.page, toast.title).getByRole('button')).toHaveText('Pressed 1 times')
+  await mate.page.getByRole('button', { name: 'Change the right one' }).click()
+  await expect(mate.page.getByRole('dialog', { name: 'Compare with…' })).toBeVisible()
+  const names = await mate.page.evaluate(() => (window as unknown as { names: string[] }).names)
+  expect(names).toContain('Left: Not available')
+  expect(names.filter((name) => name.includes(plan.title))).toEqual([])
+  await mate.context.close()
+})
+
+test('a design can’t take the comparison away, and opens its source in a tab of its own after a click', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { address, op, projectId, tag, toast } = await seed(page)
+  const sheet = await op('sheet_create', { projectId, name: `Numbers ${tag}`, cells: [{ cell: 'A1', input: '7' }] })
+  const title = `Pushy ${tag}`
+  const pushy = (
+    await op('artifact_create', {
+      spaceId: projectId,
+      title,
+      retention: 'kept',
+      manifest: { bindings: [{ name: 'numbers', source: { kind: 'sheet_range', sheetId: sheet.id, range: 'A1:A1' } }] },
+      files: [{
+        path: 'index.html',
+        text: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title><script src="_aw/host.js"></script></head>
+<body><h1>${title}</h1><button type="button">Open the numbers</button>
+<script>
+  function open() { return workspace.open('numbers').then(function () { return 'opened' }, function (error) { return error.code }) }
+  workspace.ready().then(open).then(function (said) { console.log('unasked: ' + said) })
+  document.querySelector('button').addEventListener('click', open)
+</script></body></html>`,
+      }],
+    })
+  ).artifact
+  const here = address(`${pushy.id}/compare/${toast.id}`)
+  // Heard from the console: looking into the page counts as a gesture to the browser.
+  const unasked = page.waitForEvent('console', (message) => message.text().startsWith('unasked: '))
+  await page.goto(here)
+  expect((await unasked).text()).toBe('unasked: needs_click')
+  expect(page.context().pages()).toHaveLength(1)
+  await expect(page).toHaveURL(new RegExp(`${here}$`))
+  // A click next door isn't one here.
+  await inside(page, toast.title).getByRole('button').click()
+  const pushing = await frameShowing(page, title)
+  expect(await pushing.evaluate(() => (window as unknown as { open: () => Promise<string> }).open())).toBe('needs_click')
+
+  const opened = page.waitForEvent('popup')
+  await inside(page, title).getByRole('button').click()
+  const tab = await opened
+  await expect(tab).toHaveURL(new RegExp(sheet.id))
+  await expect(page).toHaveURL(new RegExp(`${here}$`))
   await expect(inside(page, toast.title).getByRole('button')).toHaveText('Pressed 1 times')
 })

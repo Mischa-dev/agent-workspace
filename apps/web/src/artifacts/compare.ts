@@ -5,7 +5,8 @@ import { spaceHref } from '../app/href'
 
 /** One of the two: an artifact on one saved design, or (null) on its newest. */
 export type Compared = { artifactId: string; design: number | null }
-export type Pair = { left: Compared; right: Compared }
+/** The two; `right` is null once one was closed and the other stays. */
+export type Pair = { left: Compared; right: Compared | null }
 export type Side = keyof Pair
 /** Where a frame sits in the document. It never moves: a browser loads a moved frame again. */
 export type Slot = 'a' | 'b'
@@ -23,25 +24,35 @@ export function artifactHref(spaceId: string, { artifactId, design }: Compared):
   return spaceHref(spaceId, `/artifacts/${encodeURIComponent(artifactId)}${design ? `?design=${design}` : ''}`)
 }
 
-/** A comparison's address: the left one's, then the right one. It names both, and says nothing about either. */
+/** A comparison's address: the left one's, then the right one, if there is one. It names both, and says nothing about either. */
 export function compareHref(spaceId: string, { left, right }: Pair): string {
   const search = new URLSearchParams()
   if (left.design) search.set('design', String(left.design))
-  if (right.design) search.set('otherDesign', String(right.design))
+  if (right?.design) search.set('otherDesign', String(right.design))
   const query = search.toString()
-  return spaceHref(spaceId, `/artifacts/${encodeURIComponent(left.artifactId)}/compare/${encodeURIComponent(right.artifactId)}${query ? `?${query}` : ''}`)
+  return spaceHref(spaceId, `/artifacts/${encodeURIComponent(left.artifactId)}/compare${right ? `/${encodeURIComponent(right.artifactId)}` : ''}${query ? `?${query}` : ''}`)
 }
+
+export const capital = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`
 
 export const sameDesign = (one: Compared, two: Compared) => one.artifactId === two.artifactId && one.design === two.design
 
 /**
- * Which slot is on the left once the address says `next`. Trading sides
- * moves the slots and leaves both frames running; any other change keeps
- * them where they are, and only the side that changed loads.
+ * Which slot is on the left once the address says `next`: the one that
+ * leaves the most frames where they are. Trading sides moves the slots and
+ * closing the left one keeps the right one's, so a frame that is still shown
+ * never loads again. `closed` settles it when both showed the same design.
  */
-export function leftSlotAfter(before: Pair, next: Pair, leftIn: Slot): Slot {
-  const traded = sameDesign(before.left, next.right) && sameDesign(before.right, next.left) && !sameDesign(next.left, next.right)
-  return traded ? otherSlot(leftIn) : leftIn
+export function leftSlotAfter(before: Pair, next: Pair, leftIn: Slot, closed?: Slot): Slot {
+  const twins = before.right !== null && sameDesign(before.left, before.right)
+  const staying = (left: Slot) =>
+    (['a', 'b'] as const).filter((slot) => {
+      const was = slot === leftIn ? before.left : before.right
+      const is = slot === left ? next.left : next.right
+      return was && is && sameDesign(was, is) && !(twins && slot === closed)
+    }).length
+  const other = otherSlot(leftIn)
+  return staying(other) > staying(leftIn) ? other : leftIn
 }
 
 /** The narrowest and widest the left one gets, in percent. */

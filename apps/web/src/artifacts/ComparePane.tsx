@@ -1,9 +1,9 @@
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 
-import { Banner, Button, EmptyState, ErrorState, IconButton, DocumentSkeleton, SelectField, formatRelative } from '../ui'
+import { Banner, Button, ButtonLink, EmptyState, ErrorState, IconButton, DocumentSkeleton, SelectField, formatRelative } from '../ui'
 import { ArtifactFrame } from './ArtifactFrame'
-import { artifactHref, type Compared } from './compare'
+import { artifactHref, capital, type Compared } from './compare'
 import { dependencyProblem, frameState, lifeLine, madeLine } from './model'
 import type { ComparedRead } from './useCompared'
 
@@ -24,16 +24,17 @@ export function ComparePane({
   away: boolean
   compared: Compared
   id: string
-  onChange: () => void
-  /** Goes on with the other one; absent when the other can't be opened. */
+  /** Puts something else here; absent when this is the only one. */
+  onChange?: () => void
+  /** Goes on with the other one; absent when there is none that can be opened. */
   onClose?: () => void
   onDesign: (design: number | null) => void
   read: ComparedRead
   /** Where it lives, when the two are in different spaces. */
   spaceName: string | null
   style: CSSProperties
-  /** What this side is called: left and right, or first and second where only one shows. */
-  word: string
+  /** What this side is called: left and right, or first and second where only one shows. Null when it is the only one. */
+  word: string | null
 }) {
   const { detail, found, hidden, revisions, shown } = read
   const artifact = found?.artifact
@@ -44,7 +45,7 @@ export function ComparePane({
   const problems = (found?.dependencies ?? []).map(dependencyProblem).filter((problem): problem is string => Boolean(problem))
   const name = artifact ? `${artifact.title}${revisions.length > 1 ? `, design ${shown}` : ''}` : hidden ? 'Not available' : 'Loading'
   return (
-    <section aria-label={`${word[0].toUpperCase()}${word.slice(1)}: ${name}`} className={`aw-compare__pane${away ? ' is-away' : ''}`} id={id} style={style}>
+    <section aria-label={word ? `${capital(word)}: ${name}` : name} className={`aw-compare__pane${away ? ' is-away' : ''}`} id={id} style={style} tabIndex={-1}>
       <header className="aw-compare__head">
         <div className="aw-compare__text">
           <h2 className="aw-compare__title">
@@ -55,7 +56,7 @@ export function ComparePane({
         <div className="aw-compare__tools">
           {artifact && revisions.length > 1 ? (
             <SelectField
-              aria-label={`Design of the ${word} one`}
+              aria-label={word ? `Design of the ${word} one` : 'Design'}
               className="aw-compare__design"
               compact
               onChange={(event) => {
@@ -71,9 +72,16 @@ export function ComparePane({
               ))}
             </SelectField>
           ) : null}
-          <Button aria-label={`Change the ${word} one`} onClick={onChange} variant="ghost">
-            Change
-          </Button>
+          {onChange ? (
+            <Button aria-label={`Change the ${word} one`} onClick={onChange} variant="ghost">
+              Change
+            </Button>
+          ) : null}
+          {artifact && !word ? (
+            <ButtonLink to={artifactHref(artifact.spaceId, compared)} variant="ghost">
+              Open its page
+            </ButtonLink>
+          ) : null}
           {onClose ? <IconButton icon="x" label={`Close the ${word} one`} onClick={onClose} /> : null}
         </div>
       </header>
@@ -88,7 +96,7 @@ export function ComparePane({
           beside
           dependencies={found.dependencies}
           key={`${artifact.id}:${shown}:${frameState(artifact)}`}
-          label={`${artifact.title}, ${word}`}
+          label={word ? `${artifact.title}, ${word}` : artifact.title}
           revision={shown}
           state={frameState(artifact)}
           title={artifact.title}

@@ -23,9 +23,9 @@ an open source licence.
 - **Two artifacts side by side.** **Compare with…** in an artifact's menu puts
   another artifact, or another design of the same one, next to it, both
   running. Swap them, make one wider, change either, or close one and go on
-  with the other. A phone shows one at a time with a switch. The address opens
-  the same two again, and whoever may open only one of them sees that one.
-  Share links are as they were: they open one artifact.
+  with the other where you left it. A phone shows one at a time with a
+  switch. The address opens the same two again, and whoever may open only one
+  of them sees that one. Share links are as they were: they open one artifact.
 - **A request that ends early can't break later ones.** When a caller went
   away while its database transaction was starting, the connection could go
   back to the pool inside that transaction, and requests that got it failed

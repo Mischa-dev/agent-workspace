@@ -51,7 +51,7 @@ export function ArtifactFrame({
   title,
 }: {
   artifactId: string
-  /** Shown next to another design: it fills the height it is given, and neither can reach the other. */
+  /** Shown next to another design: it fills the height it is given, neither can reach the other, and neither can take the page away. */
   beside?: boolean
   dependencies: ArtifactDependency[]
   device?: Device
@@ -105,7 +105,20 @@ export function ArtifactFrame({
       open: async (name) => {
         const source = depend.current.find((dependency) => dependency.name === name)
         if (!source) throw Object.assign(new Error('This artifact’s design declares no such data.'), { code: 'not_declared' })
-        await navigate(thingHref(source.kind, source.thingId))
+        const href = thingHref(source.kind, source.thingId)
+        if (!beside) {
+          await navigate(href)
+          return { opened: true }
+        }
+        // Going there would end the comparison and what was typed in both: a tab of its own, and only for a
+        // click. The browser counts one anywhere on the page, so this design has to be where it was made.
+        const root = frame.current?.getRootNode() as Document | ShadowRoot | undefined
+        if (!navigator.userActivation?.isActive || root?.activeElement !== frame.current) {
+          throw Object.assign(new Error('Next to another artifact this opens in a new tab, and only after a click.'), { code: 'needs_click' })
+        }
+        const tab = window.open(href, '_blank')
+        if (!tab) throw Object.assign(new Error('The browser didn’t allow a new tab.'), { code: 'blocked' })
+        tab.opener = null
         return { opened: true }
       },
       resize: async (asked) => {
@@ -113,7 +126,7 @@ export function ArtifactFrame({
         return { height: asked }
       },
     }
-  }, [artifactId, navigate, revision])
+  }, [artifactId, beside, navigate, revision])
 
   const connect = useCallback(
     async (target: Window) => {

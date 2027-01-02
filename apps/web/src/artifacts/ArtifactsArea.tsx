@@ -15,7 +15,7 @@ export default function ArtifactsArea() {
     <Routes>
       <Route element={<ArtifactsListPage />} index />
       <Route element={<ArtifactPage />} path=":artifactId" />
-      <Route element={<ArtifactComparePage />} path=":artifactId/compare/:otherId" />
+      <Route element={<ArtifactComparePage />} path=":artifactId/compare/:otherId?" />
       <Route element={<BackToList />} path="*" />
     </Routes>
   )
