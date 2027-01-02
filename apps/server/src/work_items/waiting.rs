@@ -289,6 +289,11 @@ impl Operation for TaskWaitingList {
             .into_iter()
             .filter_map(|task| {
                 let row = around.remove(&task.id)?;
+                // Done is settled, unless it was finished straight away and
+                // someone asked about that since may still look.
+                let team = looks.remove(&task.id).filter(|team| {
+                    task.category != "completed" || (team.since >= task.since && team.is_open())
+                });
                 let waiting_on = waiting_on(
                     &task,
                     finish_on,
@@ -325,7 +330,7 @@ impl Operation for TaskWaitingList {
                         commit: row.live_commit,
                         name: row.live_name,
                     }),
-                    team: looks.remove(&task.id),
+                    team,
                 })
             })
             .collect();

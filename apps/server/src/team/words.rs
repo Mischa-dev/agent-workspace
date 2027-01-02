@@ -5,6 +5,8 @@
 //! (`docs/agent-judgement.md` has the scenes and what each should do), so
 //! change them by trying the scenes again.
 
+use crate::error::AppError;
+
 /// Written alone as an answer to something that asks nobody by name, it
 /// posts nothing: the agent read it and stays quiet. For harnesses whose
 /// agent can only answer in text; one that has the tools calls `reply_pass`.
@@ -15,6 +17,18 @@ pub(crate) fn says_nothing(text: &str) -> bool {
     text.trim()
         .trim_matches(|mark: char| matches!(mark, '`' | '"' | '*' | '.' | '[' | ']'))
         == NOTHING_TO_ADD
+}
+
+/// Refuses it wherever something is written for others to read: what an
+/// agent writes to stay quiet is for its harness, never something to say.
+pub(crate) fn something_to_say(field: &'static str, text: &str) -> Result<(), AppError> {
+    if says_nothing(text) {
+        return Err(AppError::Refused {
+            field,
+            message: "NOTHING_TO_ADD means there is nothing to say, so nothing was written.",
+        });
+    }
+    Ok(())
 }
 
 /// Something said where everyone hears it.

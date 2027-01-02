@@ -451,6 +451,7 @@ pub(crate) async fn apply_edit(
             newly_mentioned: Vec::new(),
         });
     }
+    crate::team::words::something_to_say("text", &plain_text)?;
     allow_change(transaction, locked.id).await?;
     if locked.revision == 1 {
         // The first edit keeps the original as revision 1.

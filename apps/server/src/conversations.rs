@@ -1766,14 +1766,7 @@ pub(crate) async fn append_message_command_with(
         !attachments.is_empty() || !extras.links.is_empty(),
     )
     .await?;
-    // What an agent writes to stay quiet is for its harness to read. Written
-    // by any other way than an answer, it still isn't something to say.
-    if crate::team::words::says_nothing(&plain_text) {
-        return Err(AppError::Refused {
-            field: "text",
-            message: "NOTHING_TO_ADD means there is nothing to post, so nothing was posted.",
-        });
-    }
+    crate::team::words::something_to_say("text", &plain_text)?;
     let reply_to = match extras.reply_to_message_id {
         Some(reply_to_message_id) => Some(
             crate::forwarding::quote_for_reply(

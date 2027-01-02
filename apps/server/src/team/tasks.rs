@@ -678,11 +678,17 @@ async fn still_so(
     connection: &mut PgConnection,
     task: &Facts,
     news: News,
+    except: Option<Uuid>,
 ) -> Result<bool, AppError> {
     Ok(!task.archived
         && match news {
             News::Ready | News::StillNobody => {
                 task.at_work() && task.nobody_has_it() && unblocked(connection, task).await?
+            }
+            // Approved before this was said, it has had its look.
+            News::Check if task.category == "completed" => {
+                let finisher = whoever_did_it(connection, task).await?;
+                finisher.is_none() || finisher == except
             }
             News::Check => wakes::is_result(&task.category),
             News::Blocked => task.blocked,
@@ -704,7 +710,7 @@ async fn tell_now(state: &AppState, job: Uuid, tell: Tell) -> Result<(), AppErro
     let Some(task) = facts(&mut transaction, tell.task_id).await? else {
         return Ok(());
     };
-    if !still_so(&mut transaction, &task, tell.news).await? {
+    if !still_so(&mut transaction, &task, tell.news, tell.except).await? {
         return Ok(());
     }
     let to = match tell.news {
@@ -1114,6 +1120,15 @@ pub struct TeamLook {
     pub agents: Vec<Look>,
 }
 
+impl TeamLook {
+    /// Someone who was told may still look.
+    pub(crate) fn is_open(&self) -> bool {
+        self.agents
+            .iter()
+            .any(|agent| matches!(agent.state, LookState::Told | LookState::Looking))
+    }
+}
+
 #[derive(FromRow)]
 struct LookRow {
     task_id: Uuid,
@@ -1137,8 +1152,9 @@ pub(crate) async fn looks(
     let rows = sqlx::query_as::<_, LookRow>(
         r#"
         SELECT task.id AS task_id, last.because, last.since, asked.agent_actor_id AS account,
-               named.display_name AS name, asked.status,
-               CASE WHEN asked.status = 'claimed' THEN asked.progress_text
+               named.display_name AS name, COALESCE(busy.status, asked.status) AS status,
+               CASE WHEN busy.status IS NOT NULL THEN busy.progress_text
+                    WHEN asked.status = 'claimed' THEN asked.progress_text
                     WHEN asked.status = 'passed' THEN asked.reason END AS words
         FROM task_rows task
         JOIN work_item_statuses status ON status.id = task.status_id
@@ -1153,6 +1169,15 @@ pub(crate) async fn looks(
             ORDER BY newest.created_at DESC, newest.id DESC LIMIT 1
         ) last
         JOIN reply_requests asked ON asked.message_id = last.message_id
+        -- Told again while it was looking, it still is.
+        LEFT JOIN LATERAL (
+            SELECT held.status, held.progress_text FROM reply_requests held
+            WHERE held.conversation_id = comments.id
+              AND held.agent_actor_id = asked.agent_actor_id
+              AND held.asked_because = last.because
+              AND held.status = 'claimed' AND asked.status = 'pending'
+            ORDER BY held.created_at DESC LIMIT 1
+        ) busy ON true
         CROSS JOIN LATERAL place_profile(task.project_id, asked.agent_actor_id) named
         WHERE task.id = ANY($1) AND task.archived_at IS NULL
           AND CASE last.because

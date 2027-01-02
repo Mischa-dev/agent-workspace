@@ -850,6 +850,38 @@ async fn the_word_for_staying_quiet_is_never_posted() {
         let answer = tool(&world.app, &rook.token, &rook.session, name, input).await;
         assert_ne!(answer["outcome"], "ok", "{name}: {answer}");
     }
+    // Nor can something said be changed into it, or a task handed on with it.
+    let input = json!({ "conversationId": place, "text": "The disk was full." });
+    let message = does(&world, rook, "message_send", input).await["messageId"].clone();
+    assert!(message.is_string());
+    let input = json!({ "taskId": work, "text": "On it." });
+    does(&world, rook, "task_comment_create", input).await;
+    let comment = sqlx::query_scalar::<_, Uuid>("SELECT id FROM messages WHERE plain_text = $1")
+        .bind("On it.")
+        .fetch_one(world.pool())
+        .await
+        .expect("comment");
+    does(&world, rook, "task_claim", json!({ "taskId": work })).await;
+    for (name, input) in [
+        (
+            "message_update",
+            json!({ "messageId": message, "text": "NOTHING_TO_ADD" }),
+        ),
+        (
+            "task_comment_update",
+            json!({ "taskId": work, "commentId": comment, "text": "NOTHING_TO_ADD" }),
+        ),
+        (
+            "task_release",
+            json!({ "taskId": work, "handoff": "NOTHING_TO_ADD" }),
+        ),
+    ] {
+        let answer = tool(&world.app, &rook.token, &rook.session, name, input).await;
+        assert!(
+            answer.to_string().contains("nothing to say"),
+            "{name}: {answer}"
+        );
+    }
     // Named, it lets go of it, and whoever asked sees that.
     let message = owner_says(&world, place, &["rook"], "can you look?").await;
     let claimed = claim(&world, message, "rook").await;
@@ -865,6 +897,96 @@ async fn the_word_for_staying_quiet_is_never_posted() {
     .await
     .expect("messages");
     assert_eq!(said, 0);
+    world.finish().await;
+}
+
+/// Done is settled: the line goes, whether or not anyone looked. Finished
+/// straight away, it stays while someone may still look.
+#[tokio::test]
+async fn the_line_goes_once_the_task_is_settled() {
+    let Some(world) = world("team_settled", &["rook", "wren", "jay"]).await else {
+        return;
+    };
+    let finish = async |title: &str, outcome: &str| {
+        let work = task(&world, SPACE, title).await;
+        moved_by_owner(&world, work, "unstarted").await;
+        let rook = &world.agents["rook"];
+        does(&world, rook, "task_claim", json!({ "taskId": work })).await;
+        let input = json!({ "taskId": work, "outcome": outcome, "result": "Fixed." });
+        does(&world, rook, "task_finish", input).await;
+        work
+    };
+    let pass = async |note: Uuid, agent: &str| {
+        let request = request_of(&world, note, agent).await;
+        let input = json!({ "requestId": request });
+        does(&world, &world.agents[agent], "reply_claim", input.clone()).await;
+        does(&world, &world.agents[agent], "reply_pass", input).await;
+    };
+
+    // Both leave it, or one is still at it: approved, neither is said.
+    for both in [true, false] {
+        let work = finish("Fix the export", "review").await;
+        jobs_run(&world).await;
+        let (note, _) = told(&world, work).await.pop().expect("to check");
+        pass(note, "wren").await;
+        if both {
+            pass(note, "jay").await;
+        } else {
+            claim(&world, note, "jay").await;
+        }
+        assert_eq!(states(&team(&world, work).await).len(), 2);
+        moved_by_owner(&world, work, "completed").await;
+        assert_eq!(team(&world, work).await, Value::Null);
+    }
+
+    // Approved before anyone was told, nobody is.
+    let work = finish("Fix the import", "review").await;
+    moved_by_owner(&world, work, "completed").await;
+    jobs_run(&world).await;
+    assert!(
+        told(&world, work)
+            .await
+            .iter()
+            .all(|(_, because)| because != "check")
+    );
+
+    // Finished straight away by whoever did it, it is still looked at.
+    let work = task(&world, SPACE, "Fix the search").await;
+    let rook = &world.agents["rook"];
+    let input = json!({ "taskId": work, "expectedVersion": version(&world, work).await,
+        "operations": [{ "op": "add", "text": "It finds words", "completed": true }] });
+    does(&world, rook, "task_criteria_update", input).await;
+    moved_by_owner(&world, work, "unstarted").await;
+    does(&world, rook, "task_claim", json!({ "taskId": work })).await;
+    let input = json!({ "taskId": work, "outcome": "done", "result": "Fixed." });
+    does(&world, rook, "task_finish", input).await;
+    jobs_run(&world).await;
+    let (note, because) = told(&world, work).await.pop().expect("to check");
+    assert_eq!(because, "check");
+    assert_eq!(team(&world, work).await["wantedFor"], "check");
+    pass(note, "wren").await;
+    assert!(states(&team(&world, work).await).contains(&("jay".into(), "told".into())));
+    pass(note, "jay").await;
+    assert_eq!(team(&world, work).await, Value::Null);
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn told_again_an_agent_that_is_looking_still_is() {
+    let Some(world) = world("team_still_looking", &["rook", "wren"]).await else {
+        return;
+    };
+    let work = task(&world, SPACE, "Fix the export").await;
+    moved_by_owner(&world, work, "unstarted").await;
+    jobs_run(&world).await;
+    let (note, _) = told(&world, work).await.pop().expect("told");
+    claim(&world, note, "rook").await;
+    jobs_run(&world).await;
+    assert_eq!(told(&world, work).await.len(), 2, "brought up once more");
+    assert_eq!(
+        states(&team(&world, work).await),
+        [("rook", "looking"), ("wren", "told")].map(|(who, how)| (who.into(), how.into()))
+    );
     world.finish().await;
 }
 

@@ -404,6 +404,9 @@ impl Operation for TaskRelease {
                 "Keep the handoff note to 4,000 characters.",
             ));
         }
+        if let Some(note) = &handoff {
+            crate::team::words::something_to_say("handoff", note)?;
+        }
         let task_id = input.task_id.id();
         let space = space_of(call)?;
         let releaser = if input.anyone == Some(true) {
