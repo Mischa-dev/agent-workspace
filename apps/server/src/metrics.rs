@@ -46,6 +46,7 @@ struct Registry {
     browser_timings: Mutex<BTreeMap<&'static str, Timing>>,
     server_errors: Mutex<BTreeMap<&'static str, u64>>,
     live: Mutex<Live>,
+    connections_discarded: Mutex<BTreeMap<&'static str, u64>>,
     tenancy_transactions: Mutex<BTreeMap<&'static str, u64>>,
     tenancy_unscoped_sites: Mutex<BTreeMap<(&'static str, u32), u64>>,
 }
@@ -121,6 +122,12 @@ pub fn tail_moved(position: i64, lag: i64, gaps: u64) {
 /// Record a server error by category (`AppError::log_category`).
 pub fn server_error(category: &'static str) {
     bump(&registry().server_errors, category);
+}
+
+/// Record a database connection closed because it was given back inside a
+/// transaction, by how that transaction was left (`open` or `failed`).
+pub fn connection_discarded(transaction: &'static str) {
+    bump(&registry().connections_discarded, transaction);
 }
 
 /// Record a scoped transaction by the kind of tenancy scope it carried
@@ -402,6 +409,21 @@ async fn render(state: &AppState) -> Result<String, AppError> {
         let _ = writeln!(
             out,
             "aw_server_errors_total{{category=\"{category}\"}} {count}"
+        );
+    }
+    out.push_str(
+        "# HELP aw_database_connections_discarded_total Connections closed because they were given back inside a transaction.\n",
+    );
+    out.push_str("# TYPE aw_database_connections_discarded_total counter\n");
+    for (transaction, count) in registry
+        .connections_discarded
+        .lock()
+        .map(|map| map.clone())
+        .unwrap_or_default()
+    {
+        let _ = writeln!(
+            out,
+            "aw_database_connections_discarded_total{{transaction=\"{transaction}\"}} {count}"
         );
     }
     out.push_str(

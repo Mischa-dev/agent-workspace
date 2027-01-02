@@ -200,6 +200,7 @@ mod packages_upgrade;
 mod phase3_takedown;
 mod phase4_groundwork;
 mod polish_leftovers;
+mod pool_recovery;
 mod privacy_inside_workspace;
 mod profiles;
 mod proposals;

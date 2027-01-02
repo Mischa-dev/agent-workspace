@@ -27,6 +27,11 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **A request that ends early can't break later ones.** When a caller went
+  away while its database transaction was starting, the connection could go
+  back to the pool inside that transaction, and requests that got it failed
+  until a restart. The server now closes such a connection instead, and counts
+  it in `aw_database_connections_discarded_total`.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
