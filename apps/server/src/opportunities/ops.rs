@@ -232,6 +232,49 @@ async fn account_in(
     })
 }
 
+/// Who a call about a private opportunity may be shown to, or None when
+/// it is about none: the people of the one it changes (`id`), or of the one
+/// it would write down. A review guard asks nobody else. A call that would
+/// make a shared one private counts as private already.
+pub(crate) async fn kept_to(
+    connection: &mut PgConnection,
+    space: Option<Uuid>,
+    caller: Uuid,
+    operation: &str,
+    id: Option<Uuid>,
+    input: &serde_json::Value,
+) -> Result<Option<Vec<Uuid>>, AppError> {
+    let asked = input.get("private").and_then(serde_json::Value::as_bool);
+    if let Some(id) = id {
+        let row = super::get(connection, id, caller).await?;
+        return Ok(row
+            .filter(|row| row.private || asked == Some(true))
+            .map(|row| row.audience()));
+    }
+    let private = match operation {
+        "opportunity_teach" => asked != Some(false),
+        "opportunity_record" => asked == Some(true),
+        _ => false,
+    };
+    if !private {
+        return Ok(None);
+    }
+    let mut people = vec![caller];
+    for field in ["holder", "forAccount"] {
+        if let (Some(space), Some(written)) =
+            (space, input.get(field).and_then(serde_json::Value::as_str))
+        {
+            // One it can't name is refused when the call runs.
+            match account_in(connection, space, caller, field, written).await {
+                Ok(account) => people.push(account),
+                Err(OpError::Invalid { .. }) => {}
+                Err(_) => return Err(AppError::Internal("naming a private opportunity's people")),
+            }
+        }
+    }
+    Ok(Some(people))
+}
+
 // One opportunity, as answered (field notes are plain comments: the
 // public API document has a size budget).
 #[derive(Debug, Serialize, JsonSchema)]

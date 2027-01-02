@@ -675,3 +675,334 @@ async fn switched_off_every_operation_refuses() {
     }
     world.finish().await;
 }
+
+async fn review_rule(world: &Workspace, work: &str, operations: Value, reviewers: Value) {
+    ok(&op(
+        world,
+        "owner",
+        "guard_set",
+        json!({
+            "name": "Look first", "action": "review", "space": work,
+            "operations": operations, "reviewers": reviewers,
+        }),
+    )
+    .await);
+}
+
+/// A workspace's review rule asks only reviewers a private opportunity is
+/// open to, and nobody else in the space reads what was held.
+#[tokio::test]
+async fn a_review_rule_keeps_a_private_one_to_its_people() {
+    let Some(world) = world("opp_guard").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let mara = world.people["mara"].actor;
+    review_rule(
+        &world,
+        &work,
+        json!([
+            "opportunity_teach",
+            "opportunity_record",
+            "opportunity_update"
+        ]),
+        json!([world.owner.actor, mara]),
+    )
+    .await;
+    for who in ["pike", "rook"] {
+        ok(&op(
+            &world,
+            who,
+            "follow_set",
+            json!({"kind": "space", "id": work, "level": "everything"}),
+        )
+        .await);
+    }
+
+    // No reviewer is in it: refused, and nothing is asked of anyone.
+    let refused = op(
+        &world,
+        "lena",
+        "opportunity_teach",
+        json!({"spaceId": work, "holder": "@rook", "title": "Hushed plan", "why": "Hushed reason"}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM requests")
+            .fetch_one(world.pool())
+            .await
+            .expect("requests"),
+        0
+    );
+
+    // Mara is its holder, so Mara alone is asked, though the owner
+    // reviews too.
+    let teach = json!({
+        "spaceId": work, "holder": "@mara",
+        "title": "Hushed plan", "why": "Hushed reason",
+    });
+    let held = op(&world, "lena", "opportunity_teach", teach.clone()).await;
+    let request = ok(&held)["requestId"].as_str().expect("held").to_owned();
+    let asked = op(&world, "mara", "request_get", json!({"requestId": request})).await;
+    assert!(ok(&asked).to_string().contains("Hushed reason"), "{asked}");
+    for who in ["owner", "vera", "pike", "rook"] {
+        let got = op(&world, who, "request_get", json!({"requestId": request})).await;
+        assert_eq!(got["outcome"], "not_found", "{who}: {got}");
+        for input in [json!({}), json!({"filter": "raised"})] {
+            let list = op(&world, who, "request_list", input).await;
+            assert!(!list.to_string().contains(&request), "{who}: {list}");
+        }
+    }
+    drain_events(&world.state).await;
+    for who in ["pike", "rook"] {
+        let heard = heard(&world, who).await;
+        assert!(!heard.contains(&request), "{who}: {heard}");
+    }
+
+    // Allowed by Mara, the same call goes through.
+    ok(&op(
+        &world,
+        "mara",
+        "request_respond",
+        json!({"requestId": request, "optionId": "allow"}),
+    )
+    .await);
+    let taught = op(&world, "lena", "opportunity_teach", teach).await;
+    let id = ok(&taught)["id"].as_str().expect("taught").to_owned();
+
+    // So with one written down as private, and with a change to one that is.
+    for (name, input) in [
+        (
+            "opportunity_record",
+            json!({
+                "spaceId": work, "title": "Hushed idea", "private": true,
+                "holder": "@rook", "forAccount": "@mara",
+            }),
+        ),
+        (
+            "opportunity_update",
+            json!({"opportunityId": id, "detail": "Hushed detail"}),
+        ),
+    ] {
+        let held = op(&world, "lena", name, input).await;
+        let request = ok(&held)["requestId"].as_str().expect("held").to_owned();
+        for (who, outcome) in [
+            ("mara", "ok"),
+            ("owner", "not_found"),
+            ("rook", "not_found"),
+            ("pike", "not_found"),
+        ] {
+            let got = op(&world, who, "request_get", json!({"requestId": request})).await;
+            assert_eq!(got["outcome"], outcome, "{name}, {who}: {got}");
+        }
+    }
+
+    // A shared one is reviewed as anything in the space is.
+    let held = op(
+        &world,
+        "lena",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Open to all"}),
+    )
+    .await;
+    let request = ok(&held)["requestId"].as_str().expect("held").to_owned();
+    for who in ["owner", "mara", "pike"] {
+        ok(&op(&world, who, "request_get", json!({"requestId": request})).await);
+    }
+    world.finish().await;
+}
+
+/// Making a task of one is making a task: a rule on that holds here too,
+/// and one that looks for words reads the opportunity's.
+#[tokio::test]
+async fn a_rule_on_new_tasks_holds_for_promotion() {
+    let Some(world) = world("opp_promote_rule").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    ok(&op(
+        &world,
+        "owner",
+        "guard_set",
+        json!({
+            "name": "No payroll tasks", "action": "deny", "space": work,
+            "operations": ["task_create"], "terms": ["payroll"],
+        }),
+    )
+    .await);
+    for (title, outcome) in [
+        ("Tidy Payroll", "permission_denied"),
+        ("Tidy the docs", "ok"),
+    ] {
+        let direct = op(
+            &world,
+            "lena",
+            "task_create",
+            json!({"projectId": work, "title": title}),
+        )
+        .await;
+        assert_eq!(direct["outcome"], outcome, "{direct}");
+        let one = op(
+            &world,
+            "lena",
+            "opportunity_record",
+            json!({"spaceId": work, "title": title}),
+        )
+        .await;
+        let id = ok(&one)["id"].clone();
+        let promoted = op(
+            &world,
+            "lena",
+            "opportunity_promote",
+            json!({"opportunityId": id}),
+        )
+        .await;
+        assert_eq!(promoted["outcome"], outcome, "{promoted}");
+    }
+    world.finish().await;
+}
+
+/// An agent hears of opportunities only where it sees the space's tasks,
+/// which is who the list answers.
+#[tokio::test]
+async fn who_sees_no_tasks_hears_of_no_opportunity() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .agent("pike", "member")
+        .custom_role("Reader", &["projects.view", "channels.post"])
+        .build("opp_no_tasks")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    sqlx::query(
+        "UPDATE project_memberships SET role_id = $3::uuid \
+         WHERE project_id = $1::uuid AND actor_id = $2",
+    )
+    .bind(&work)
+    .bind(world.agents["pike"].actor)
+    .bind(&world.roles["Reader"])
+    .execute(world.pool())
+    .await
+    .expect("pike sees no tasks");
+    for who in ["pike", "rook"] {
+        ok(&op(
+            &world,
+            who,
+            "follow_set",
+            json!({"kind": "space", "id": work, "level": "everything"}),
+        )
+        .await);
+    }
+    let one = op(
+        &world,
+        "lena",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Shared"}),
+    )
+    .await;
+    let id = ok(&one)["id"].as_str().expect("id").to_owned();
+    drain_events(&world.state).await;
+    let rook = heard(&world, "rook").await;
+    assert!(rook.contains(&id), "{rook}");
+    let pike = heard(&world, "pike").await;
+    assert!(!pike.contains(&id), "{pike}");
+    world.finish().await;
+}
+
+/// The workspace's export holds the shared ones. A private one stays out,
+/// with its feedback and the review of it, as a DM does.
+#[tokio::test]
+async fn an_export_leaves_private_ones_out() {
+    use std::io::Read as _;
+    let Some(world) = world("opp_export").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let taught = op(
+        &world,
+        "lena",
+        "opportunity_teach",
+        json!({"spaceId": work, "holder": "@rook", "title": "Hushed plan", "why": "Hushed reason"}),
+    )
+    .await;
+    let taught = ok(&taught)["id"].as_str().expect("id").to_owned();
+    ok(&op(
+        &world,
+        "rook",
+        "opportunity_respond",
+        json!({"opportunityId": taught, "note": "Hushed note"}),
+    )
+    .await);
+    let shared = op(
+        &world,
+        "lena",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Open to all"}),
+    )
+    .await;
+    let shared = ok(&shared)["id"].as_str().expect("id").to_owned();
+    ok(&op(
+        &world,
+        "rook",
+        "opportunity_respond",
+        json!({"opportunityId": shared, "note": "Open note"}),
+    )
+    .await);
+    review_rule(
+        &world,
+        &work,
+        json!(["opportunity_teach"]),
+        json!([world.people["mara"].actor]),
+    )
+    .await;
+    let held = op(
+        &world,
+        "lena",
+        "opportunity_teach",
+        json!({"spaceId": work, "holder": "@mara", "title": "Hushed again"}),
+    )
+    .await;
+    assert!(ok(&held)["requestId"].is_string(), "{held}");
+
+    let started = op(&world, "owner", "workspace_export_start", json!({})).await;
+    let transfer = ok(&started)["id"].as_str().expect("export").to_owned();
+    crate::support::run_export(&world.state, transfer.parse().expect("id"))
+        .await
+        .expect("export");
+    let done = op(
+        &world,
+        "owner",
+        "workspace_transfer_get",
+        json!({"transferId": transfer}),
+    )
+    .await;
+    let url = ok(&done)["downloadUrl"].as_str().expect("download");
+    let response = tower::ServiceExt::oneshot(
+        world.app.clone(),
+        world.owner.browser.request("GET", url, None, Value::Null),
+    )
+    .await
+    .expect("response");
+    let bytes = axum::body::to_bytes(response.into_body(), 64_000_000)
+        .await
+        .expect("archive");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).expect("zip");
+    let mut all = String::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).expect("entry");
+        let mut contents = Vec::new();
+        entry.read_to_end(&mut contents).expect("contents");
+        let contents = String::from_utf8_lossy(&contents).into_owned();
+        assert!(!contents.contains("Hushed"), "{:?}", entry.name());
+        all.push_str(&contents);
+    }
+    for kept in [&shared, "Open to all", "Open note"] {
+        assert!(all.contains(kept), "{kept} is in the export");
+    }
+    world.finish().await;
+}

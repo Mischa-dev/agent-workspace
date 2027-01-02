@@ -358,6 +358,18 @@ pub async fn list(
     .await?)
 }
 
+/// What one says, as text: what a guard's terms are looked for in when it
+/// becomes a task. Empty for one that isn't there.
+pub(crate) async fn words(connection: &mut PgConnection, id: Uuid) -> Result<String, AppError> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT concat_ws(E'\\n', title, detail, why) FROM opportunities WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(connection)
+    .await?
+    .unwrap_or_default())
+}
+
 /// A new opportunity, already checked.
 #[derive(Clone, Debug)]
 pub struct New {

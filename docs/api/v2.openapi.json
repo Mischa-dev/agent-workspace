@@ -258556,7 +258556,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_export_start": {
       "post": {
-        "description": "Start writing the whole workspace to one archive: its spaces, conversations (never DMs or groups), tasks, pages with every version, records, files and settings, with a profile for each member. Secrets and connections are named, never their values. It runs in the background; workspace_transfer_get shows when it's ready and where only you can download it, for 7 days. Needs \"Export the workspace\" where it acts.",
+        "description": "Start writing the whole workspace to one archive: its spaces, conversations (never DMs or groups), tasks, shared opportunities, pages with every version, records, files and settings, with a profile for each member. Secrets and connections are named, never their values. It runs in the background; workspace_transfer_get shows when it's ready and where only you can download it, for 7 days. Needs \"Export the workspace\" where it acts.",
         "operationId": "workspace_export_start",
         "parameters": [
           {
