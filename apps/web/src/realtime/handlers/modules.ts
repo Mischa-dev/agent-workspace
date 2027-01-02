@@ -2,7 +2,8 @@ import { opAnswers, opAnswersIn, payloadId, type Handler, type Touch } from './t
 
 // Built and connected modules (M1.6, M1.13). A built module made, changed,
 // switched or archived elsewhere: the sidebar's module entries and Settings ›
-// Modules read the list (and an open module) again. A connected module
+// Modules read the list (and an open module) again, and so do the panels of
+// connected ones, which switch the same way. A connected module
 // installed, re-read, approved or revoked: its list too, and the built list,
 // whose nav entries can point through it, and the panels it draws.
 
@@ -12,7 +13,7 @@ const answers = (op: string, workspaceId: string | null): Touch => (workspaceId 
 
 const builtChanged: Handler = (event) => {
   const workspaceId = payloadId(event, 'workspaceId', 'workspace_id')
-  return [answers('module_list', workspaceId), answers('module_get', workspaceId)]
+  return [answers('module_list', workspaceId), answers('module_get', workspaceId), answers('module_panel_list', workspaceId)]
 }
 
 const connectedChanged: Handler = (event) => {

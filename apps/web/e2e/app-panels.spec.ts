@@ -113,7 +113,8 @@ const addOns = at('/settings/workspace/features#add-ons')
 const shows = (page: Page) => page.getByRole('switch', { name: 'Show tabs and cards from connected apps' })
 
 async function openSidebar(page: Page, width: number) {
-  if (width === 390) await page.getByRole('button', { name: 'Open navigation' }).click()
+  await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
+  if (width === 390) await page.getByRole('button', { name: /open navigation/i }).first().click()
 }
 
 for (const width of [1440, 390]) {
@@ -163,7 +164,7 @@ for (const width of [1440, 390]) {
 
       // The app's own settings open from its menu.
       await page.goto(addOns)
-      await page.getByRole('button', { name: 'Builds actions' }).click()
+      await page.getByRole('listitem').filter({ hasText: 'By Acme' }).getByRole('button', { name: 'Builds actions' }).click()
       await page.getByRole('menuitem', { name: 'Build settings…' }).click()
       const settings = page.getByRole('dialog', { name: 'Build settings' })
       await expect(settings.getByRole('button', { name: 'Use nightly builds' })).toBeVisible()
@@ -180,7 +181,7 @@ for (const width of [1440, 390]) {
     } finally {
       // Leave the workspace as the next spec expects it.
       await op('connected_module_revoke', { moduleId: installed.moduleId }).catch(() => undefined)
-      await op('layout_update', { projectId: 'workspace', wholeWorkspace: true, show: { 'workspace.app_panels': false } })
+      await op('layout_update', { projectId: 'workspace', wholeWorkspace: true })
     }
   })
 }

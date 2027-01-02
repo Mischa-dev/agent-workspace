@@ -2086,11 +2086,14 @@ mod tests {
         assert_eq!(effective.words["page"].one, "note");
         let preset = effective.preset.expect("preset");
         assert!(!preset.built_in && preset.removed && preset.name == "Chores");
-        // Another workspace's preset isn't among `saved`: everything shows.
+        // Another workspace's preset isn't among `saved`: it's as if none was chosen.
         let elsewhere = Layout::preset(Uuid::now_v7().to_string());
         let mut chosen = inputs(&[], &[]);
         chosen.project = Some(&elsewhere);
-        assert!(super::effective(&chosen).hidden.is_empty());
+        assert_eq!(
+            super::effective(&chosen).hidden,
+            super::effective(&inputs(&[], &[])).hidden
+        );
     }
 
     #[test]
