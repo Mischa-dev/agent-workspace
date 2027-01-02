@@ -652,6 +652,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.stopped:
             self._forget(held)  # Stop came while its files were on their way
             return
+        if not command and _gateway_is_stopping(self):
+            # No turn can start now. The claim is kept and nothing is said, so
+            # the next start picks the request up (_pick_up_waiting). A command
+            # goes through: a running turn may be waiting for an /approve.
+            self._forget(held)
+            return
         if command and _allows(bare) and claim.get("askedByManager") is False:
             held.command = True
             held.pending, held.pending_id = "Only someone who manages me can allow that.", _client_id()
@@ -1785,7 +1791,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         async with held.lock:
             if not (held.stopped or held.finished):
                 if held.pending is None:
-                    await self._finish(held, release="Handled as a command, with nothing to say.")
+                    stopping = _gateway_is_stopping(self)  # then Hermes may not have read it
+                    await self._finish(
+                        held, release=_RESTARTED if stopping else "Handled as a command, with nothing to say."
+                    )
                 elif await self._flush_retrying(held, final=True):
                     held.finished = True
                 else:

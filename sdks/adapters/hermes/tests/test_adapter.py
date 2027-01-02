@@ -481,9 +481,10 @@ class PluginTest(PluginCase):
         i18n.t = lambda key, **_: words if key == "gateway.errors.interrupted_before_start" else key
         agent = types.ModuleType("agent")
         agent.i18n = i18n
-        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
         with mock.patch.dict(sys.modules, {"agent": agent, "agent.i18n": i18n}):
             await self.hear(reply_event("reply.requested", "r1", "e1"))
+            runner._draining = True
             await self.adapter.send(CONVERSATION, words)
             await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
             self.assertEqual(self.closed_with(), ([], [adapter_module._RESTARTED]))
@@ -543,6 +544,35 @@ class PluginTest(PluginCase):
         await self.adapter.send(CONVERSATION, "Restarting.")
         await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
         self.assertEqual(self.closed_with(), ([("Restarting.", True)], []))
+
+    async def test_a_message_during_a_restart_waits_for_the_next_start(self):
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual(self.adapter.handled, [])
+        self.assertEqual(self.closed_with(), ([], []))
+        # Hermes is back: what was left is still in the inbox, claimed.
+        self.adapter.gateway_runner._draining = False
+        self.workspace.waiting = [{"requestId": "r1", "status": "claimed"}]
+        await self.adapter._pick_up_waiting()
+        await asyncio.sleep(0.05)
+        self.assertEqual([event.message_id for event in self.adapter.handled], ["r1"])
+
+    async def test_a_command_still_reaches_hermes_during_a_restart(self):
+        self.workspace.texts["r1"] = "/approve"
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual([event.text for event in self.adapter.handled], ["/approve"])
+
+    async def test_a_command_hermes_never_read_during_a_restart_comes_back(self):
+        self.workspace.texts["r1"] = "/status"
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        # As when Hermes has taken its message handler away: no turn, no words.
+        async def dropped(event):
+            event._gateway_accepted = False
+
+        with mock.patch.object(self.adapter, "handle_message", dropped):
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual(self.closed_with(), ([], [adapter_module._RESTARTED]))
 
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
         words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."
