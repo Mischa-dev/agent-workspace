@@ -155,6 +155,9 @@ struct Facts {
     link: Option<Link>,
     /// It is told about things at an address, and that is failing.
     wakeups: Option<bool>,
+    /// Its app only runs when it's called, and no start call is set: where
+    /// the app shows the address and key for one.
+    call_missing: Option<String>,
     ask: Option<Ask>,
 }
 
@@ -283,6 +286,17 @@ fn setup(facts: &Facts, now: DateTime<Utc>) -> Check {
 /// Whether it has been in touch, and can be reached now.
 fn contact(facts: &Facts, now: DateTime<Utc>) -> Check {
     use Standing::{Ok, Problem, Waiting};
+    // Being in touch now is someone talking to it there; it hears nothing
+    // from here once they stop.
+    if let (Some(help), Reach::Online | Reach::Offline) = (&facts.call_missing, facts.reach) {
+        return Check::new(
+            "contact",
+            Problem,
+            "It only runs when it’s called, and nothing here calls it yet.",
+        )
+        .fix(format!("Set up its start call. {help}"))
+        .remedy(Remedy::Settings);
+    }
     match facts.reach {
         Reach::Online => Check::new("contact", Ok, "It is connected."),
         Reach::Asleep => Check::new("contact", Ok, "It starts when someone asks it something."),
@@ -454,6 +468,10 @@ async fn facts(
     .fetch_optional(&mut *connection)
     .await?
     .map(|(status, at)| Ask { status, at });
+    let call_missing = super::setup::start_call(connection, workspace_id, agent)
+        .await?
+        .filter(|call| !call.set)
+        .map(|call| call.help);
     Ok(Some(Facts {
         name,
         reach: reached.reach,
@@ -464,6 +482,7 @@ async fn facts(
         can_post: row.can_post,
         link,
         wakeups: row.told.then_some(row.telling_fails),
+        call_missing,
         ask,
     }))
 }
@@ -562,6 +581,7 @@ mod tests {
                 opened_at: None,
             }),
             wakeups: None,
+            call_missing: None,
             ask: None,
         }
     }
@@ -640,6 +660,21 @@ mod tests {
         mute.can_post = true;
         mute.wakeups = Some(true);
         assert_eq!(verdict(&mute).1, "wakeups");
+
+        // Its app runs when called: being in touch for now isn't enough.
+        let mut called = fresh();
+        called.seen_at = Some(now());
+        called.call_missing = Some("Open the routine.".to_owned());
+        for reach in [Reach::Online, Reach::Offline] {
+            called.reach = reach;
+            assert_eq!(
+                verdict(&called),
+                (Standing::Problem, "contact", Some(Remedy::Settings))
+            );
+        }
+        called.reach = Reach::Asleep;
+        called.call_missing = None;
+        assert_eq!(verdict(&called), (Standing::Ok, "contact", None));
 
         let mut hosted = fresh();
         hosted.has_connection = false;
