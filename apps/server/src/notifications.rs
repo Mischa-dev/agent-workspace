@@ -108,6 +108,11 @@ pub mod kind {
     pub const ACCOUNT_RETIRED: &str = "account_retired";
     /// AWD-301: something is wrong with the server you run.
     pub const SERVER_PROBLEM: &str = "server_problem";
+    /// AWD-393: a new version of the app waits for your yes, or an update
+    /// needs you at the server.
+    pub const SERVER_UPDATE: &str = "server_update";
+    /// AWD-393: how an update of the server you run ended.
+    pub const SERVER_UPDATED: &str = "server_updated";
 
     /// Kinds that ask something of you (C2.4): someone mentioned or
     /// messaged you, gave you a task or a review, a request or a waiting run
@@ -129,6 +134,7 @@ pub mod kind {
         CONNECTION_PROBLEM,
         BUDGET_WARNING,
         SERVER_PROBLEM,
+        SERVER_UPDATE,
         AGENT_UNRESPONSIVE,
     ];
 }
@@ -2656,6 +2662,8 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 }),
             )
         }
+        // So do these: from how the update stands.
+        kind::SERVER_UPDATE | kind::SERVER_UPDATED => crate::server_updates::words(&row.detail),
         // How it could be reached when it stayed silent decides what helps.
         kind::AGENT_UNRESPONSIVE => (
             match row.conversation_kind.as_deref() {

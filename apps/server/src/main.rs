@@ -111,6 +111,21 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    // The host's updater asks before the new build's migrations run, and
+    // must get its answer from either build without changing anything else.
+    if std::env::args().nth(1).as_deref() == Some("server-update") {
+        let arguments = std::env::args().skip(2).collect::<Vec<_>>();
+        let answer = agent_workspace_server::tenancy::system(
+            "server.operator",
+            Box::pin(agent_workspace_server::server_updates::command::run(
+                &config, &pool, &arguments,
+            )),
+        )
+        .await?;
+        println!("{answer}");
+        return Ok(());
+    }
+
     // Serving (no subcommand): never as a role PostgreSQL lets past the row
     // rules. Checked before anything is served or migrated.
     if std::env::args().nth(1).is_none() {

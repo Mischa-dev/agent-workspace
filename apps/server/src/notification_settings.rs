@@ -111,7 +111,7 @@ impl Group {
             | kind::BUDGET_WARNING
             | kind::ACCOUNT_RETIRED => Self::Agents,
             kind::THING_UPDATE => Self::Following,
-            kind::SERVER_PROBLEM => Self::Server,
+            kind::SERVER_PROBLEM | kind::SERVER_UPDATE | kind::SERVER_UPDATED => Self::Server,
             kind::REMINDER | kind::SCHEDULED_SEND_FAILED => Self::Reminders,
             kind::RUN_WAITING | kind::REQUEST_RAISED | kind::REQUEST_ANSWERED => Self::Approvals,
             kind::RUN_COMPLETED | kind::RUN_FAILED => Self::Runs,
@@ -157,7 +157,7 @@ impl Group {
             Self::Reminders => "Reminders and scheduled messages",
             Self::Agents => "Agents and apps you manage",
             Self::Following => "Things you follow",
-            Self::Server => "Problems with the server",
+            Self::Server => "The server: problems and updates",
             Self::Other => "Everything else",
         }
     }

@@ -44,6 +44,9 @@ those checks pass.
 
 ## Deploy
 
+Once the updater is set up (`docs/operations/updates.md`), a new version is
+approved in the app instead, and these steps are for when it can't be.
+
 Transfer the exact commit (credential-free, as the guide says), then:
 
 ```bash

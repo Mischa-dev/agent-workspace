@@ -12,6 +12,8 @@ export const KIND_ICON: Record<string, IconName> = {
   connection_problem: 'circle-alert',
   agent_unresponsive: 'bot',
   server_problem: 'triangle-alert',
+  server_update: 'arrow-up',
+  server_updated: 'circle-check',
   account_retired: 'bot',
   budget_warning: 'activity',
   thing_update: 'activity',

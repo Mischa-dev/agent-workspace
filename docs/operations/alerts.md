@@ -18,7 +18,7 @@ It looks for:
 
 The accounts that run the server are told once for each problem, in their
 inbox and on every phone or computer where they turned on push. They choose
-where in Settings › Account › Notifications, "Problems with the server".
+where in Settings › Account › Notifications, "The server: problems and updates".
 These are the accounts with the server role, and the sign-in names in
 `AGENT_WORKSPACE_OPERATOR_LOGINS`.
 
@@ -33,6 +33,11 @@ depends on the tools it already has.
 "Hide" keeps a known problem off the list until it is over. Agents and
 scripts have the same three things: `server_problem_list`,
 `server_problem_hide` and `server_first_look_set`.
+
+## Updates of the app
+
+The same people are told when a new version waits for their yes, and how it
+went (`updates.md`).
 
 ## What it can't tell you
 

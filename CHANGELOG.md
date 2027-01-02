@@ -15,6 +15,13 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **The app can update itself, and you approve it in the app.** With the
+  updater turned on, the Server page in Settings shows each new version: what
+  changes in plain words with pictures, what to know first, and one **Approve**
+  button for that exact version. The server then backs up, tries it, switches,
+  checks that it works and goes back by itself when it doesn't. It is off
+  until the host sets it up (`docs/operations/updates.md`), and needs one
+  deploy by hand of a release that has it.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello

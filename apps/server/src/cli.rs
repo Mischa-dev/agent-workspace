@@ -92,6 +92,12 @@ pub const COMMANDS: &[Command] = &[
         Group::Run,
     ),
     command(
+        "server-update",
+        "facts | offer | next | step | switch | end",
+        "What the updater on this machine says and asks; it runs this, people don't",
+        Group::Run,
+    ),
+    command(
         "tls-check",
         "HOST[:PORT]...",
         "Say which key exchange an outside service settles on",

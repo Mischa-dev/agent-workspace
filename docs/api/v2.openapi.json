@@ -7270,6 +7270,79 @@
         ],
         "type": "object"
       },
+      "FileView": {
+        "description": "A file as messages, tasks and agents see it. Clients build its URLs from\nthe ID: `/api/v1/files/{id}/content` (add `?download=1` to save it) and,\nfor images, `/api/v1/files/{id}/thumbnail`.",
+        "properties": {
+          "commentId": {
+            "description": "The task comment it belongs to, in a task's files.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "height": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for video and audio a browser plays in place: its content URL\nanswers inline, with byte ranges."
+          },
+          "name": {
+            "type": "string"
+          },
+          "preview": {
+            "description": "The start of a text or code file, to show before it is opened.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uploadedBy": {
+            "type": "string"
+          },
+          "width": {
+            "description": "Set for images that show inline.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "contentType",
+          "size",
+          "uploadedBy",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "FilterOp": {
         "description": "How a filter compares a column's values.",
         "oneOf": [
@@ -18200,6 +18273,38 @@
         ],
         "type": "object"
       },
+      "ServerChangeView": {
+        "description": "One change in a build.",
+        "properties": {
+          "commit": {
+            "type": "string"
+          },
+          "pictures": {
+            "description": "Pictures of it, as far as you may open them.",
+            "items": {
+              "$ref": "#/components/schemas/FileView"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "The title it was merged under.",
+            "type": "string"
+          },
+          "words": {
+            "description": "What it means for the people using the app, when someone wrote that.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commit",
+          "title",
+          "pictures"
+        ],
+        "type": "object"
+      },
       "ServerProblemView": {
         "description": "One thing wrong with the server, from when it was first seen to when it\ncleared.",
         "properties": {
@@ -18266,6 +18371,143 @@
           "lastSeenAt",
           "hidden",
           "answered"
+        ],
+        "type": "object"
+      },
+      "ServerUpdateView": {
+        "description": "One build of the app, from when it was offered to how it ended.",
+        "properties": {
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedBy": {
+            "description": "Who said yes, while that still counts.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "asks": {
+            "description": "Why it waits for a yes: changes_database, checks_not_green,\nlittle_room, always (this server asks about every update). Empty\nwhen it goes out by itself.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "canGo": {
+            "description": "Whether a yes would count now: for one that waits, and for one that\nwas stopped by something other than its own checks.",
+            "type": "boolean"
+          },
+          "changes": {
+            "description": "The newest first.",
+            "items": {
+              "$ref": "#/components/schemas/ServerChangeView"
+            },
+            "type": "array"
+          },
+          "checks": {
+            "description": "green, failed or unknown.",
+            "type": "string"
+          },
+          "codeAddress": {
+            "description": "Where its code can be read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit": {
+            "description": "The exact commit it was built from. A yes covers this one only.",
+            "type": "string"
+          },
+          "databaseChanges": {
+            "description": "How many changes to the database it makes.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "detail": {
+            "description": "How it ended, in the updater's words.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "freeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fromCommit": {
+            "description": "The commit that ran when it was offered.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "offeredAt": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "waiting, working, live, went_back, stopped, stuck or replaced.",
+            "type": "string"
+          },
+          "step": {
+            "description": "What the server is doing: backup, rehearse, switch, check or go_back.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undoesItself": {
+            "description": "Whether the server can undo it by itself if it doesn't work.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "commit",
+          "fromCommit",
+          "state",
+          "asks",
+          "checks",
+          "databaseChanges",
+          "undoesItself",
+          "canGo",
+          "freeBytes",
+          "changes",
+          "offeredAt"
+        ],
+        "type": "object"
+      },
+      "ServerUpdaterView": {
+        "description": "The program on the host that puts builds live.",
+        "properties": {
+          "safeOnesGo": {
+            "description": "Whether its settings let safe updates go out without asking.",
+            "type": "boolean"
+          },
+          "seenAt": {
+            "description": "When it was last heard from. It looks every minute.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seenAt",
+          "safeOnesGo"
         ],
         "type": "object"
       },
@@ -190176,6 +190418,388 @@
         "x-operation-kind": "query"
       }
     },
+    "/api/v2/w/{workspace}/ops/server_change_note_set": {
+      "post": {
+        "description": "Write what one merged change means for the people using this app, in plain words and with pictures. It is shown to whoever approves the next update, in place of the title the change was merged under. Do it when you merge something they would notice; it can be done before any update has it. Only for the accounts that run the server.",
+        "operationId": "server_change_note_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "commit": {
+                    "description": "The whole commit the change was merged as.",
+                    "type": "string"
+                  },
+                  "pictures": {
+                    "default": [],
+                    "description": "Up to 4 pictures of it: ids or links of image files you can open\nhere, such as ones on its task.",
+                    "items": {
+                      "description": "an id, or a link to it",
+                      "maxLength": 2048,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "words": {
+                    "description": "What it means for the people using the app, in a sentence or two\n(up to 500 characters): what they can do now, or what stopped going\nwrong. No code names. An empty text removes the note.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "commit",
+                  "words"
+                ],
+                "title": "ServerChangeNoteSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "type": "string"
+                            },
+                            "pictures": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "words": {
+                              "description": "What the card says; null once removed.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "commit",
+                            "pictures"
+                          ],
+                          "title": "ServerChangeNoteView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "commit": {
+                              "type": "string"
+                            },
+                            "pictures": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "words": {
+                              "description": "What the card says; null once removed.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "commit",
+                            "pictures"
+                          ],
+                          "title": "ServerChangeNoteView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Say what a change to the app means",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
     "/api/v2/w/{workspace}/ops/server_first_look_set": {
       "post": {
         "description": "Have an agent, or another account that takes reply requests, look at a new problem with the server before the people who run it are told. They get a message from you in your DM asking for the likely cause, and the operators are told anyway when no answer comes within half an hour. It gives them no new rights beyond reading the list. Leave account out or pass null for nobody. Only for the accounts that run the server.",
@@ -191360,6 +191984,952 @@
           }
         },
         "summary": "List the server's problems",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/server_update_decide": {
+      "post": {
+        "description": "Say yes to one exact new version of this app, so the server backs up, puts it live and checks it, or take that back before it starts. Done signed in, on the Server page in Settings, by someone who runs the server: a call through an app is refused.",
+        "operationId": "server_update_decide",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accepts": {
+                    "default": [],
+                    "description": "Everything it was shown to ask about (its `asks`). If there is more\nby now, the yes is refused and it has to be looked at again.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "approved": {
+                    "description": "true says yes. false takes a yes back, until the server starts.",
+                    "type": "boolean"
+                  },
+                  "commit": {
+                    "description": "The whole commit that was shown. The yes covers this one only.",
+                    "type": "string"
+                  },
+                  "updateId": {
+                    "description": "The update, from server_update_list.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "updateId",
+                  "commit",
+                  "approved"
+                ],
+                "title": "ServerUpdateDecideInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One build of the app, from when it was offered to how it ended.",
+                          "properties": {
+                            "approvedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "approvedBy": {
+                              "description": "Who said yes, while that still counts.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "asks": {
+                              "description": "Why it waits for a yes: changes_database, checks_not_green,\nlittle_room, always (this server asks about every update). Empty\nwhen it goes out by itself.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "canGo": {
+                              "description": "Whether a yes would count now: for one that waits, and for one that\nwas stopped by something other than its own checks.",
+                              "type": "boolean"
+                            },
+                            "changes": {
+                              "description": "The newest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ServerChangeView"
+                              },
+                              "type": "array"
+                            },
+                            "checks": {
+                              "description": "green, failed or unknown.",
+                              "type": "string"
+                            },
+                            "codeAddress": {
+                              "description": "Where its code can be read.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "commit": {
+                              "description": "The exact commit it was built from. A yes covers this one only.",
+                              "type": "string"
+                            },
+                            "databaseChanges": {
+                              "description": "How many changes to the database it makes.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "detail": {
+                              "description": "How it ended, in the updater's words.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "finishedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "freeBytes": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "fromCommit": {
+                              "description": "The commit that ran when it was offered.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "offeredAt": {
+                              "type": "string"
+                            },
+                            "startedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "state": {
+                              "description": "waiting, working, live, went_back, stopped, stuck or replaced.",
+                              "type": "string"
+                            },
+                            "step": {
+                              "description": "What the server is doing: backup, rehearse, switch, check or go_back.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "undoesItself": {
+                              "description": "Whether the server can undo it by itself if it doesn't work.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "commit",
+                            "fromCommit",
+                            "state",
+                            "asks",
+                            "checks",
+                            "databaseChanges",
+                            "undoesItself",
+                            "canGo",
+                            "freeBytes",
+                            "changes",
+                            "offeredAt"
+                          ],
+                          "title": "ServerUpdateView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One build of the app, from when it was offered to how it ended.",
+                          "properties": {
+                            "approvedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "approvedBy": {
+                              "description": "Who said yes, while that still counts.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "asks": {
+                              "description": "Why it waits for a yes: changes_database, checks_not_green,\nlittle_room, always (this server asks about every update). Empty\nwhen it goes out by itself.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "canGo": {
+                              "description": "Whether a yes would count now: for one that waits, and for one that\nwas stopped by something other than its own checks.",
+                              "type": "boolean"
+                            },
+                            "changes": {
+                              "description": "The newest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ServerChangeView"
+                              },
+                              "type": "array"
+                            },
+                            "checks": {
+                              "description": "green, failed or unknown.",
+                              "type": "string"
+                            },
+                            "codeAddress": {
+                              "description": "Where its code can be read.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "commit": {
+                              "description": "The exact commit it was built from. A yes covers this one only.",
+                              "type": "string"
+                            },
+                            "databaseChanges": {
+                              "description": "How many changes to the database it makes.",
+                              "format": "int32",
+                              "type": "integer"
+                            },
+                            "detail": {
+                              "description": "How it ended, in the updater's words.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "finishedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "freeBytes": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "fromCommit": {
+                              "description": "The commit that ran when it was offered.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "offeredAt": {
+                              "type": "string"
+                            },
+                            "startedAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "state": {
+                              "description": "waiting, working, live, went_back, stopped, stuck or replaced.",
+                              "type": "string"
+                            },
+                            "step": {
+                              "description": "What the server is doing: backup, rehearse, switch, check or go_back.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "undoesItself": {
+                              "description": "Whether the server can undo it by itself if it doesn't work.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "commit",
+                            "fromCommit",
+                            "state",
+                            "asks",
+                            "checks",
+                            "databaseChanges",
+                            "undoesItself",
+                            "canGo",
+                            "freeBytes",
+                            "changes",
+                            "offeredAt"
+                          ],
+                          "title": "ServerUpdateView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Approve an update of the app",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/server_update_list": {
+      "post": {
+        "description": "The new version of this app that waits to go live or is going live, with what changes in it and why it waits, and how the ones before it went. Say what a change means with server_change_note_set. Only for the accounts that run the server.",
+        "operationId": "server_update_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "title": "ServerUpdateListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "open": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/ServerUpdateView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The one that waits or is going out; null when there is none."
+                            },
+                            "past": {
+                              "description": "How the last ones ended, the latest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ServerUpdateView"
+                              },
+                              "type": "array"
+                            },
+                            "updater": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/ServerUpdaterView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when this server has no updater."
+                            }
+                          },
+                          "required": [
+                            "past"
+                          ],
+                          "title": "ServerUpdateListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "open": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/ServerUpdateView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The one that waits or is going out; null when there is none."
+                            },
+                            "past": {
+                              "description": "How the last ones ended, the latest first.",
+                              "items": {
+                                "$ref": "#/components/schemas/ServerUpdateView"
+                              },
+                              "type": "array"
+                            },
+                            "updater": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/ServerUpdaterView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when this server has no updater."
+                            }
+                          },
+                          "required": [
+                            "past"
+                          ],
+                          "title": "ServerUpdateListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List updates of the app",
         "tags": [
           "workspace"
         ],

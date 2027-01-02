@@ -20,6 +20,7 @@ use agent_workspace_kernel::{
     roles::{MembershipRole, Reach, RoleGrant},
     runs::{ActivityEffect, Liveness, Outcome, RunEvent, RunState, reduce, replay},
     sign_in::{self, Arrival, LinkedBy, Refused},
+    updates::{self, Approval, Asks, Checks, Facts, Verdict},
 };
 use proptest::prelude::*;
 
@@ -650,5 +651,82 @@ proptest! {
                 (None, None) => email_verified && email_owner.is_some() && trust_email,
             };
         prop_assert_eq!(reached.is_some(), may_reach);
+    }
+}
+
+fn asks() -> impl Strategy<Value = Asks> {
+    any::<(bool, bool, bool, bool)>().prop_map(
+        |(changes_database, checks_not_green, little_room, always)| Asks {
+            changes_database,
+            checks_not_green,
+            little_room,
+            always,
+        },
+    )
+}
+
+fn facts() -> impl Strategy<Value = Facts> {
+    (
+        proptest::sample::select(vec![Checks::Green, Checks::Failed, Checks::Unknown]),
+        0..3_u32,
+        prop_oneof![
+            Just(updates::SAFE_FREE_BYTES - 1),
+            Just(updates::SAFE_FREE_BYTES),
+            any::<u64>()
+        ],
+        proptest::bool::weighted(0.9),
+    )
+        .prop_map(|(checks, migrations, free_bytes, rehearsed)| Facts {
+            checks,
+            migrations,
+            free_bytes,
+            rehearsed,
+        })
+}
+
+proptest! {
+    /// The maintainer's rule, written out a second way: a build goes out by
+    /// itself when every check is green, a backup was just taken, 20 GB is
+    /// free and the database doesn't change. Anything else needs a yes to
+    /// that very build, from someone shown every reason it asked.
+    #[test]
+    fn an_update_goes_out_only_by_the_rule(
+        facts in facts(),
+        rule in any::<bool>(),
+        build in 0..3_u8,
+        yes in proptest::option::of((0..3_u8, asks(), 0..8_000_u64)),
+        backup in proptest::option::of(0..8_000_u64),
+    ) {
+        let approval = yes.map(|(build, accepted, age)| Approval {
+            build,
+            accepted,
+            age: Duration::from_secs(age),
+        });
+        let verdict = updates::may_switch(
+            &build,
+            &facts,
+            rule,
+            approval.as_ref(),
+            backup.map(Duration::from_secs),
+        );
+        let backed_up = backup.is_some_and(|age| age < 3_600);
+        let green = facts.checks == Checks::Green;
+        let same = facts.migrations == 0;
+        let room = facts.free_bytes >= 20 * (1 << 30);
+        let safe = rule && green && same && room;
+        let agreed = yes.is_some_and(|(to, shown, _)| {
+            to == build
+                && (green || shown.checks_not_green)
+                && (same || shown.changes_database)
+                && (room || shown.little_room)
+                && (rule || shown.always)
+        });
+        prop_assert_eq!(verdict.goes(), facts.rehearsed && backed_up && (safe || agreed));
+        prop_assert_eq!(verdict == Verdict::Safe, facts.rehearsed && backed_up && safe);
+        // It may start exactly when it could switch with a fresh backup,
+        // but for an approval nobody acted on in time.
+        let start = updates::may_start(&build, &facts, rule, approval.as_ref());
+        let in_time = yes.is_some_and(|(_, _, age)| age < 3_600);
+        prop_assert_eq!(start.goes(), facts.rehearsed && (safe || (agreed && in_time)));
     }
 }

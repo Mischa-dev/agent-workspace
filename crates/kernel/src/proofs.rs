@@ -34,6 +34,9 @@
 //!   is required only for a fresh DM or a name; "only when tagged" is asked
 //!   only by a DM or a name; what an answerer writes wakes everyone only when
 //!   it starts something in a channel (`wakes`).
+//! - A build replaces the running one only with a fresh backup and a passed
+//!   rehearsal, and only when it is safe or someone approved that very build
+//!   for every reason it asks (`updates`).
 
 use crate::permissions::{Permission, PermissionSet};
 
@@ -793,6 +796,84 @@ mod wakes {
             && decide(&message, &candidate).asked()
         {
             assert!(candidate.named);
+        }
+    }
+}
+
+mod updates {
+    use std::time::Duration;
+
+    use crate::updates::{
+        Approval, Asks, BACKUP_COUNTS_FOR, Checks, Facts, SAFE_FREE_BYTES, Verdict, may_start,
+        may_switch,
+    };
+
+    fn any_facts() -> Facts {
+        Facts {
+            checks: match kani::any::<u8>() % 3 {
+                0 => Checks::Green,
+                1 => Checks::Failed,
+                _ => Checks::Unknown,
+            },
+            migrations: kani::any(),
+            free_bytes: kani::any(),
+            rehearsed: kani::any(),
+        }
+    }
+
+    fn any_approval() -> Option<Approval<u8>> {
+        let seconds: u32 = kani::any();
+        kani::any::<bool>().then(|| Approval {
+            build: kani::any(),
+            accepted: Asks {
+                changes_database: kani::any(),
+                checks_not_green: kani::any(),
+                little_room: kani::any(),
+                always: kani::any(),
+            },
+            age: Duration::from_secs(u64::from(seconds)),
+        })
+    }
+
+    #[kani::proof]
+    fn a_switch_is_backed_up_rehearsed_and_either_safe_or_approved_as_it_is() {
+        let build: u8 = kani::any();
+        let facts = any_facts();
+        let safe_ones_go: bool = kani::any();
+        let approval = any_approval();
+        let seconds: u32 = kani::any();
+        let backup = kani::any::<bool>().then(|| Duration::from_secs(u64::from(seconds)));
+        if may_switch(&build, &facts, safe_ones_go, approval.as_ref(), backup).goes() {
+            assert!(backup.is_some_and(|age| age < BACKUP_COUNTS_FOR));
+            assert!(facts.rehearsed);
+            let safe = safe_ones_go
+                && facts.checks == Checks::Green
+                && facts.migrations == 0
+                && facts.free_bytes >= SAFE_FREE_BYTES;
+            let approved = approval.is_some_and(|yes| {
+                yes.build == build
+                    && (facts.migrations == 0 || yes.accepted.changes_database)
+                    && (facts.checks == Checks::Green || yes.accepted.checks_not_green)
+                    && (facts.free_bytes >= SAFE_FREE_BYTES || yes.accepted.little_room)
+                    && (safe_ones_go || yes.accepted.always)
+            });
+            assert!(safe || approved);
+        }
+    }
+
+    #[kani::proof]
+    fn a_start_needs_a_rehearsal_and_an_approval_never_makes_a_safe_one_wait() {
+        let build: u8 = kani::any();
+        let facts = any_facts();
+        let safe_ones_go: bool = kani::any();
+        let approval = any_approval();
+        let alone = may_start(&build, &facts, safe_ones_go, None);
+        let with = may_start(&build, &facts, safe_ones_go, approval.as_ref());
+        if with.goes() {
+            assert!(facts.rehearsed);
+        }
+        if alone == Verdict::Safe {
+            assert!(with == Verdict::Safe);
         }
     }
 }

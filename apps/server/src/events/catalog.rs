@@ -211,6 +211,12 @@ pub static SERVER_FIRST_LOOK_CHANGED: EventType = signal(
     None,
     "Who looks at problems with the server first changed",
 );
+pub static SERVER_UPDATE_CHANGED: EventType = signal(
+    "server_update.changed",
+    "workspace",
+    None,
+    "An update of the app was approved, or a change in one described",
+);
 pub static SIDEBAR_CHANGED: EventType = signal(
     "sidebar.changed",
     "messages",
@@ -1164,6 +1170,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &MESSAGE_DRAFT_CHANGED,
         &NOTIFICATION_KEYWORDS_CHANGED,
         &SERVER_FIRST_LOOK_CHANGED,
+        &SERVER_UPDATE_CHANGED,
         &SIDEBAR_CHANGED,
         &SAVED_SEARCHES_CHANGED,
         &FOLLOWS_CHANGED,
