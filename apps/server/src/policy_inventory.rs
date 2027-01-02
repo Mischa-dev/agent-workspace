@@ -337,6 +337,8 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
     boundary_route!("setup", Post, "/api/v1/setup/import", SessionAuthentication),
     boundary_route!("auth", Post, "/api/v1/auth/login", SessionAuthentication),
     boundary_route!("auth", Post, "/api/v1/auth/logout", SessionAuthentication),
+    boundary_route!("auth/app", Post, "/api/v1/auth/app", SessionAuthentication),
+    boundary_route!("auth/app", Post, "/oauth/app", SessionAuthentication),
     boundary_route!(
         "account_security",
         Post,

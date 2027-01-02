@@ -20,6 +20,7 @@ import { PlaceTabs } from './PlaceTabs'
 import { useSlimSidebar } from './slimSidebar'
 import { useKeyboardViewport } from './useKeyboardViewport'
 import { useSwipe } from './useSwipe'
+import '../styles/inApp.css'
 
 // Asked for as soon as the app starts, beside the session, so the sidebar is
 // here by the time there is someone to draw it for.

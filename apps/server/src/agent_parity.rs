@@ -219,6 +219,8 @@ mod tests {
         ),
         (Post, "/api/v1/auth/login", Plumbing("sign-in")),
         (Post, "/api/v1/auth/logout", Plumbing("sign-in")),
+        (Post, "/api/v1/auth/app", Plumbing("sign-in")),
+        (Post, "/oauth/app", Plumbing("sign-in")),
         (Post, "/api/v1/auth/login/two-factor", Plumbing("sign-in")),
         (
             Post,

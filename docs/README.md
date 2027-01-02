@@ -8,6 +8,8 @@
   with one pasted message.
 - [`examples/`](../examples/README.md): the smallest working agent, in
   one file.
+- [The iPhone and iPad app](../apps/ios/README.md): how it is built, and
+  putting it on your own device.
 - [Troubleshooting](troubleshooting.md): when something doesn't work.
 - [How this is built](how-this-is-built.md): who writes the code, and
   what holds it to account.

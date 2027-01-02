@@ -1,0 +1,143 @@
+name: iPhone and iPad app
+
+# Builds the app (apps/ios) and runs its tests on simulators, against a real
+# server. It runs only for what can break the app: its own files, the way it
+# signs in, and how the web's pages look inside it. A change to an operation
+# the app uses is caught sooner, by the server's own checks
+# (apps/ios/tools/generate_api.py --check in tools/ci/checks.sh).
+#
+# GitHub's standard macOS runners, which are free on a public repository.
+# Nothing is signed for a device: that needs somebody's Apple account.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios.yml
+      - apps/server/src/auth/app.rs
+      - apps/web/src/styles/inApp.css
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The web app, for the pages the app shows. Made on Linux: a Mac's disk
+  # takes two files whose names differ only in capitals for one.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-web
+          path: apps/web/dist
+          retention-days: 1
+
+  # The server the tests run against. Kept whole between runs, and made again
+  # only when something it is built from changes: that takes a while.
+  server:
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/cache v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: built
+        with:
+          path: target/debug/agent-workspace-server
+          key: ios-server-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'apps/server/src/**', 'apps/server/migrations/**', 'apps/server/Cargo.toml', 'crates/**') }}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          tools/ci/rust-toolchain.sh
+          cargo build --locked -p agent-workspace-server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-server
+          path: target/debug/agent-workspace-server
+          retention-days: 1
+
+  # Whether it compiles, and the parts that need no screen: known in minutes,
+  # without waiting for a server.
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: The API types are current
+        run: apps/ios/tools/generate_api.py --check
+      - name: Tests
+        run: swift test --package-path apps/ios/Package
+      - name: The app and its tests compile
+        run: |
+          xcodebuild build-for-testing -quiet -project apps/ios/Workspace.xcodeproj -scheme Workspace \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "${RUNNER_TEMP}/xcode"
+
+  # The app on a phone and a tablet, used the way a person uses it.
+  app:
+    needs: [web, server]
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iphone
+            device: iPhone 17
+          - name: ipad
+            device: iPad Pro 11-inch (M5)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # actions/download-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios-web
+          path: web
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios-server
+          path: server
+      # A throwaway database, so its password is no secret. The server signs in
+      # as a plain role, as it does for real (tools/ci/postgres-role.sh).
+      - name: Database
+        run: |
+          brew install --quiet postgresql@18
+          bin="$(brew --prefix postgresql@18)/bin"
+          echo "${bin}" >> "$GITHUB_PATH"
+          "${bin}/initdb" -D "${RUNNER_TEMP}/database" -U aw_ci --auth=trust --encoding=UTF8 --locale=C >/dev/null
+          "${bin}/pg_ctl" -D "${RUNNER_TEMP}/database" -l "${RUNNER_TEMP}/database.log" -w start
+          PATH="${bin}:${PATH}" tools/ci/postgres-role.sh
+      - name: Tests
+        run: |
+          chmod +x server/agent-workspace-server
+          apps/ios/tools/test.sh "${{ matrix.device }}" "${PWD}/server/agent-workspace-server" "${PWD}/web" \
+            postgres://aw_app:aw_app@127.0.0.1:5432 "${RUNNER_TEMP}/results"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ios-results-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/results/pictures
+            ${{ runner.temp }}/results/*.log
+          retention-days: 14

@@ -26,6 +26,7 @@ mod agent_join;
 mod agent_refs;
 mod agent_register;
 mod agent_sees_attachments;
+mod app_sign_in;
 mod assignment_wakes;
 mod awd100_enforced_limits;
 mod awd102_task_move;

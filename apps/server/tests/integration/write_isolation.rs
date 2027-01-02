@@ -258,6 +258,7 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
         "mints an agent's token from its own WorkOS refresh token; no session and no \
          workspace ID",
     ),
+    ("POST /api/v1/auth/app", SIGN_IN),
     ("POST /api/v1/auth/login", SIGN_IN),
     (
         "POST /api/v1/incoming-hooks/{hook_id}",
@@ -436,6 +437,7 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
          inbound secret; no session, and only that install's launches; covered in \
          connected_modules",
     ),
+    ("POST /oauth/app", SIGN_IN),
     (
         "POST /oauth/register",
         "OAuth client registration: makes a public client that belongs to no workspace",

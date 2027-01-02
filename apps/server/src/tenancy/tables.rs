@@ -460,6 +460,10 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
         "the newest release the operator's release feed names, for the Server page (H1.15)",
     ),
     (
+        "app_sign_ins",
+        "the phone app's sign-in on its way from the browser, about an account, and accounts are server-wide (AWD-362)",
+    ),
+    (
         "oidc_login_attempts",
         "an OpenID Connect sign-in on its way through the issuer, before there is an account (H1.18)",
     ),
