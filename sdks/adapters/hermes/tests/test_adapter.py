@@ -437,9 +437,80 @@ class PluginTest(PluginCase):
         await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.CANCELLED)
         self.assertEqual(
             [release["reason"] for release in self.workspace.named("reply_release")],
-            ["The agent hit an error and stopped.", "Restarted before it finished. Ask again to carry on."],
+            ["The agent hit an error and stopped.", adapter_module._RESTARTED],
         )
         self.assertEqual(self.workspace.named("message_send"), [])
+
+    def closed_with(self):
+        return (
+            [(sent["text"], sent["final"]) for sent in self.workspace.named("reply_send")],
+            [release["reason"] for release in self.workspace.named("reply_release")],
+        )
+
+    async def test_what_a_restart_left_half_said_is_never_the_answer(self):
+        # Hermes ends a turn it interrupted as a success, with what it had.
+        waiting = "Operation interrupted: waiting for model response (2.1s elapsed)."
+        broke = "Sorry, I encountered an unexpected error.\nTry again or use /reset to start a fresh session."
+        cases = {
+            "said before a tool": (["Looking now."], True, [("Looking now.", False)]),
+            "half the answer": (["The disk is full bec"], False, [("The disk is full bec", False)]),
+            "before the model": ([waiting], False, []),
+            "said, then interrupted": (["Looking now.", waiting], True, [("Looking now.", False)]),
+            "broke on the way down": ([broke], False, []),
+            "nothing said": ([], False, []),
+        }
+        for number, (name, (said, tool, sends)) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.workspace.calls.clear()
+                self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+                await self.hear(reply_event("reply.requested", f"r{number}", f"e{number}"))
+                for index, text in enumerate(said):
+                    if text in (waiting, broke):  # said because of the restart
+                        self.adapter.gateway_runner._draining = True
+                    await self.adapter.send(CONVERSATION, text)
+                    if tool and index == 0:
+                        self.adapter.set_status_text(CONVERSATION, "is reading notes.md…")
+                        await asyncio.sleep(0.05)
+                self.adapter.gateway_runner._draining = True
+                await self.adapter.on_processing_complete(self.adapter.handled[number], Outcome.SUCCESS)
+                self.assertEqual(self.closed_with(), (sends, [adapter_module._RESTARTED]))
+
+    async def test_a_restart_gives_back_what_was_steered_into_the_turn_too(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.adapter.send(CONVERSATION, "Both are")
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(self.closed_with(), ([("Both are", False)], [adapter_module._RESTARTED] * 2))
+        self.assertEqual({r["requestId"] for r in self.workspace.named("reply_release")}, {"r1", "r2"})
+
+    async def test_an_answer_finished_before_a_restart_stands_once(self):
+        runner = self.adapter.gateway_runner = types.SimpleNamespace(_draining=False)
+        call = self.workspace.call_tool
+
+        def restarts_while_sending(name, arguments):
+            if name == "reply_send":
+                runner._draining = True
+            return call(name, arguments)
+
+        self.workspace.call_tool = restarts_while_sending
+        self.workspace.failing["reply_send"] = 1  # its first try is lost
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.adapter.send(CONVERSATION, "All done.")
+        event = self.adapter.handled[0]
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        await self.adapter.on_processing_complete(event, Outcome.CANCELLED)
+        self.assertEqual(self.closed_with(), ([("All done.", True)] * 2, []))
+        self.assertEqual(len({s["clientRequestId"] for s in self.workspace.named("reply_send")}), 1)
+
+    async def test_the_command_that_restarts_hermes_is_answered(self):
+        # Given back with "ask again", it would restart again.
+        self.workspace.texts["r1"] = "/restart"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.adapter.gateway_runner = types.SimpleNamespace(_draining=True)
+        await self.adapter.send(CONVERSATION, "Restarting.")
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        self.assertEqual(self.closed_with(), ([("Restarting.", True)], []))
 
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
         words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."

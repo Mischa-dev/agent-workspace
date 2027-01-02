@@ -142,7 +142,9 @@ Optional settings:
   Hermes's "shutting down" and "back online" notices are never messages here
   (`gateway_restart_notification` is off for this platform): Workspace shows
   whether the agent is there. A turn a restart cuts off gives its request back
-  saying so, with Ask again beside it.
+  saying so, with Ask again beside it. What it had said stays as a message,
+  but never counts as the answer: Hermes reports such a turn as a success, so
+  an answer that finishes just as Hermes stops comes back this way too.
 - **Upkeep.** What newer Hermes tells whoever runs it, such as a plugin that
   couldn't update, stays in its log.
   `display.platforms.agent_workspace.suppress_warning_notifications: false`
