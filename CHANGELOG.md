@@ -15,6 +15,16 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Tasks don't need a repository to be ready.** In a project with no
+  repository, a task no longer counts as not ready for agents for lack of one.
+- **One Features page.** Settings › Modules and Settings › Layout are now one
+  page, Settings › Features: a switch for each feature, with the smaller parts
+  of it (milestones under Tasks, say) folded beneath. Presets, words and your
+  own view are on its Layout tab, and packages and connected apps on Add-ons.
+  Old links still work. The older module presets are gone from the page;
+  shapes do the same and more. In the sidebar, the places across every project
+  are "All my tasks" and "All docs", so they no longer look like the Tasks and
+  Docs inside each project.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -53,6 +54,7 @@ export function TaskDescription({
   const open = useRef(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const foot = useRef<HTMLDivElement>(null)
   const returnTo = useRef<HTMLButtonElement>(null)
   const selection = useRef<[number, number] | null>(null)
   const id = useId()
@@ -98,6 +100,33 @@ export function TaskDescription({
       selection.current = null
     }
   }, [draft, editing])
+
+  // On a narrow screen the tools wrap above Cancel and Save. The browser
+  // brings only the focused tool into view, and where the page then rests
+  // depends on what else the task shows, so Save could be left under the
+  // tab bar. While focus is in that row, keep the whole row on screen:
+  // when focus arrives, and when the room around it changes (a rotation,
+  // the tab bar appearing, a keyboard). Never on a scroll: that is the
+  // person's own.
+  useEffect(() => {
+    const editor = wrapper.current
+    if (!editing || !editor) return
+    const reveal = () => {
+      const row = foot.current
+      if (row?.contains(document.activeElement)) row.scrollIntoView?.({ block: 'nearest' })
+    }
+    editor.addEventListener('focusin', reveal)
+    window.addEventListener('resize', reveal)
+    let scroller = editor.parentElement
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reveal) : null
+    if (scroller) observer?.observe(scroller)
+    return () => {
+      editor.removeEventListener('focusin', reveal)
+      window.removeEventListener('resize', reveal)
+      observer?.disconnect()
+    }
+  }, [editing])
 
   const close = (refocus: boolean) => {
     setEditing(false)
@@ -271,7 +300,7 @@ export function TaskDescription({
               Someone else just changed the description. Saving asks which version to keep.
             </p>
           ) : null}
-          <div className="aw-taskdesc__foot">
+          <div className="aw-taskdesc__foot" ref={foot}>
             <MarkdownToolbar controls={id} onFormat={format} />
             {stopped ? null : (
               <span className="aw-taskdesc__actions">
