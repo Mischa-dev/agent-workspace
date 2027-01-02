@@ -25,9 +25,11 @@ const RENAMED_PROJECT_PAGES: Record<string, string> = {
 }
 
 /** Pages that became part of another, and the section of it they became. */
-const MOVED_WORKSPACE_PAGES: Record<string, { page: string; section: string }> = {
+const MOVED_WORKSPACE_PAGES: Record<string, { page: string; section?: string }> = {
   ai: { page: 'runs', section: 'suggestions' },
   'run-defaults': { page: 'runs', section: 'defaults' },
+  modules: { page: 'features' },
+  layout: { page: 'features', section: 'layout' },
 }
 const MOVED_PROJECT_PAGES: Record<string, { page: string; section: string }> = {
   ai: { page: 'runs', section: 'suggestions' },
@@ -54,7 +56,7 @@ export function parseSettingsPath(splat: string, search = ''): SettingsRoute {
   }
   if (group === 'workspace') {
     const moved = decoded.length === 2 ? MOVED_WORKSPACE_PAGES[second] : undefined
-    if (moved) return { kind: 'redirect', to: `${workspaceSettingsHref(moved.page)}#${moved.section}` }
+    if (moved) return { kind: 'redirect', to: `${workspaceSettingsHref(moved.page)}${moved.section ? `#${moved.section}` : ''}` }
     return decoded.length === 2
       ? { kind: 'page', group, section: second }
       : { kind: 'redirect', to: workspaceSettingsHref('general') }

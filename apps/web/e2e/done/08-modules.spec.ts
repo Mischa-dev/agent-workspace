@@ -74,7 +74,7 @@ test('everything off but pages: pages open and nothing asks for chat', async ({ 
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(body, { exact: true })).toBeVisible()
     const sidebar = page.locator('#project-sidebar')
-    await expect(sidebar.getByRole('link', { name: 'Docs', exact: true, includeHidden: true })).toBeAttached()
+    await expect(sidebar.getByRole('link', { name: 'All docs', exact: true, includeHidden: true })).toBeAttached()
     for (const row of ['Channels', 'Tasks', 'Runs']) {
       await expect(sidebar.getByRole('link', { name: row, exact: true, includeHidden: true })).toHaveCount(0)
     }

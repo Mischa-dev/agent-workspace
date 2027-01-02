@@ -321,6 +321,15 @@ mod tests {
             .filter_map(|part| part["id"].as_str().map(str::to_owned))
             .collect::<BTreeSet<_>>();
         each_named("layout parts", &parts, |module| &module.slots.parts);
+        for module in manifest::core() {
+            if let Some(place) = &module.place {
+                assert!(
+                    module.slots.parts.contains(place),
+                    "{}'s place {place} isn't one of its own parts",
+                    module.id
+                );
+            }
+        }
         let nouns = registry["nouns"]
             .as_array()
             .expect("nouns")

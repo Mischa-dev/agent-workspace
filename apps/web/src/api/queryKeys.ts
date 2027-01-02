@@ -37,7 +37,7 @@ export const queryKeys = {
   search: (query: string, projectId: string | undefined, workspaceId?: string) => ['search', query, projectId, workspaceId] as const,
   /** Everything cached about one workspace (its settings, members, agents' managers). */
   organization: (organizationId: string) => ['organization', organizationId] as const,
-  /** A workspace's module switches (Settings › Modules). */
+  /** A workspace's module switches (Settings › Features). */
   workspaceModules: (organizationId: string) => ['organization', organizationId, 'modules'] as const,
   /** Which project a task key opens. */
   taskKey: (projectId: string, key: string) => ['project', projectId, 'task-key', key] as const,

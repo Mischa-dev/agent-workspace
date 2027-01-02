@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, PanelsTopLeft } from 'lucide-react'
+import { Bookmark } from 'lucide-react'
 
 import { toastError } from '../../app/mutations'
 import { changePreset, createPreset, layoutKeys, refreshLayouts, removePreset, saveWorkspaceLayout, useWorkspaceLayout } from '../../experience/api'
@@ -9,15 +9,10 @@ import { LayoutEditor, SavePresetDialog, VisualOnlyNote } from '../../experience
 import { MyViewSection, YourLayout } from '../../experience/LayoutSections'
 import { useWorkspaceExperience } from '../../experience/layout'
 import { presetName, type Layout, type SavedPreset } from '../../experience/registry'
-import { ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, Menu, PageHeader, Row, RowList, Section, SettingsSkeleton, showToast } from '../../ui'
-import type { SettingsPageProps } from '../types'
+import { ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, Menu, Row, RowList, Section, SettingsSkeleton, showToast } from '../../ui'
 
-/** Workspace › Layout: the default every project follows, the workspace's own presets, and your view. */
-export default function LayoutPage({ workspace }: SettingsPageProps) {
-  return workspace ? <WorkspaceLayout key={workspace.id} name={workspace.name} organizationId={workspace.id} /> : null
-}
-
-function WorkspaceLayout({ name, organizationId }: { name: string; organizationId: string }) {
+/** Features › Layout: the default every project follows, the workspace's own presets, and your view. */
+export function WorkspaceLayout({ organizationId }: { organizationId: string }) {
   const queryClient = useQueryClient()
   const layout = useWorkspaceLayout(organizationId)
   const experience = useWorkspaceExperience(organizationId)
@@ -52,16 +47,6 @@ function WorkspaceLayout({ name, organizationId }: { name: string; organizationI
 
   return (
     <>
-      <PageHeader
-        mark={
-          <span className="aw-pagehead__icon">
-            <Icon name={PanelsTopLeft} size={20} />
-          </span>
-        }
-        title="Layout"
-      >
-        What projects in {name} show by default, the presets saved here, and what you hide for yourself.
-      </PageHeader>
       <VisualOnlyNote>Each project can pick its own layout in its settings, and give roles or people their own preset.</VisualOnlyNote>
       {manage ? (
         <LayoutEditor
