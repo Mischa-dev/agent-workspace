@@ -1920,12 +1920,15 @@ async fn module_switches_carry_across_to_their_table() {
     write_setting("modules.sheets", json!(true), 1).await;
     full.run(&pool).await.expect("migrate");
 
+    // The ones the settings named, and `pages` below. A later module's own
+    // migration switches it off in every workspace there is.
     let installs = || {
         let pool = pool.clone();
         async move {
             sqlx::query_as::<_, (String, String, i64)>(
                 "SELECT module_key, state, version FROM module_installs \
-                 WHERE workspace_id = $1 AND space_id IS NULL ORDER BY module_key",
+                 WHERE workspace_id = $1 AND space_id IS NULL \
+                   AND module_key IN ('sheets', 'whiteboards', 'pages') ORDER BY module_key",
             )
             .bind(organization)
             .fetch_all(&pool)
