@@ -25,6 +25,14 @@ describe('the newest page of an agent’s activity, read again', () => {
     expect(next.pageParams).toEqual([null])
   })
 
+  it('keeps the older work opened under a first page with nothing to show', () => {
+    const quiet = { pages: [page([], 1000), page([500, 499], 400)], pageParams: [null, 1000] }
+    const next = withNewest(quiet, page([], 1001))
+    expect(shown(next)).toEqual([500, 499])
+    expect(next.pages[0].nextBefore).toBe(1000)
+    expect(shown(withNewest(quiet, page([1500], 1001)))).toEqual([1500, 500, 499])
+  })
+
   it('is the fresh page alone when that is everything', () => {
     expect(shown(withNewest({ pages: [page([2, 1], null)], pageParams: [null] }, page([3, 2, 1], null)))).toEqual([3, 2, 1])
   })
