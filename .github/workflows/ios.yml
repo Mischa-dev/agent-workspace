@@ -74,8 +74,9 @@ jobs:
           path: target/debug/agent-workspace-server
           retention-days: 1
 
-  # The parts that need no screen, in seconds.
-  core:
+  # Whether it compiles, and the parts that need no screen: known in minutes,
+  # without waiting for a server.
+  build:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -86,6 +87,10 @@ jobs:
         run: apps/ios/tools/generate_api.py --check
       - name: Tests
         run: swift test --package-path apps/ios/Package
+      - name: The app and its tests compile
+        run: |
+          xcodebuild build-for-testing -quiet -project apps/ios/Workspace.xcodeproj -scheme Workspace \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "${RUNNER_TEMP}/xcode"
 
   # The app on a phone and a tablet, used the way a person uses it.
   app:

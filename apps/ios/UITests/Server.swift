@@ -2,6 +2,7 @@ import Foundation
 
 /// The server the tests run against (tools/test_server.py), and a second
 /// person at it: what the tests do here is what the app has to hear about.
+@MainActor
 struct Server: Decodable {
     var url: URL
     var login: String

@@ -342,7 +342,10 @@ mod tests {
     #[test]
     fn only_the_shape_the_app_sends_is_taken() {
         let fine = "a".repeat(42) + "A";
-        assert_eq!(asked(&fine, &fine).checked().map(|d| d.len()).ok(), Some(32));
+        assert_eq!(
+            asked(&fine, &fine).checked().map(|d| d.len()).ok(),
+            Some(32)
+        );
         for wrong in ["", "short", &"a".repeat(44), &("a".repeat(42) + "\"")] {
             assert!(asked(wrong, &fine).checked().is_err(), "{wrong}");
             assert!(asked(&fine, wrong).checked().is_err(), "{wrong}");

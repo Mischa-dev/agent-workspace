@@ -4,7 +4,7 @@ import XCTest
 /// system browser, then read, write and change things, and hear what others do.
 @MainActor
 final class WorkspaceTests: XCTestCase {
-    let app = XCUIApplication()
+    lazy var app = XCUIApplication()
     let server = Server.current
 
     override func setUp() async throws {
