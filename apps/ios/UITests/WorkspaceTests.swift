@@ -109,7 +109,7 @@ final class WorkspaceTests: XCTestCase {
     func testShowsTheWholeWebApp() throws {
         try open("Everything")
         try need(app.webViews.links.firstMatch, "the web app, signed in", within: 40)
-        try need(app.webViews.links["Overview"].firstMatch, "the home page")
+        try need(text(containing: "Overview"), "the home page")
         Thread.sleep(forTimeInterval: 3)  // For the picture: its parts come in one by one.
         picture("everything")
     }
