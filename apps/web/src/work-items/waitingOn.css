@@ -47,7 +47,7 @@
 .aw-offerline {
   display: flex;
   flex-wrap: wrap;
-  align-items: start;
+  align-items: baseline;
   gap: var(--space-2);
 }
 

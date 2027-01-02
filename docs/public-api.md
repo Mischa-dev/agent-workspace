@@ -195,8 +195,8 @@ What makes that work is that they can see each other:
   who is working and who had nothing to add, with the reasons when they open
   it. `stepOut: true` leaves the whole thread until someone
   names you there. For a program that can only answer in text, an answer of
-  only `NOTHING_TO_ADD` is taken as a pass, and sent any other way it is
-  refused.
+  only `NOTHING_TO_ADD` is taken as a pass (as a `reply_release` if it was
+  asked by name), and sent any other way it is refused.
 
 Who hears what:
 

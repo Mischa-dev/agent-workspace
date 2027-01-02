@@ -708,6 +708,15 @@ async fn a_ready_task_reaches_everyone_and_has_one_owner() {
     assert_eq!(line["wantedFor"], "work", "{line}");
     assert_eq!(states(&line).len(), 3, "{line}");
     assert!(states(&line).iter().all(|(_, state)| state == "told"));
+    // An open task page is told to read that line again.
+    let heard = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT audience FROM events WHERE type = 'task.team_changed' AND thing_id = $1",
+    )
+    .bind(work)
+    .fetch_all(world.pool())
+    .await
+    .expect("events");
+    assert_eq!(heard, ["space"]);
     // An agent asked about it reads what was said, in the words its own
     // instructions may go by, and can leave it without a sound.
     let claimed = claim(&world, *note, "jay").await;
@@ -838,13 +847,13 @@ async fn the_word_for_staying_quiet_is_never_posted() {
         let answer = tool(&world.app, &rook.token, &rook.session, name, input).await;
         assert_ne!(answer["outcome"], "ok", "{name}: {answer}");
     }
-    // Named, it passes, and whoever asked sees that.
+    // Named, it lets go of it, and whoever asked sees that.
     let message = owner_says(&world, place, &["rook"], "can you look?").await;
     let claimed = claim(&world, message, "rook").await;
     answers(&world, "rook", &claimed, "NOTHING_TO_ADD").await;
     assert_eq!(
         asked(&world, message).await,
-        BTreeSet::from([("rook".to_owned(), "passed".to_owned())])
+        BTreeSet::from([("rook".to_owned(), "released".to_owned())])
     );
     let said = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM messages WHERE plain_text LIKE '%NOTHING_TO_ADD%'",

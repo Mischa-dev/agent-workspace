@@ -63,6 +63,9 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("artifact.response_received", &["artifactId"]),
     ("artifact.response_reviewed", &["artifactId"]),
     ("artifact.votes_changed", &["artifactId"]),
+    // Everyone who reads a space reads its tasks. The comments an agent is
+    // asked in are routed by who may read them, which no browser hears.
+    ("task.team_changed", &[]),
     // A board's own notices already name it to its space; these say only
     // that its voting or timer is to be read again.
     ("whiteboard.voting_changed", &["whiteboardId"]),

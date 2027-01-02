@@ -194,7 +194,8 @@ export async function applyWorkItemChange(
 
   const generation = currentQueryScopeGeneration()
   let item: WorkItem | null
-  if (cachedDetail && cachedDetail.version >= change.version) {
+  // A claim is news at the same version.
+  if (cachedDetail && cachedDetail.version > change.version) {
     item = cachedDetail
   } else if (!cachedDetail && !shown && views.every((query) => isListKey(query.queryKey) && filtersOf(query.queryKey).cursor)) {
     return

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { opQuery, useOp } from '../api/ops'
@@ -53,16 +53,19 @@ export function TaskWaitingLine({ taskId }: { taskId: string }) {
  * to where each of them is with it (AWD-400). It stands in for the comments
  * that would say the same.
  */
-function TeamLine({ team }: { team: TeamLook }) {
+function TeamLine({ action, team }: { action?: ReactNode; team: TeamLook }) {
   const [open, setOpen] = useState(false)
   const { sentence } = teamWords(team)
   return (
     <div className="aw-teamline" data-part="team-line">
-      <button aria-expanded={open} className="aw-teamline__toggle" onClick={() => setOpen(!open)} title={formatFullDate(team.since)} type="button">
-        <span role="status">{sentence}</span>
-        {team.agents.some((agent) => agent.state === 'looking') ? <Dots /> : null}
-        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
-      </button>
+      <div className="aw-offerline">
+        <button aria-expanded={open} className="aw-teamline__toggle" onClick={() => setOpen(!open)} title={formatFullDate(team.since)} type="button">
+          <span role="status">{sentence}</span>
+          {team.agents.some((agent) => agent.state === 'looking') ? <Dots /> : null}
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+        </button>
+        {action}
+      </div>
       {open ? (
         <ul className="aw-teamline__agents">
           {team.agents.map((agent) => (
@@ -85,22 +88,28 @@ export function TaskTeamLine({ taskId }: { taskId: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const answer = useQuery({ ...opQuery('task_waiting_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
   const offer = useOp('task_offer', { workspaceId })
+  // What the line said when they were told again, until the new asks are in.
+  const [before, setBefore] = useState<string>()
   const team = answer.data?.tasks[0]?.team
   if (answer.isPending) return null
+  const telling = offer.isSuccess && (team?.since ?? '') === before
+  const tellThem = () => {
+    setBefore(team?.since ?? '')
+    offer.mutate({ taskId }, { onError: (error) => toastError('The agents weren’t told', error) })
+  }
+  const tell =
+    telling || (team && teamWords(team).open) ? null : (
+      <Button busy={offer.isPending} onClick={tellThem} size="sm" variant="ghost">
+        {team ? 'Tell them again' : 'Tell the agents'}
+      </Button>
+    )
+  if (team && !telling) return <TeamLine action={tell} team={team} />
   return (
     <div className="aw-offerline">
-      {team && !offer.isSuccess ? (
-        <TeamLine team={team} />
-      ) : (
-        <p className="aw-waitingline" role="status">
-          {offer.isSuccess ? 'The agents here are being told' : 'Nobody has this yet'}
-        </p>
-      )}
-      {offer.isSuccess || (team && teamWords(team).open) ? null : (
-        <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('The agents weren’t told', error) })} size="sm" variant="ghost">
-          {team ? 'Tell them again' : 'Tell the agents'}
-        </Button>
-      )}
+      <p className="aw-waitingline" role="status">
+        {telling ? 'The agents here are being told' : 'Nobody has this yet'}
+      </p>
+      {tell}
     </div>
   )
 }

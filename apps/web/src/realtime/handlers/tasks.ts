@@ -50,6 +50,8 @@ const workItemUpdated: Handler = (event) => {
 // One payload under each of a task's events: made, changed, or only moved.
 export const taskHandlers: Record<string, Handler> = {
   ...Object.fromEntries(TASK_EVENTS.map((type) => [type, workItemUpdated])),
+  // Which agent looks at it, on its line and its card.
+  'task.team_changed': () => [waitingTasks],
   // A health, a target date, or an update offered, posted or turned down.
   'space.status_changed': () => [opAnswers('space_status_get'), opAnswers('initiative_list')],
 }

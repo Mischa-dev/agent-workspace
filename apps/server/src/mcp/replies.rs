@@ -1301,14 +1301,21 @@ pub(crate) async fn reply_send(
     {
         Ok(Weighed::Post) => false,
         Ok(Weighed::PostIfNobodySpoke) => true,
-        Ok(Weighed::StaysQuiet) => {
+        Ok(Weighed::StaysQuiet { named }) => {
+            // One that was asked by name lets go of it, so whoever asked
+            // sees that no answer is coming.
+            let (how, reason) = if named {
+                (Resolve::Release, Some("Nothing to add."))
+            } else {
+                (Resolve::Pass { step_out: false }, None)
+            };
             return resolve(
                 state,
                 principal,
                 &arguments.request_id,
                 Some(generation),
-                Resolve::Pass { step_out: false },
-                None,
+                how,
+                reason,
             )
             .await;
         }
@@ -1509,7 +1516,9 @@ enum Weighed {
     /// Nobody has spoken so far, which posting it makes sure of.
     PostIfNobodySpoke,
     /// It says only that there is nothing to say.
-    StaysQuiet,
+    StaysQuiet {
+        named: bool,
+    },
     /// Someone spoke since the agent last read.
     ReadFirst(Box<ResolutionProjection>),
 }
@@ -1541,10 +1550,8 @@ async fn weigh(
         // Not held any more: posting says why.
         return Ok(Weighed::Post);
     };
-    // Also for one that was named: whoever asked sees that it passed, never
-    // the code word.
     if quiet {
-        return Ok(Weighed::StaysQuiet);
+        return Ok(Weighed::StaysQuiet { named: required });
     }
     if required {
         return Ok(Weighed::Post);
