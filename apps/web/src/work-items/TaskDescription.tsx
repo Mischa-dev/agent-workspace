@@ -24,6 +24,13 @@ import type { TaskSave } from './useTaskSave'
 // Buttons inside the editor keep the text area focused, so pressing one never counts as leaving it.
 const keepFocus = (event: MouseEvent) => event.preventDefault()
 
+/** The element the page scrolls in around this one. */
+function scrollerOf(element: HTMLElement) {
+  let scroller = element.parentElement
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+  return scroller
+}
+
 /**
  * The description, rendered as Markdown. A click on it (not on a link), its
  * pencil or E opens the editor; it saves when you click away, press
@@ -87,8 +94,13 @@ export function TaskDescription({
     open.current = editing
     const element = textarea.current
     if (!editing || !element) return
+    // Measuring collapses the text for a moment. The page is shorter then, and
+    // the browser moves it up to fit, so put it back where the person had it.
+    const scroller = scrollerOf(element)
+    const top = scroller?.scrollTop ?? 0
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight + 2}px`
+    if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top
     if (focusOnOpen.current) {
       focusOnOpen.current = false
       element.focus({ preventScroll: true })
@@ -117,8 +129,7 @@ export function TaskDescription({
     }
     editor.addEventListener('focusin', reveal)
     window.addEventListener('resize', reveal)
-    let scroller = editor.parentElement
-    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    const scroller = scrollerOf(editor)
     const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reveal) : null
     if (scroller) observer?.observe(scroller)
     return () => {
@@ -174,6 +185,14 @@ export function TaskDescription({
     if (!inserted || element.value !== next) setDraft(next)
     if (inserted && element.value === next) element.setSelectionRange(edit.selectStart, edit.selectEnd)
     else selection.current = [edit.selectStart, edit.selectEnd]
+  }
+
+  // A pressed tool leaves focus in the text, so the row's own focus handling
+  // never runs: bring Save back into view once the edit has been laid out.
+  // A shortcut doesn't, since the person is looking at the text.
+  const formatFromTools = (action: FormatAction) => {
+    format(action)
+    window.requestAnimationFrame(() => foot.current?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -301,7 +320,7 @@ export function TaskDescription({
             </p>
           ) : null}
           <div className="aw-taskdesc__foot" ref={foot}>
-            <MarkdownToolbar controls={id} onFormat={format} />
+            <MarkdownToolbar controls={id} onFormat={formatFromTools} />
             {stopped ? null : (
               <span className="aw-taskdesc__actions">
                 <Button onClick={cancel} onMouseDown={keepFocus} size="sm" variant="ghost">

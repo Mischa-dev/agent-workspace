@@ -444,7 +444,7 @@ pub(crate) struct PageValue {
     pub pages_inside: Vec<PageCrumbLine>,
 }
 
-/// What page_create and page_update answer (AWD-228 3.6): the page as
+/// What page_create and page_update answer: the page as
 /// saved, without echoing its text back. page_get reads the text.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
