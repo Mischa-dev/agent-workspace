@@ -77,7 +77,7 @@ struct ConversationScreen: View {
 
     private var activity: String? {
         guard let activity = session.live.activity[id.lowercased()], activity.actorId != session.me?.user?.actorId else { return nil }
-        let name = messages.last { $0.authorId == activity.actorId }.map { name($0.author) } ?? "Someone"
+        let name = messages.last { $0.authorId == activity.actorId }.map { displayName($0.author) } ?? "Someone"
         return activity.isWorking ? "\(name) is working on an answer…" : "\(name) is typing…"
     }
 
@@ -129,7 +129,7 @@ private struct MessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(name(message.author)).font(.subheadline.bold())
+                Text(displayName(message.author)).font(.subheadline.bold())
                 if let at = moment(message.at) {
                     Text(at, format: Calendar.current.isDateInToday(at) ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
                         .font(.caption).foregroundStyle(.quiet)
@@ -140,7 +140,7 @@ private struct MessageRow: View {
                 Text("Message deleted").italic().foregroundStyle(.quiet)
             } else {
                 if let quote = message.replyTo {
-                    Text("\(name(quote.author ?? "Someone")): \(quote.text.map { Words($0).plain } ?? "Message deleted")")
+                    Text("\(displayName(quote.author ?? "Someone")): \(quote.text.map { Words($0).plain } ?? "Message deleted")")
                         .font(.footnote).foregroundStyle(.quiet).lineLimit(2)
                         .padding(.leading, 8)
                         .overlay(alignment: .leading) { Rectangle().fill(.tertiary).frame(width: 2) }

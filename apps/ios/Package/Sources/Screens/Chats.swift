@@ -66,7 +66,7 @@ private struct ChatRow: View {
                     }
                 }
                 if let last = chat.lastMessage {
-                    Text(last.removed == true ? "Message deleted" : "\(name(last.author)): \(Words(last.text).plain)")
+                    Text(last.removed == true ? "Message deleted" : "\(displayName(last.author)): \(Words(last.text).plain)")
                         .font(.subheadline).foregroundStyle(.quiet).lineLimit(2)
                 }
             }

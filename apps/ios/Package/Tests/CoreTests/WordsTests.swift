@@ -36,8 +36,8 @@ import Testing
 
     @Test func aLineInAList() {
         #expect(Words("Bring the **peas**\n\n- and string").plain == "Bring the peas and string")
-        #expect(name("Riley Park (@riley)") == "Riley Park")
-        #expect(name("Riley (at home)") == "Riley (at home)")
+        #expect(displayName("Riley Park (@riley)") == "Riley Park")
+        #expect(displayName("Riley (at home)") == "Riley (at home)")
     }
 
     @Test func nothingIsNothing() { #expect(Words("").blocks.isEmpty) }

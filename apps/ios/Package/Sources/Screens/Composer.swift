@@ -29,7 +29,7 @@ struct Composer: View {
             }
             if let replyingTo {
                 HStack {
-                    Text("Replying to \(name(replyingTo.author))").font(.footnote).foregroundStyle(.quiet)
+                    Text("Replying to \(displayName(replyingTo.author))").font(.footnote).foregroundStyle(.quiet)
                     Spacer()
                     Button("Cancel reply", systemImage: "xmark.circle.fill") { self.replyingTo = nil }.labelStyle(.iconOnly)
                 }

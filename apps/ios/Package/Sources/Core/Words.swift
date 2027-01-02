@@ -102,7 +102,7 @@ public struct Words: Hashable, Sendable {
 }
 
 /// An author's name, without the handle the server writes after it.
-public func name(_ author: String) -> String { author.replacing(/\ \(@[\w.-]+\)$/, with: "") }
+public func displayName(_ author: String) -> String { author.replacing(/\ \(@[\w.-]+\)$/, with: "") }
 
 /// A moment as the server writes it: `2027-01-02T08:24:20Z`, or the way its
 /// database does, `2027-01-02 08:24:20.215+00`.

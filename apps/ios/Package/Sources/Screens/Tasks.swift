@@ -198,7 +198,7 @@ struct TaskScreen: View {
                     ForEach(answer.comments ?? []) { comment in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(name(comment.author)).font(.subheadline.bold())
+                                Text(displayName(comment.author)).font(.subheadline.bold())
                                 if let at = moment(comment.at) { Text(at, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.quiet) }
                             }
                             WordsView(comment.text)
