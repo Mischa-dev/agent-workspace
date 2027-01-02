@@ -771,6 +771,97 @@ async fn a_connection_held_to_less_opens_no_notes() {
     world.finish().await;
 }
 
+/// Switched off, notes are closed to every caller and every way of asking,
+/// their own account included; switched on again, they are as they were.
+#[tokio::test]
+async fn switched_off_no_call_opens_or_changes_a_note() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .build("knowledge_switched_off")
+        .await
+    else {
+        return;
+    };
+    let lena = world.people["lena"].actor.to_string();
+    let rook = &world.agents["rook"];
+    let switch = async |on: bool| {
+        ok(as_person(
+            &world,
+            "owner",
+            "workspace_update",
+            json!({"projectId": "workspace", "modules": {"knowledge": on}}),
+        )
+        .await)
+    };
+    switch(true).await;
+    let note = ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": "Health", "body": "Peanuts"}),
+    )
+    .await);
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_reader_set",
+        json!({"readerId": rook.actor.to_string(), "access": "write"}),
+    )
+    .await);
+    let kept = json!({"topic": "Coffee", "body": "Oat milk", "clientRequestId": "before-off"});
+    ok(as_agent(&world, rook, "knowledge_save", kept.clone()).await);
+
+    switch(false).await;
+    for (op, input) in [
+        ("knowledge_list", json!({})),
+        ("knowledge_list", json!({"about": lena})),
+        (
+            "knowledge_save",
+            json!({"about": lena, "topic": "Planted", "body": "x"}),
+        ),
+        (
+            "knowledge_save",
+            json!({"about": lena, "noteId": note["id"], "topic": "Changed", "body": "x"}),
+        ),
+        (
+            "knowledge_forget",
+            json!({"about": lena, "noteId": note["id"]}),
+        ),
+        (
+            "knowledge_forget",
+            json!({"about": lena, "everything": true}),
+        ),
+        (
+            "knowledge_reader_set",
+            json!({"readerId": world.owner.actor, "access": "read"}),
+        ),
+        // A call made before the switch, sent again.
+        ("knowledge_save", kept),
+    ] {
+        let mut by_hand = input.clone();
+        if let Some(fields) = by_hand.as_object_mut() {
+            fields.remove("clientRequestId");
+        }
+        for body in [
+            as_person(&world, "lena", op, by_hand.clone()).await,
+            as_person(&world, "owner", op, by_hand).await,
+            as_agent(&world, rook, op, input).await,
+        ] {
+            assert!(refused(&body), "{op} went through: {body}");
+            assert!(body.to_string().contains("turned off"), "{op}: {body}");
+            assert_absent(&body, &["Peanuts", "Health", "Oat milk"]);
+        }
+    }
+
+    switch(true).await;
+    let list = ok(as_person(&world, "lena", "knowledge_list", json!({})).await);
+    assert_eq!(topics(&list), ["Health"], "{list}");
+    assert_eq!(list["readers"].as_array().expect("readers").len(), 1);
+    world.finish().await;
+}
+
 /// A module with no row of its own counts as on, so the upgrade that brings
 /// private notes writes one for every workspace there is: off, until
 /// someone who manages the workspace turns it on.

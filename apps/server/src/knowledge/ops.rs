@@ -36,7 +36,9 @@ fn whose(call: &OpCall<'_>, about: Option<IdRef>) -> Uuid {
 /// open private notes there. As with a DM (`access::holding::load_direct`):
 /// one held to a single project opens none, a run's included, since what it
 /// reads is answered there; and one let in to other workspaces opens none
-/// here. `Target::Account` checks neither.
+/// here. Whether the workspace has notes switched on, and the caller is in
+/// it, the dispatcher has asked by now: each operation acts on the
+/// workspace, never on `Target::Account`, which asks neither.
 fn here(call: &OpCall<'_>) -> Result<Uuid, OpError> {
     let workspace = call.ctx.workspace_id;
     let caller = &call.ctx.caller;
@@ -105,7 +107,7 @@ pub struct KnowledgeListInput {
 
 impl Targeted for KnowledgeListInput {
     fn target(&self) -> Target {
-        Target::Account
+        Target::Workspace(None)
     }
 }
 
@@ -201,7 +203,7 @@ pub struct KnowledgeSaveInput {
 
 impl Targeted for KnowledgeSaveInput {
     fn target(&self) -> Target {
-        Target::Account
+        Target::Workspace(None)
     }
 }
 
@@ -384,7 +386,7 @@ pub struct KnowledgeForgetInput {
 
 impl Targeted for KnowledgeForgetInput {
     fn target(&self) -> Target {
-        Target::Account
+        Target::Workspace(None)
     }
 }
 
@@ -486,7 +488,7 @@ pub struct KnowledgeReaderSetInput {
 
 impl Targeted for KnowledgeReaderSetInput {
     fn target(&self) -> Target {
-        Target::Account
+        Target::Workspace(None)
     }
 }
 
