@@ -709,13 +709,13 @@
   },
   {
     "kind": "change",
-    "module": "agents",
+    "module": "agent_home",
     "name": "machine_delete",
     "title": "Forget a machine"
   },
   {
     "kind": "create",
-    "module": "agents",
+    "module": "agent_home",
     "name": "machine_report",
     "title": "Report the machine you run on"
   },

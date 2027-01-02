@@ -69,10 +69,7 @@ async fn account_for(call: &mut OpCall<'_>, account: Option<Uuid>) -> Result<Uui
         return Err(hidden());
     }
     if let Some(requester) = crate::replies::asker::read_bound(tx, caller.account_id).await? {
-        let asker = crate::accounts::load(tx, requester)
-            .await?
-            .ok_or_else(hidden)?;
-        let asker = access::Caller::person(requester, asker.kind);
+        let asker = access::Caller::person(requester, caller.kind);
         if access::may_manage_account(tx, &asker, account)
             .await?
             .is_err()
