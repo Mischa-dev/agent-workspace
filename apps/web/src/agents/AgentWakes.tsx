@@ -15,7 +15,7 @@ export function AgentWakes({ accountId, name }: { accountId: string; name: strin
   const wakes = useQuery(opQuery('wake_list', { agent: accountId, limit: 8 }, { workspaceId }))
   if (wakes.isPending) return null
   return (
-    <Section description="Each time something set it going, and who was behind it." title="What woke it">
+    <Section description="Each time something set it going, and who was behind it." id="what-woke-it" title="What woke it">
       {wakes.isError ? (
         <ErrorState error={wakes.error} onRetry={() => void wakes.refetch()} title="What woke it didn’t load" />
       ) : wakes.data.wakes.length ? (

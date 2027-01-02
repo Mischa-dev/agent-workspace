@@ -357,6 +357,7 @@ async fn agents_going_in_circles_are_shown_stopped_and_let_go_on() {
     // What a person writes is theirs, and wakes whom it names.
     names(&world, lena, channel, "rook", "what happened?").await;
     let request = asked(&world, "rook").await.expect("rook is asked");
+    does(&world, rook, "reply_claim", json!({"requestId": request})).await;
     does(
         &world,
         rook,
@@ -379,6 +380,21 @@ async fn agents_going_in_circles_are_shown_stopped_and_let_go_on() {
     let resumed = ask(&world, lena, "wake_chain_resume", stop.clone()).await;
     assert_eq!(resumed["asked"], 1, "{resumed}");
     assert_eq!(asked(&world, "wren").await, Some(waiting));
+    drain_events(&world.state).await;
+    // Asked twice, and only the second time is still to be answered.
+    let wakes = ask(
+        &world,
+        lena,
+        "wake_list",
+        json!({"agent": world.agents["wren"].actor, "limit": 2}),
+    )
+    .await;
+    assert_eq!(wakes["wakes"][0]["waiting"], true, "{wakes}");
+    assert_eq!(wakes["wakes"][1]["waiting"], false, "{wakes}");
+    assert_eq!(
+        wakes["wakes"][0]["messageId"], wakes["wakes"][1]["messageId"],
+        "{wakes}"
+    );
     // It is lena's doing: a new chain, which starts with them.
     let last = answers(&world, "wren", "rook").await;
     let (chain_now, path) = led_to(&world, lena, last).await;

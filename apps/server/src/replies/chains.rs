@@ -443,10 +443,25 @@ impl Seen {
     }
 
     fn steps(&self) -> Vec<WakeStep> {
+        // A request asked again woke its account twice: only the last time
+        // is still waiting.
+        let mut last = HashMap::new();
+        for wake in &self.chain.wakes {
+            if let Some(request) = wake.request {
+                let at = last.entry(request).or_insert(wake.at);
+                *at = (*at).max(wake.at);
+            }
+        }
         self.chain
             .wakes
             .iter()
-            .map(|wake| step(wake, self.places.get(&wake.id), &self.people))
+            .map(|wake| {
+                let mut step = step(wake, self.places.get(&wake.id), &self.people);
+                step.waiting &= wake
+                    .request
+                    .is_some_and(|request| last.get(&request) == Some(&wake.at));
+                step
+            })
             .collect()
     }
 

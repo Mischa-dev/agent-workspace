@@ -18,6 +18,8 @@ const shoot = async (page: Page, name: string) => {
     await page.setViewportSize({ width, height })
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
+      // Buttons and the sidebar ease into the new size and colors.
+      await page.waitForTimeout(600)
       await page.screenshot({ path: path.join(screenshotDir, `${name}-${width}-${scheme}.png`) })
     }
   }
@@ -116,6 +118,7 @@ test('agents that keep waking each other are shown, stopped and let go on', asyn
   await page.goto(`/messages/agents/${wren.id}`)
   const woke = page.getByRole('region', { name: 'What woke it' })
   await expect(woke.getByText('Rook named it.').first()).toBeVisible()
+  await expect(woke.getByText('hasn’t answered yet')).toHaveCount(1)
   await woke.scrollIntoViewIfNeeded()
   await shoot(page, 'wake-chain-agent')
 })
