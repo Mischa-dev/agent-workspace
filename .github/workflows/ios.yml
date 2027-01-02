@@ -25,8 +25,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The server and the web app the tests run against. Kept whole between runs
-  # and made again only when a file they are built from changes.
+  # The web app, for the pages the app shows. Made on Linux: a Mac's disk
+  # takes two files whose names differ only in capitals for one.
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-web
+          path: apps/web/dist
+          retention-days: 1
+
+  # The server the tests run against. Kept whole between runs, and made again
+  # only when something it is built from changes: that takes a while.
   server:
     runs-on: macos-26
     timeout-minutes: 90
@@ -41,26 +61,15 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: built
         with:
-          path: |
-            target/debug/agent-workspace-server
-            apps/web/dist
-          key: ios-server-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'apps/server/**', 'crates/**', 'apps/web/**', 'docs/**', 'pnpm-lock.yaml') }}
-      - name: Build the web app
-        if: steps.built.outputs.cache-hit != 'true'
-        run: |
-          corepack enable
-          pnpm install --frozen-lockfile
-          pnpm build
-      - name: Build the server
+          path: target/debug/agent-workspace-server
+          key: ios-server-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'apps/server/src/**', 'apps/server/migrations/**', 'apps/server/Cargo.toml', 'crates/**') }}
+      - name: Build
         if: steps.built.outputs.cache-hit != 'true'
         run: |
           tools/ci/rust-toolchain.sh
           cargo build --locked -p agent-workspace-server
-      - name: Pack
-        run: tar -czf "${RUNNER_TEMP}/server.tar.gz" target/debug/agent-workspace-server apps/web/dist
-      # actions/upload-artifact
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-server
-          path: ${{ runner.temp }}/server.tar.gz
+          path: target/debug/agent-workspace-server
           retention-days: 1
