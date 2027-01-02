@@ -386,7 +386,7 @@ async fn a_shared_agent_shows_its_requester_only_what_they_may_see() {
         &world,
         &world.people["lena"],
         "message_send",
-        json!({"conversationId": dm, "text": "And for March?", "clientRequestId": "home-ask"}),
+        json!({"conversationId": dm, "text": "And for March?"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{asked}");
