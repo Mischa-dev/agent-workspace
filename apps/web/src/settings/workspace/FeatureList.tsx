@@ -8,20 +8,20 @@ import { readWorkspaceLayout, refreshLayouts, writeWorkspaceLayout, type Workspa
 import type { PartId } from '../../experience/parts'
 import { layoutShape } from '../../experience/registry'
 import { ConfirmDialog, Switch, showToast } from '../../ui'
-import { alsoOff, canEndLinks, featureParts, hiddenByLayout, layoutShowing, layoutWithPart, type ModuleView } from './featureModel'
+import { alsoOff, alsoOn, canEndLinks, featureParts, hiddenByLayout, layoutShowing, layoutWithPart, type ModuleView } from './featureModel'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
 /**
- * Show a feature's place where the workspace's layout puts it away. Worked
+ * Show the features' places where the workspace's layout puts them away. Worked
  * out from the layout as it is now, not the one on screen, which may be older
  * or still loading. When someone saves theirs in between, it starts again
  * once from what they saved, so their change stays.
  */
-async function showInLayout(organizationId: string, moduleId: string) {
+async function showInLayout(organizationId: string, moduleIds: string[]) {
   for (let attempt = 0; ; attempt += 1) {
     const now = await readWorkspaceLayout(organizationId)
-    const showing = now.capabilities.manageWorkspace ? layoutShowing(moduleId, now.layout, now.savedPresets) : null
+    const showing = now.capabilities.manageWorkspace ? layoutShowing(moduleIds, now.layout, now.savedPresets) : null
     if (!showing) return
     try {
       return await writeWorkspaceLayout(organizationId, showing, now.version)
@@ -49,33 +49,44 @@ export function FeatureList({
   organizationId: string
 }) {
   const queryClient = useQueryClient()
-  const [asking, setAsking] = useState<ModuleView | null>(null)
+  const [asking, setAsking] = useState<{ module: ModuleView; on: boolean } | null>(null)
   const names = new Map(modules.map((module) => [module.id, module.name]))
   const visible = layout ? layoutShape(layout.layout, layout.savedPresets).visible : null
   const canArrange = manage && (layout?.capabilities.manageWorkspace ?? false)
 
   const change = useMutation({
-    mutationFn: async ({ module, on }: { module: ModuleView; on: boolean }) => {
-      const answer = await callOp('workspace_update', { projectId: 'workspace', modules: { [module.id]: on } }, { workspaceId: organizationId })
+    // `needed`: what else to turn on, because the feature can't work without it.
+    mutationFn: async ({ module, needed, on }: { module: ModuleView; needed: ModuleView[]; on: boolean }) => {
+      const ids = [...needed.map((need) => need.id), module.id]
+      const answer = await callOp('workspace_update', { projectId: 'workspace', modules: Object.fromEntries(ids.map((id) => [id, on])) }, { workspaceId: organizationId })
       // A feature you turn on shows up, also where the layout had put it away.
       // That's a second save: if it fails, the feature is on all the same.
       let notShown: unknown = null
-      if (on) await showInLayout(organizationId, module.id).catch((error: unknown) => (notShown = error))
+      if (on) await showInLayout(organizationId, ids).catch((error: unknown) => (notShown = error))
       return { answer, notShown }
     },
-    onSuccess: ({ answer, notShown }, { module, on }) => {
+    onSuccess: ({ answer, notShown }, { module, needed, on }) => {
+      // Someone else may have turned off what it needs since this page loaded.
+      const missing = on ? alsoOn(module.id, modules.map((entry) => ({ ...entry, switchedOn: !answer.modulesOff.includes(entry.id) }))) : []
+      if (missing.length) {
+        const wanted = list.format(missing.map((need) => need.name))
+        showToast({ tone: 'danger', title: `${module.name} isn’t working yet`, description: `It needs ${wanted}, which ${missing.length === 1 ? 'is' : 'are'} off. Turn ${module.name} on again to turn on everything it needs.` })
+        return
+      }
+      const changed = list.format([...needed, module].map((entry) => entry.name))
+      const are = needed.length ? 'are' : 'is'
       if (notShown) {
         showToast({
           tone: 'danger',
-          title: `${module.name} is on, but projects may not show it yet`,
-          description: `${describeError(notShown).message} To show it, use “Choose what shows” under it, or the Layout tab.`,
+          title: `${changed} ${are} on, but projects may not show ${needed.length ? 'them' : 'it'} yet`,
+          description: `${describeError(notShown).message} To show ${needed.length ? 'them' : 'it'}, use “Choose what shows” under each feature, or the Layout tab.`,
         })
         return
       }
       const ended = answer.linksEnded
       showToast({
         tone: 'success',
-        title: `${module.name} is ${on ? 'on' : 'off'}`,
+        title: `${changed} ${are} ${on ? 'on' : 'off'}`,
         description:
           ended > 0
             ? `Everyone in the workspace sees the change. ${ended === 1 ? '1 share link' : `${ended} share links`} ended and will stay ended.`
@@ -102,10 +113,14 @@ export function FeatureList({
   const busy = change.isPending || arrange.isPending
 
   const toggle = (module: ModuleView, on: boolean) => {
-    if (!on && (alsoOff(module.id, modules).length || canEndLinks([module.id]))) setAsking(module)
-    else change.mutate({ module, on })
+    const ask = on ? alsoOn(module.id, modules).length : alsoOff(module.id, modules).length || canEndLinks([module.id])
+    if (ask) setAsking({ module, on })
+    else change.mutate({ module, needed: [], on })
   }
-  const others = asking ? alsoOff(asking.id, modules) : []
+  const turning = asking?.on ? 'on' : 'off'
+  const name = asking?.module.name ?? 'this'
+  const others = asking ? (asking.on ? alsoOn : alsoOff)(asking.module.id, modules) : []
+  const otherNames = list.format(others.map((module) => module.name))
 
   return (
     <>
@@ -118,7 +133,8 @@ export function FeatureList({
             return (
               <li className="aw-features__item" key={module.id}>
                 <Switch
-                  checked={module.switchedOn}
+                  // Off while something it needs is off: a switch that's on means it works.
+                  checked={module.switchedOn && !alsoOn(module.id, modules).length}
                   description={
                     <>
                       {module.description}
@@ -154,17 +170,24 @@ export function FeatureList({
       </ul>
       <ConfirmDialog
         busy={change.isPending}
-        confirmLabel={`Turn off ${asking?.name ?? ''}`}
+        confirmLabel={asking?.on ? (others.length === 1 ? 'Turn on both' : 'Turn on all') : `Turn off ${name}`}
         onClose={() => setAsking(null)}
-        onConfirm={() => asking && change.mutate({ module: asking, on: false })}
+        onConfirm={() => asking && change.mutate({ module: asking.module, needed: asking.on ? others : [], on: asking.on })}
         open={Boolean(asking)}
-        title={`Turn off ${asking?.name ?? 'this'}?`}
+        title={`Turn ${turning} ${name}?`}
+        tone={asking?.on ? 'primary' : 'danger'}
       >
-        {others.length ? `This also turns off ${list.format(others.map((module) => module.name))}, which ${others.length === 1 ? 'needs' : 'need'} it. ` : null}
-        Nothing is deleted, and it all comes back when you turn it on again.
-        {asking && canEndLinks([asking.id, ...others.map((module) => module.id)])
-          ? ' Share links are the exception: any to what’s in it end now and stay ended.'
-          : null}
+        {asking?.on ? (
+          `${name} needs ${otherNames}, which ${others.length === 1 ? 'is' : 'are'} off. This turns on ${others.length === 1 ? 'both' : 'all of them'} for everyone in the workspace.`
+        ) : (
+          <>
+            {others.length ? `This also turns off ${otherNames}, which ${others.length === 1 ? 'needs' : 'need'} it. ` : null}
+            Nothing is deleted, and it all comes back when you turn it on again.
+            {asking && canEndLinks([asking.module.id, ...others.map((module) => module.id)])
+              ? ' Share links are the exception: any to what’s in it end now and stay ended.'
+              : null}
+          </>
+        )}
       </ConfirmDialog>
     </>
   )
