@@ -12,7 +12,9 @@
       "body": {
         "off": [
           "code",
-          "runs"
+          "runs",
+          "agent_home",
+          "opportunities"
         ]
       }
     },

@@ -207,6 +207,22 @@ describe('layout registry', () => {
     expect(linkNames()).not.toContain('Leads')
   })
 
+  it('draws connected apps’ tabs only once the layout says they’re on', async () => {
+    expect(REGISTRY.parts.find((part) => part.id === 'workspace.app_panels')?.default).toBe(false)
+    const panels = [{ moduleId: 'app-1', moduleKey: 'me.desk', panel: 'now', slot: 'space.tab', title: 'Desk now', part: 'panel.me.desk.now' }]
+    const answers = { '/ops/module_panel_list': { outcome: 'ok', value: { panels } } }
+    const view = renderWith([], <ProjectPlaces onNavigate={vi.fn()} project={project} />, answers)
+    expect((await screen.findByRole('link', { name: 'Desk now' })).getAttribute('href')).toMatch(/\/apps\/app-1\/now$/)
+    view.unmount()
+
+    renderWith(['workspace.app_panels'], <ProjectPlaces onNavigate={vi.fn()} project={project} />, answers)
+    await screen.findByText('Plans for the week')
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    expect(linkNames()).not.toContain('Desk now')
+    // Nothing is asked for while they're off.
+    expect(vi.mocked(fetch).mock.calls.some(([address]) => String(address).includes('module_panel_list'))).toBe(false)
+  })
+
   it('reads built modules’ hidden parts from the server, and keeps them through a layout save', () => {
     const effective = normalizeEffective({ hidden: ['area.pages'], hiddenModules: ['module.crm'] })
     expect(effective.hidden).toEqual(['area.pages', 'module.crm'])
@@ -279,11 +295,14 @@ describe('layout registry', () => {
     // its own saved views, made by people, not parts of the app. A new
     // sidebar or tab bar takes part in layouts: gate its entries on parts,
     // test it here, and add it to this list. Your own sidebar sections
-    // show only where a sidebar above shows talk.sidebar_sections.
+    // show only where a sidebar above shows talk.sidebar_sections; an
+    // agent's home and pinned agents only where it shows talk.agent_homes.
     expect(users).toEqual([
+      'agent-home/SidebarAgentHomes.tsx',
       'collections/CollectionPage.tsx',
       'conversations/SidebarSections.tsx',
       'shell/BuiltModuleRows.tsx',
+      'shell/ModulePanelRows.tsx',
       'shell/PlaceTabs.tsx',
       'shell/ProjectPlaces.tsx',
       'shell/ProjectTabs.tsx',

@@ -145,6 +145,13 @@
       "default": true
     },
     {
+      "id": "area.opportunities",
+      "group": "areas",
+      "label": "Opportunities",
+      "description": "Things agents and people noticed that might be worth doing, what they wait for, and the feedback that teaches agents what to bring up.",
+      "default": true
+    },
+    {
       "id": "area.automations",
       "group": "areas",
       "label": "Automations",
@@ -429,6 +436,13 @@
       "group": "talk",
       "label": "Sidebar sections",
       "description": "Starring channels and conversations, and keeping them in sections you name at the top of the sidebar.",
+      "default": true
+    },
+    {
+      "id": "talk.agent_homes",
+      "group": "talk",
+      "label": "Agent homes",
+      "description": "Pinning agents in Messages. A pinned agent opens as its own place: its chat, side chats, Activity and the views it adds.",
       "default": true
     },
     {
@@ -750,6 +764,13 @@
       "default": true
     },
     {
+      "id": "workspace.app_panels",
+      "group": "workspace",
+      "label": "Panels from connected apps",
+      "description": "The tabs a connected app adds to each project's sidebar, and its cards on Home. Off until someone turns it on.",
+      "default": false
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",
@@ -796,6 +817,13 @@
       "group": "workspace",
       "label": "How an agent works",
       "description": "On an agent's page: its model, and its personality, memory, skills and scheduled jobs where its program has them.",
+      "default": true
+    },
+    {
+      "id": "agent_home.machine",
+      "group": "workspace",
+      "label": "An agent’s machine",
+      "description": "In an agent’s home in Messages: the machine it runs on, what it keeps running there, and its changes with how to undo each.",
       "default": true
     },
     {
@@ -1206,6 +1234,7 @@
         "area.artifacts",
         "area.runs",
         "area.agents",
+        "area.opportunities",
         "home.handover",
         "area.files",
         "task.labels",

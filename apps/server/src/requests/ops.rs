@@ -741,6 +741,8 @@ impl Operation for RequestList {
               -- asked where they could read it too.
               AND ($11::uuid IS NULL OR request.conversation_id IS NULL
                    OR conversation_visible_to(request.conversation_id, $11))
+              AND ($11::uuid IS NULL OR NOT request.only_addressed
+                   OR request_visible_to(request.id, $11))
               AND ($7::timestamptz IS NULL OR (request.created_at, request.id) < ($7, $8))
             ORDER BY request.created_at DESC, request.id DESC
             LIMIT $6

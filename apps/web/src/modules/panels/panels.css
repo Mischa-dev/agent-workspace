@@ -208,3 +208,9 @@ button.aw-panel-list__row:hover {
   font: var(--t-small);
   overflow-wrap: anywhere;
 }
+
+/* Connected modules' Home cards and space tabs (M1.14). */
+.aw-module-cards {
+  display: grid;
+  gap: var(--space-4);
+}

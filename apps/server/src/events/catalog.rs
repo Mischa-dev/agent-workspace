@@ -601,6 +601,41 @@ pub static DASHBOARD_UPDATED: EventType = fact(
     "A shared dashboard's name or tiles changed, or it was removed",
 );
 
+// --- opportunities ---------------------------------------------------------
+pub static OPPORTUNITY_RECORDED: EventType = fact(
+    "opportunity.recorded",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity was noticed or taught",
+)
+.automatable();
+pub static OPPORTUNITY_UPDATED: EventType = fact(
+    "opportunity.updated",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity moved on, changed, expired or became a task",
+)
+.automatable();
+pub static OPPORTUNITY_RESPONDED: EventType = fact(
+    "opportunity.responded",
+    "opportunities",
+    Some("opportunity"),
+    "Someone gave feedback on an opportunity",
+)
+.automatable();
+pub static OPPORTUNITY_TAUGHT: EventType = addressed(
+    "opportunity.taught",
+    "opportunities",
+    Some("opportunity"),
+    "Someone taught you with an opportunity",
+);
+pub static OPPORTUNITY_DUE: EventType = addressed(
+    "opportunity.due",
+    "opportunities",
+    Some("opportunity"),
+    "An opportunity on your agenda stopped waiting",
+);
+
 // --- outside data (T1.34) ---------------------------------------------------
 pub static DATA_CONNECTION_CHANGED: EventType = fact(
     "data_connection.changed",
@@ -1016,6 +1051,20 @@ pub static USUAL_MEMBERS_CHANGED: EventType = signal(
     "Who a workspace's new projects start with changed",
 );
 
+// --- agent homes ---------------------------------------------------------
+pub static AGENT_HOME_PINS_CHANGED: EventType = signal(
+    "agent_home.pins_changed",
+    "agent_home",
+    None,
+    "Someone's pinned agents changed",
+);
+pub static AGENT_HOME_VIEWS_CHANGED: EventType = fact(
+    "agent_home.views_changed",
+    "agent_home",
+    None,
+    "An agent changed the views in its home",
+);
+
 // --- inbox -----------------------------------------------------------------
 pub static NOTIFICATION_CHANGED: EventType = signal(
     "notification.changed",
@@ -1071,6 +1120,14 @@ pub static AGENT_SETUP_CHANGED: EventType = signal(
     "agents",
     Some("agent_setup"),
     "An agent's setup in a space was changed or checked",
+);
+/// An agent reported a machine it runs on, or one was forgotten (the
+/// Machine view of its home): ids only, the report stays in its row.
+pub static MACHINE_CHANGED: EventType = signal(
+    "machine.changed",
+    "agent_home",
+    None,
+    "An agent's machine report arrived or was forgotten",
 );
 pub static CONNECTED_APP_AGENTS_CHANGED: EventType = signal(
     "connected_app.agents_changed",
@@ -1165,6 +1222,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &NOTIFICATION_KEYWORDS_CHANGED,
         &SERVER_FIRST_LOOK_CHANGED,
         &SIDEBAR_CHANGED,
+        &AGENT_HOME_PINS_CHANGED,
+        &AGENT_HOME_VIEWS_CHANGED,
         &SAVED_SEARCHES_CHANGED,
         &FOLLOWS_CHANGED,
         &INBOX_VIEWS_CHANGED,
@@ -1222,6 +1281,11 @@ pub fn catalog() -> &'static [&'static EventType] {
         &ARTIFACT_VIEWED,
         &ARTIFACT_STATE_CHANGED,
         &DASHBOARD_UPDATED,
+        &OPPORTUNITY_RECORDED,
+        &OPPORTUNITY_UPDATED,
+        &OPPORTUNITY_RESPONDED,
+        &OPPORTUNITY_TAUGHT,
+        &OPPORTUNITY_DUE,
         &DATA_CONNECTION_CHANGED,
         &DATA_QUERY_CHANGED,
         &WHITEBOARD_SCENE_CHANGED,
@@ -1293,6 +1357,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &CONNECTION_PUSH_DISABLED,
         &CONNECTION_CHANGED,
         &AGENT_SETUP_CHANGED,
+        &MACHINE_CHANGED,
         &CONNECTED_APP_AGENTS_CHANGED,
         &ACCOUNT_MANAGERS_CHANGED,
         &ACCOUNT_ACCESS_CHANGED,

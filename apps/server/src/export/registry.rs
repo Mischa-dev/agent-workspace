@@ -767,6 +767,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_repositories",
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
+            (
+                "agent_machines",
+                "what an agent last reported about the machine it runs on; sent again by the agent",
+            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -1481,6 +1485,38 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         not_exported: &[],
     },
     ExportDecl {
+        module: "opportunities",
+        version: 1,
+        after: &["tasks"],
+        kinds: &[
+            KindDecl {
+                kind: "opportunities",
+                table: "opportunities",
+                references: &[
+                    ("space_id", "projects"),
+                    ("holder_account_id", "actors"),
+                    ("for_account_id", "actors"),
+                    ("task_id", "work_items"),
+                    ("created_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "opportunity_feedback",
+                table: "opportunity_feedback",
+                references: &[
+                    ("space_id", "projects"),
+                    ("opportunity_id", "opportunities"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+        ],
+        not_exported: &[],
+    },
+    ExportDecl {
         module: "sheets",
         version: 1,
         after: &["projects"],
@@ -1768,6 +1804,22 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "runtime state of this server (queues, leases, retries)",
             ),
         ],
+    },
+    ExportDecl {
+        module: "agent_home",
+        version: 1,
+        after: &["agents"],
+        kinds: &[KindDecl {
+            kind: "agent_home_views",
+            table: "agent_home_views",
+            references: &[("agent_id", "actors"), ("updated_by_account_id", "actors")],
+            text_references: &[],
+            exclude: &[],
+        }],
+        not_exported: &[(
+            "agent_home_pins",
+            "each person's own choice of agents, which nobody else reads",
+        )],
     },
     ExportDecl {
         module: "inbox",

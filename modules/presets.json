@@ -8,6 +8,7 @@
       "projects",
       "channels",
       "tasks",
+      "opportunities",
       "pages",
       "whiteboards",
       "collections",
@@ -17,6 +18,7 @@
       "runs",
       "code",
       "agents",
+      "agent_home",
       "inbox",
       "automations",
       "suggestions"

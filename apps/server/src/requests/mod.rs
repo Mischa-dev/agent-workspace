@@ -629,6 +629,19 @@ pub async fn withdraw_about(
     Ok(())
 }
 
+/// Keeps a request just opened to its raiser and the accounts it names:
+/// nobody else in its space sees it. Call it before it is announced.
+pub async fn keep_to_addressed(
+    transaction: &mut Transaction<'_, Postgres>,
+    request_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE requests SET only_addressed = true WHERE id = $1")
+        .bind(request_id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// A run finished: what it still asked for is withdrawn.
 pub async fn withdraw_for_run(
     transaction: &mut Transaction<'_, Postgres>,
@@ -999,6 +1012,47 @@ pub async fn in_conversation(
                 .answered_by_account_id
                 .and_then(|id| people.get(&id).cloned()),
         });
+    }
+    Ok(shown)
+}
+
+/// The open requests `agent` raised in `workspace` that `caller` may see,
+/// newest first (at most 50), each with whether they may answer it: what an
+/// agent's home shows as waiting.
+pub async fn open_raised_by(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    agent: Uuid,
+    caller: &crate::access::Caller,
+    reach: &crate::agent_home::Reach,
+) -> Result<Vec<(RequestRow, bool)>, AppError> {
+    let rows = sqlx::query_as::<_, RequestRow>(&format!(
+        r#"
+        SELECT {REQUEST_COLUMNS} FROM requests request
+        WHERE request.workspace_id = $1 AND request.raised_by_account_id = $2
+          AND request.status = 'open'
+          AND request_visible_to(request.id, $3)
+          AND ($7::uuid IS NULL OR request_visible_to(request.id, $7))
+          AND {reach}
+        ORDER BY request.created_at DESC, request.id DESC
+        LIMIT 50
+        "#,
+        reach =
+            crate::agent_home::Reach::condition("request.space_id", "request.conversation_id", 4),
+    ))
+    .bind(workspace)
+    .bind(agent)
+    .bind(caller.account_id)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
+    .bind(reach.requester)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut shown = Vec::with_capacity(rows.len());
+    for row in rows {
+        let may_answer = may_answer(transaction, caller, &row).await?;
+        shown.push((row, may_answer));
     }
     Ok(shown)
 }

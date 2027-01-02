@@ -31,6 +31,18 @@
   },
   {
     "kind": "change",
+    "module": "agent_home",
+    "name": "agent_home_pin_set",
+    "title": "Pin an agent"
+  },
+  {
+    "kind": "change",
+    "module": "agent_home",
+    "name": "agent_home_views_set",
+    "title": "Declare an agent's home views"
+  },
+  {
+    "kind": "change",
     "module": "agents",
     "name": "agent_managers_set",
     "title": "Set agent managers"
@@ -697,6 +709,18 @@
   },
   {
     "kind": "change",
+    "module": "agent_home",
+    "name": "machine_delete",
+    "title": "Forget a machine"
+  },
+  {
+    "kind": "create",
+    "module": "agent_home",
+    "name": "machine_report",
+    "title": "Report the machine you run on"
+  },
+  {
+    "kind": "change",
     "module": "pages",
     "name": "memory_page_set",
     "title": "Write memory"
@@ -826,6 +850,36 @@
     "module": "workspace",
     "name": "notification_update",
     "title": "Update notifications"
+  },
+  {
+    "kind": "create",
+    "module": "opportunities",
+    "name": "opportunity_promote",
+    "title": "Make a task of an opportunity"
+  },
+  {
+    "kind": "create",
+    "module": "opportunities",
+    "name": "opportunity_record",
+    "title": "Record an opportunity"
+  },
+  {
+    "kind": "change",
+    "module": "opportunities",
+    "name": "opportunity_respond",
+    "title": "Give feedback on an opportunity"
+  },
+  {
+    "kind": "create",
+    "module": "opportunities",
+    "name": "opportunity_teach",
+    "title": "Teach with an opportunity"
+  },
+  {
+    "kind": "change",
+    "module": "opportunities",
+    "name": "opportunity_update",
+    "title": "Change an opportunity"
   },
   {
     "kind": "create",

@@ -32,17 +32,27 @@ export type ActivityEntry = { actor?: string | null; actorId?: string | null; at
 
 export type ActivityLine = { kind: string; occurredAt: string; parentRef?: string | null; payload: unknown; seq: number; stepRef?: string | null; summary: string }
 
+export type AgentActivityEntry = { at: string; changed: string[]; conversationId?: string | null; conversationKind?: string | null; conversationParentId?: string | null; place?: string | null; position: number; spaceId?: string | null; summary: string; thingId?: string | null; thingKind?: string | null; title?: string | null; type: string }
+
+export type AgentCard = { id: string; name: string }
+
 export type AgentChange = { action: string; at: string; by?: string | null; byName?: string | null; id: string; renamed?: AgentRenamed | null }
 
 export type AgentClaim = { claimedAt: string; expiresAt: string; key: string; note?: string | null; project: string; taskId: string; title: string }
 
 export type AgentConnection = { access: string; canRequestRuns: boolean; connectsThrough: string[]; lastError?: string | null; manageUrl: string; runtime: string; wakeups: boolean }
 
+export type AgentHomePanel = { module: string; panel: string }
+
+export type AgentHomeView = { href?: string | null; icon?: string | null; key: string; label: string; panel?: AgentHomePanel | null }
+
 export type AgentLine = { actorId: string; claims?: AgentClaim[]; connection?: AgentConnection | null; handle: string; lastCheckIn?: string | null; name: string; projects: AgentProject[]; replyRequests: ReplyLoad; status: string }
 
 export type AgentProject = { id: string; key: string; name: string; role?: string | null }
 
 export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: string; toName: string }
+
+export type AgentRunView = { conversationId?: string | null; createdAt: string; finishedAt?: string | null; id: string; spaceId?: string | null; state: string; statusLine?: string | null; taskId?: string | null; title: string; waitingOnRequestId?: string | null }
 
 export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null; startCall?: AppStartCall | null }
 
@@ -330,6 +340,14 @@ export type EventSubscription = { expiresAt?: string | null; id: string }
 
 export type FailedLine = { project: string; reason: string; tasks: number }
 
+export type FeedbackExecution = "good" | "okay" | "poor"
+
+export type FeedbackInterest = "yes" | "maybe" | "no"
+
+export type FeedbackPermission = "just_do" | "tell_me" | "ask_first" | "never"
+
+export type FeedbackTiming = "right" | "too_early" | "too_late"
+
 export type FieldDecl = { id: string; label: string; markdown?: boolean; options?: string[]; tones?: Record<string, ChipTone>; type: FieldType }
 
 export type FieldFilterArgument = { field: string; op: FieldOp; values?: string[] }
@@ -540,6 +558,8 @@ export type LiveSource = { address?: string | null; checkedAt?: string | null; f
 
 export type LiveWork = { commit?: string | null; name?: string | null; since: string }
 
+export type MachineView = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 
 export type ManifestSummary = { accountName: string; description: string; digest: string; events: string[]; fileSource?: boolean; frameOrigins: string[]; key: string; kinds: string[]; name: string; operations: OperationSummary[]; panels: PanelSummary[]; publisher?: string | null; scopes: ScopeView[]; version: string }
@@ -620,11 +640,29 @@ export type OfferFor = "work" | "check"
 
 export type OnComputer = { hostAgentRef: string; hostId: string }
 
+export type OpenReply = { askedAt: string; conversationId: string; conversationKind: string; id: string; messageId: string; parentId?: string | null; place?: string | null; spaceId?: string | null; status: string }
+
 export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 
 export type OperationResult = { ids: string[]; op: string }
 
 export type OperationSummary = { name: string; permission?: string | null; verb: string }
+
+export type OpportunityAbout = { id: string; kind: string }
+
+export type OpportunityAboutInput = { id: string; kind: string }
+
+export type OpportunityFeedback = { by: string; createdAt: string; execution?: FeedbackExecution | null; id: string; interest?: FeedbackInterest | null; note: string; permission?: FeedbackPermission | null; timing?: FeedbackTiming | null }
+
+export type OpportunityOrigin = "noticed" | "taught"
+
+export type OpportunityOutcome = "worked" | "partly" | "did_not_work" | "unknown"
+
+export type OpportunityStage = "noticed" | "checked" | "dismissed" | "revisit" | "investigating" | "suggested" | "done" | "promoted" | "expired"
+
+export type OpportunityView = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityWait = { event?: string | null; note: string; thingId?: string | null; until?: string | null }
 
 export type OptionInput = { category?: string | null; color?: string | null; id?: string | null; name: string }
 
@@ -685,6 +723,8 @@ export type Piece = { actions?: string[]; fields?: string[]; groupBy?: string | 
 export type PieceType = "list" | "table" | "board" | "detail" | "fields" | "form" | "card" | "actions"
 
 export type PinItem = { id: string; kind: string; text: string; title: string }
+
+export type PinnedAgent = { agentId: string; chatId?: string | null; name: string }
 
 export type PlaceHit = { detail?: string | null; id: string; kind: string; path?: string | null; title: string }
 
@@ -1134,6 +1174,8 @@ export type WaitingPerson = { id: string; name: string }
 
 export type WaitingPullRequest = { checks: string; id: string; number: number; url: string }
 
+export type WaitingRequest = { mayAnswer: boolean; request: RequestView }
+
 export type WaitingTask = { live?: LiveWork | null; openCriteria: number; openSubtasks: number; person?: WaitingPerson | null; pullRequest?: WaitingPullRequest | null; since: string; taskId: string; waitingOn?: WaitingOn | null }
 
 export type WakeAccount = { id: string; name: string }
@@ -1196,6 +1238,8 @@ export type WorkingAnswer = { agent: Worker; asked: Asked; conversationId: strin
 
 export type WorkingClaim = { href: string; note?: string | null; startedAt: string; task: WorkedTask; worker: Worker }
 
+export type WorkingTask = { id: string; spaceId?: string | null; status?: string | null; title?: string | null; updatedAt: string }
+
 export type WorkspaceStoreView = { bucket: string; endpoint: string; pathStyle: boolean; prefix: string; region: string; storeId: string; verifiedAt: string }
 
 export type WorkspaceTemplateView = { builtIn: boolean; definition: unknown; description: string; id: string; name: string; savedAt?: string | null; savedBy?: string | null; whatItDoes: string[] }
@@ -1234,6 +1278,10 @@ export type AgentActionRunInput = { account?: string | null; actionId: string; h
 
 export type AgentActionRunOutput = { commandId: string; panel?: ModulePanelRef | null; reply?: Record<string, unknown> | null; state: string }
 
+export type AgentActivityListInput = { agent?: string | null; before?: number | null; limit?: number | null }
+
+export type AgentActivityListOutput = { agent: AgentCard; entries: AgentActivityEntry[]; nextBefore?: number | null; replies: OpenReply[]; runs: AgentRunView[]; tasks: WorkingTask[]; waiting: WaitingRequest[] }
+
 export type AgentConnectionGetInput = { agent?: string | null }
 
 export type AgentConnectionGetOutput = { agent: string; checks: Check[]; displayName: string; handle: string; reach: Reach; state: Standing }
@@ -1249,6 +1297,26 @@ export type AgentHelloAskOutput = { agent: string; conversationId: string; messa
 export type AgentHistoryListInput = { agent: string }
 
 export type AgentHistoryListOutput = { changes: AgentChange[] }
+
+export type AgentHomeGetInput = { agent?: string | null }
+
+export type AgentHomeGetOutput = { agent: AgentCard; chatId?: string | null; mayDeclareViews: boolean; pinned: boolean; views: AgentHomeView[]; viewsVersion: number }
+
+export type AgentHomeListInput = Record<string, never>
+
+export type AgentHomeListOutput = { agents: AgentCard[] }
+
+export type AgentHomePinListInput = Record<string, never>
+
+export type AgentHomePinListOutput = { agents: PinnedAgent[] }
+
+export type AgentHomePinSetInput = { agent: string; pinned: boolean; position?: number | null }
+
+export type AgentHomePinSetOutput = { agents: PinnedAgent[] }
+
+export type AgentHomeViewsSetInput = { agent?: string | null; expectedVersion?: number | null; views: AgentHomeView[] }
+
+export type AgentHomeViewsSetOutput = { views: AgentHomeView[]; viewsVersion: number }
 
 export type AgentListInput = { cursor?: string | null; includeDisabled?: boolean | null; limit?: number | null; projectId?: string | null; query?: string | null }
 
@@ -2226,6 +2294,18 @@ export type LinkAttachmentRemoveInput = { linkId: string }
 
 export type LinkAttachmentRemoveOutput = { linkId: string; removed: boolean }
 
+export type MachineDeleteInput = { account?: string | null; machine: string }
+
+export type MachineDeleteOutput = { forgotten: boolean }
+
+export type MachineListInput = { account?: string | null }
+
+export type MachineListOutput = { machines: MachineView[] }
+
+export type MachineReportInput = { machine: string; report: unknown }
+
+export type MachineReportOutput = { id: string; name: string; reportedAt: string }
+
 export type MemoryPageGetInput = { conversation?: string | null; space?: string | null }
 
 export type MemoryPageGetOutput = { page?: MemoryPageView | null }
@@ -2369,6 +2449,34 @@ export type NotificationListOutput = { nextCursor?: string | null; notifications
 export type NotificationUpdateInput = { action: string; all?: boolean | null; ids?: string[] | null; projectId?: string | null; snoozeUntil?: string | null }
 
 export type NotificationUpdateOutput = { unreadCount: number; updated: string[] }
+
+export type OpportunityGetInput = { opportunityId: string }
+
+export type OpportunityGetOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityListInput = { cursor?: string | null; forAccount?: string | null; holder?: string | null; includeClosed?: boolean; limit?: number | null; origin?: OpportunityOrigin | null; ready?: boolean; spaceId: string; stages?: OpportunityStage[] }
+
+export type OpportunityListOutput = { nextCursor?: string | null; opportunities: OpportunityView[] }
+
+export type OpportunityPromoteInput = { description?: string | null; opportunityId: string; title?: string | null }
+
+export type OpportunityPromoteOutput = { opportunity: OpportunityView; taskId: string; taskKey: string }
+
+export type OpportunityRecordInput = { about?: OpportunityAboutInput | null; confidence?: number | null; data?: Record<string, unknown> | null; detail?: string | null; expiresAt?: string | null; forAccount?: string | null; holder?: string | null; kind?: string | null; private?: boolean | null; spaceId: string; stage?: OpportunityStage | null; title: string; waitEvent?: string | null; waitNote?: string | null; waitThingId?: string | null; waitUntil?: string | null; why?: string | null }
+
+export type OpportunityRecordOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityRespondInput = { execution?: FeedbackExecution | null; interest?: FeedbackInterest | null; note?: string | null; opportunityId: string; permission?: FeedbackPermission | null; timing?: FeedbackTiming | null }
+
+export type OpportunityRespondOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityTeachInput = { about?: OpportunityAboutInput | null; detail?: string | null; holder: string; kind?: string | null; permission?: FeedbackPermission | null; private?: boolean | null; spaceId: string; title: string; why?: string | null }
+
+export type OpportunityTeachOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityUpdateInput = { confidence?: number | null; data?: Record<string, unknown> | null; detail?: string | null; expectedVersion?: number | null; expiresAt?: string | null; holder?: string | null; kind?: string | null; opportunityId: string; outcome?: OpportunityOutcome | null; outcomeNote?: string | null; private?: boolean | null; stage?: OpportunityStage | null; title?: string | null; waitEvent?: string | null; waitNote?: string | null; waitThingId?: string | null; waitUntil?: string | null; why?: string | null }
+
+export type OpportunityUpdateOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
 
 export type PackageExportInput = { includePages?: boolean; includeSkills?: boolean; module?: string | null; spaceId?: string | null; wholeWorkspace?: boolean }
 
@@ -3471,10 +3579,16 @@ export type Operations = {
   activity_list: { input: ActivityListInput; output: ActivityListOutput }
   agent_action_get: { input: AgentActionGetInput; output: AgentActionGetOutput }
   agent_action_run: { input: AgentActionRunInput; output: AgentActionRunOutput }
+  agent_activity_list: { input: AgentActivityListInput; output: AgentActivityListOutput }
   agent_connection_get: { input: AgentConnectionGetInput; output: AgentConnectionGetOutput }
   agent_create: { input: AgentCreateInput; output: AgentCreateOutput }
   agent_hello_ask: { input: AgentHelloAskInput; output: AgentHelloAskOutput }
   agent_history_list: { input: AgentHistoryListInput; output: AgentHistoryListOutput }
+  agent_home_get: { input: AgentHomeGetInput; output: AgentHomeGetOutput }
+  agent_home_list: { input: AgentHomeListInput; output: AgentHomeListOutput }
+  agent_home_pin_list: { input: AgentHomePinListInput; output: AgentHomePinListOutput }
+  agent_home_pin_set: { input: AgentHomePinSetInput; output: AgentHomePinSetOutput }
+  agent_home_views_set: { input: AgentHomeViewsSetInput; output: AgentHomeViewsSetOutput }
   agent_list: { input: AgentListInput; output: AgentListOutput }
   agent_managers_set: { input: AgentManagersSetInput; output: AgentManagersSetOutput }
   agent_offer_list: { input: AgentOfferListInput; output: AgentOfferListOutput }
@@ -3719,6 +3833,9 @@ export type Operations = {
   link_attachment_get: { input: LinkAttachmentGetInput; output: LinkAttachmentGetOutput }
   link_attachment_list: { input: LinkAttachmentListInput; output: LinkAttachmentListOutput }
   link_attachment_remove: { input: LinkAttachmentRemoveInput; output: LinkAttachmentRemoveOutput }
+  machine_delete: { input: MachineDeleteInput; output: MachineDeleteOutput }
+  machine_list: { input: MachineListInput; output: MachineListOutput }
+  machine_report: { input: MachineReportInput; output: MachineReportOutput }
   memory_page_get: { input: MemoryPageGetInput; output: MemoryPageGetOutput }
   memory_page_set: { input: MemoryPageSetInput; output: MemoryPageSetOutput }
   message_delete: { input: MessageDeleteInput; output: MessageDeleteOutput }
@@ -3755,6 +3872,13 @@ export type Operations = {
   notification_keyword_set: { input: NotificationKeywordSetInput; output: NotificationKeywordSetOutput }
   notification_list: { input: NotificationListInput; output: NotificationListOutput }
   notification_update: { input: NotificationUpdateInput; output: NotificationUpdateOutput }
+  opportunity_get: { input: OpportunityGetInput; output: OpportunityGetOutput }
+  opportunity_list: { input: OpportunityListInput; output: OpportunityListOutput }
+  opportunity_promote: { input: OpportunityPromoteInput; output: OpportunityPromoteOutput }
+  opportunity_record: { input: OpportunityRecordInput; output: OpportunityRecordOutput }
+  opportunity_respond: { input: OpportunityRespondInput; output: OpportunityRespondOutput }
+  opportunity_teach: { input: OpportunityTeachInput; output: OpportunityTeachOutput }
+  opportunity_update: { input: OpportunityUpdateInput; output: OpportunityUpdateOutput }
   package_export: { input: PackageExportInput; output: PackageExportOutput }
   package_install: { input: PackageInstallInput; output: PackageInstallOutput }
   package_list: { input: PackageListInput; output: PackageListOutput }
