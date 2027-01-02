@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { AddAgent, type AddAgentProps } from './AddAgent'
+import { Hello } from './Hello'
 
 const computer = {
   id: 'h1',
@@ -164,6 +165,46 @@ describe('adding an agent', () => {
       webhookShape: 'call',
       startCall: { authHeader: 'Authorization', secret: 'shh' },
     })
+  })
+
+  it('asks about a start call from where the agent ran before', async () => {
+    const link = { url: 'https://workspace.test/connect/agent/abc', app: 'called', expiresAt: '2036-01-01T00:00:00Z' }
+    let kind = 'nothing'
+    let proven = false
+    const done = vi.fn()
+    const calls = serve({
+      agent_settings_get: () => settingsOf({ kind, inTouch: true, startCall: { help: 'Copy it there.', set: true, proven } }),
+      connection_list: { connections: [{ id: 'k1', version: 3, webhookShape: 'call', webhookUrl: 'https://old.test/run', startCall: { authHeader: 'authorization', headers: {} } }] },
+      connection_update: {},
+      agent_hello_ask: () => {
+        proven = false
+        return { agent: 'a1', conversationId: 'd1', messageId: 'm1' }
+      },
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+        <MemoryRouter>
+          <Hello added={{ accountId: 'a1', handle: 'otto', hello: null, link, missing: null, name: 'Otto', token: null }} onDone={done} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText(new RegExp(link.url))).toBeVisible()
+    expect(screen.queryByLabelText('Address to call')).toBeNull()
+    // It signed in and answered, and only the old address was called.
+    kind = 'app'
+    proven = true
+    const address = await screen.findByLabelText('Address to call', {}, { timeout: 4000 })
+    expect(address).toHaveValue('https://old.test/run')
+    expect(done).not.toHaveBeenCalled()
+    fireEvent.change(address, { target: { value: 'https://new.test/run' } })
+    fireEvent.change(screen.getByLabelText('Secret'), { target: { value: 'shh' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save start call' }))
+    expect(await screen.findByText(/Starting it/)).toBeVisible()
+    await waitFor(() => expect(calls.some((call) => call.op === 'agent_hello_ask')).toBe(true))
+    expect(calls.find((call) => call.op === 'connection_update')?.input).toMatchObject({ connectionId: 'k1', webhookUrl: 'https://new.test/run' })
+    expect(done).not.toHaveBeenCalled()
+    proven = true
+    await waitFor(() => expect(done).toHaveBeenCalledExactlyOnceWith('a1'), { timeout: 4000 })
   })
 
   it('hands the new agent over unsaid to when the page around it goes on from there', async () => {

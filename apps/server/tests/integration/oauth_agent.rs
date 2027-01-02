@@ -45,6 +45,33 @@ async fn hosted_client_can_sign_in_as_an_agent() {
     let inbox = tool(app, &access, &session, "inbox_list", json!({})).await;
     assert_eq!(inbox["outcome"], "ok", "{inbox}");
 
+    // Setup waits for the agent to sign in, and this is a sign-in too.
+    let pool = schema_pool(&database_url, &fixture.schema).await;
+    let (agent, workspace) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT actor_id, workspace_id FROM external_agent_connections WHERE id = $1::uuid",
+    )
+    .bind(&fixture.connection_id)
+    .fetch_one(&pool)
+    .await
+    .expect("Muse");
+    pool.close().await;
+    let (status, settings) = send(
+        app,
+        browser(
+            &fixture.cookie,
+            &fixture.csrf,
+            "POST",
+            &format!("/api/v2/w/{workspace}/ops/agent_settings_get"),
+            json!({ "agent": agent }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    let runs_on = &settings["value"]["runsOn"];
+    assert_eq!(runs_on["kind"], "app", "{settings}");
+    assert_eq!(runs_on["name"], "Muse", "{settings}");
+    assert_eq!(runs_on["inTouch"], true, "{settings}");
+
     // Disabling Muse cuts off the OAuth grant too.
     let (status, _) = send(
         app,

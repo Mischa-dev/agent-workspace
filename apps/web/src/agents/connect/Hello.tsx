@@ -50,10 +50,14 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
       setSince(Date.now())
     },
   })
-  const stage = helloStage(settings.data)
+  const reached = helloStage(settings.data)
   const [changing, setChanging] = useState(false)
   const startCall = settings.data?.runsOn?.startCall
-  const asksCall = Boolean(startCall) && (stage === 'calling' || changing)
+  // One moved here brings the address of where it ran before: ask about it
+  // once it has signed in, whatever the old address answered by then.
+  if (reached === 'signing_in' && startCall?.set && !changing) setChanging(true)
+  const asksCall = Boolean(startCall) && reached !== 'signing_in' && (reached === 'calling' || changing)
+  const stage = asksCall ? 'calling' : reached === 'done' && askAgain.isPending ? 'starting' : reached
   // One that was set before is changed, not added to.
   const connections = useQuery({ ...opQuery('connection_list', { account: added.accountId }, { workspaceId }), enabled: asksCall, retry: false })
   const told = useRef(false)
