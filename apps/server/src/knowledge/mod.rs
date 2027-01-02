@@ -37,7 +37,7 @@ use serde::Serialize;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::{access::Caller, error::AppError, ops::OpError};
+use crate::{access::Caller, error::AppError, ops::OpError, replies::asker::read_bound};
 
 pub const MAX_TOPIC: usize = 200;
 pub const MAX_BODY: usize = 20_000;
@@ -126,8 +126,9 @@ pub async fn standing(
 }
 
 /// What the caller may do with them, by [`standing`], held to what whoever
-/// asked it may do when it is a shared agent that acts within that, as it
-/// is in a DM (`access::holding::load_direct`).
+/// asked it may do when it is a shared agent, one with a role here or in a
+/// project that acts within that: what bounds the DMs it reads
+/// ([`read_bound`]).
 pub async fn standing_for(
     connection: &mut PgConnection,
     workspace: Uuid,
@@ -135,7 +136,7 @@ pub async fn standing_for(
     caller: &Caller,
 ) -> Result<Standing, OpError> {
     let own = standing(connection, workspace, owner, caller.account_id).await?;
-    let Some(asker) = held_to(connection, workspace, caller).await? else {
+    let Some(asker) = read_bound(connection, caller.account_id).await? else {
         return Ok(own);
     };
     let scope = crate::tenancy::widen_to_system(&mut *connection, "knowledge.readers")
@@ -149,30 +150,6 @@ pub async fn standing_for(
     Ok(Standing {
         manages: own.manages && theirs.manages,
         writes: own.writes && theirs.writes,
-    })
-}
-
-/// Who asked, when the caller's role holds it to what they may do.
-async fn held_to(
-    connection: &mut PgConnection,
-    workspace: Uuid,
-    caller: &Caller,
-) -> Result<Option<Uuid>, AppError> {
-    let asker = caller
-        .requested_by
-        .filter(|asker| *asker != caller.account_id);
-    Ok(match asker {
-        Some(_)
-            if crate::access::holding::within_requester_held(
-                connection,
-                caller.account_id,
-                workspace,
-            )
-            .await? =>
-        {
-            asker
-        }
-        _ => None,
     })
 }
 
@@ -358,7 +335,7 @@ pub async fn also_open(
     .bind(caller.account_id)
     .fetch_all(&mut *connection)
     .await?;
-    if let Some(asker) = held_to(connection, workspace, caller).await? {
+    if let Some(asker) = read_bound(connection, caller.account_id).await? {
         let scope = crate::tenancy::widen_to_system(&mut *connection, "knowledge.readers").await?;
         let theirs = sqlx::query_scalar::<_, Uuid>(
             "SELECT account FROM unnest($1::uuid[]) account \

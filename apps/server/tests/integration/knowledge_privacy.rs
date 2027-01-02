@@ -926,27 +926,54 @@ async fn a_shared_agent_opens_no_more_than_whoever_asked_it() {
     )
     .await;
     assert_eq!(body["outcome"], "ok", "{body}");
+    // By the role it has in one project alone, and then by the one it has in
+    // the workspace too: either makes it shared.
+    let shared = Uuid::now_v7();
     sqlx::query(
-        "UPDATE workspace_roles SET act_within_requester = true WHERE organization_id = $1",
+        "INSERT INTO workspace_roles (id, organization_id, key, built_in, base_role, name, \
+         description, permissions, act_within_requester) \
+         VALUES ($1, $2, 'shared', false, 'member', 'Shared', '', '{}', true)",
     )
+    .bind(shared)
     .bind(world.organization)
     .execute(world.pool())
     .await
-    .expect("held to whoever asks");
-    for (op, input) in [
-        ("knowledge_list", json!({"about": lena})),
+    .expect("a role held to whoever asks");
+    for (place, give) in [
         (
-            "knowledge_save",
-            json!({"about": lena, "topic": "Planted", "body": "x"}),
+            "a project",
+            "UPDATE project_memberships SET role_id = $1 WHERE actor_id = $2",
         ),
         (
-            "knowledge_forget",
-            json!({"about": lena, "everything": true}),
+            "the workspace",
+            "UPDATE organization_memberships SET role_id = $1 WHERE actor_id = $2",
         ),
     ] {
-        let body = as_caller(&world, asked_by(mara), op, input).await;
-        assert!(refused(&body), "{op} went through for Mara: {body}");
-        assert_absent(&body, &["Peanuts", "Health"]);
+        let given = sqlx::query(give)
+            .bind(shared)
+            .bind(rook)
+            .execute(world.pool())
+            .await
+            .expect("rook's role");
+        assert!(given.rows_affected() > 0, "rook has a role in {place}");
+        for (op, input) in [
+            ("knowledge_list", json!({"about": lena})),
+            (
+                "knowledge_save",
+                json!({"about": lena, "topic": "Planted", "body": "x"}),
+            ),
+            (
+                "knowledge_forget",
+                json!({"about": lena, "everything": true}),
+            ),
+        ] {
+            let body = as_caller(&world, asked_by(mara), op, input).await;
+            assert!(
+                refused(&body),
+                "held in {place}, {op} went through for Mara: {body}"
+            );
+            assert_absent(&body, &["Peanuts", "Health"]);
+        }
     }
     // Nor does it tell Mara whose notes it could open.
     let body = as_caller(&world, asked_by(mara), "knowledge_list", json!({})).await;
@@ -967,6 +994,99 @@ async fn a_shared_agent_opens_no_more_than_whoever_asked_it() {
     )
     .await;
     assert_eq!(body["outcome"], "ok", "{body}");
+    world.finish().await;
+}
+
+/// The same through an agent's own connection: what a call says it acts on
+/// (`context`, here a run of its own) says who asked.
+#[tokio::test]
+async fn a_shared_agent_on_someones_run_opens_what_they_may() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .agent("rook", "member")
+        .build("knowledge_run")
+        .await
+    else {
+        return;
+    };
+    let lena = world.people["lena"].actor;
+    let mara = world.people["mara"].actor;
+    let rook = &world.agents["rook"];
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": "Health", "body": "Peanuts"}),
+    )
+    .await);
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_reader_set",
+        json!({"readerId": rook.actor, "access": "write"}),
+    )
+    .await);
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(world.project("WORK"))
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("held to whoever asks");
+    let run = ok(as_agent(
+        &world,
+        rook,
+        "run_create",
+        json!({"spaceId": world.project("WORK"), "title": "Asked", "cause": {"kind": "manual"}}),
+    )
+    .await);
+    let run = run["run"]["runId"].as_str().expect("run").to_owned();
+    let asked_by = async |account: Uuid| {
+        sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+            .bind(&run)
+            .bind(account)
+            .execute(world.pool())
+            .await
+            .expect("who asked");
+    };
+    let context = json!({"runId": run});
+    asked_by(mara).await;
+    for (op, input) in [
+        ("knowledge_list", json!({"about": lena})),
+        // Its own notes may hold what Lena told it.
+        ("knowledge_list", json!({})),
+        (
+            "knowledge_save",
+            json!({"about": lena, "topic": "Planted", "body": "x", "clientRequestId": "run-1"}),
+        ),
+        (
+            "knowledge_forget",
+            json!({"about": lena, "everything": true, "clientRequestId": "run-2"}),
+        ),
+        (
+            "knowledge_reader_set",
+            json!({"readerId": mara, "access": "read", "clientRequestId": "run-3"}),
+        ),
+    ] {
+        let mut input = input;
+        input["context"] = context.clone();
+        let body = as_agent(&world, rook, op, input).await;
+        assert!(refused(&body), "{op} went through for Mara: {body}");
+        assert_absent(&body, &["Peanuts", "Health"]);
+    }
+    asked_by(lena).await;
+    let list = ok(as_agent(
+        &world,
+        rook,
+        "knowledge_list",
+        json!({"about": lena, "context": context}),
+    )
+    .await);
+    assert_eq!(topics(&list), ["Health"], "{list}");
     world.finish().await;
 }
 
