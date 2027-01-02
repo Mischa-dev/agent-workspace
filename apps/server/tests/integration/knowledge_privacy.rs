@@ -568,6 +568,22 @@ async fn nothing_an_admin_sets_up_or_asks_for_shows_a_note() {
         }
     }
 
+    // Nor on the page of the agent that wrote one, not even that it did.
+    for who in ["owner", "mara", "lena"] {
+        let activity = ok(as_person(
+            &world,
+            who,
+            "agent_activity_list",
+            json!({"agent": rook.actor.to_string()}),
+        )
+        .await);
+        assert!(activity["entries"].is_array(), "{activity}");
+        assert_absent(
+            &activity,
+            &[&secret, "knowledge", added["id"].as_str().expect("id")],
+        );
+    }
+
     // Nor in the workspace's export, which its owner runs and downloads.
     let started = ok(as_person(&world, "owner", "workspace_export_start", json!({})).await);
     // The owner's own guard holds that change too: they let it through by

@@ -20,6 +20,7 @@ mod access_tokens;
 mod accounts;
 mod acting_as;
 mod activity_log;
+mod agent_home;
 mod agent_interface;
 mod agent_join;
 mod agent_refs;

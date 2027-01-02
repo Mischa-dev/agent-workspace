@@ -22,6 +22,7 @@ import { WorkspaceMenu } from './WorkspaceMenu'
 
 const SidebarChats = lazyPart(() => loadShellLazy().then((module) => ({ default: module.SidebarChats })))
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
+const SidebarAgentHomes = lazy(() => import('../agent-home/SidebarAgentHomes'))
 
 /** How long the rows may still be arriving after a page opens. */
 const SETTLES_IN = 3000
@@ -169,6 +170,11 @@ export function Sidebar({
               thread={thread}
               user={user}
             />
+            {chatsOn && experience.moduleOn('agent_home') && experience.shows('talk.agent_homes') ? (
+              <Suspense fallback={null}>
+                <SidebarAgentHomes onNavigate={onNavigate} />
+              </Suspense>
+            ) : null}
             {chatsOn ? (
               <SidebarChats onNavigate={onNavigate} viewerId={user.actorId} />
             ) : null}

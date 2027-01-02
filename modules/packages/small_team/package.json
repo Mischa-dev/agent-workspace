@@ -13,6 +13,7 @@
         "off": [
           "code",
           "runs",
+          "agent_home",
           "knowledge"
         ]
       }
