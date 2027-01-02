@@ -1097,7 +1097,35 @@ pub async fn space_of(
     )
 }
 
-/// Who may answer an open request they can see: an account it names (for
+/// Whether an answer could start a run or set one going: then it is part of
+/// Runs, though requests themselves belong to Messages.
+fn about_a_run(row: &RequestRow) -> bool {
+    row.run_id.is_some() || row.answer_permission == "runs.approve"
+}
+
+/// Whether the account has Runs where the request lives: on there, and not
+/// turned off by its role.
+async fn has_runs(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &crate::access::Caller,
+    row: &RequestRow,
+) -> Result<bool, AppError> {
+    Ok(crate::access::check_locked(
+        transaction,
+        caller,
+        crate::access::Need {
+            permission: None,
+            module: Some("runs"),
+            writes: true,
+        },
+        scope_of(row),
+    )
+    .await?
+    .is_ok())
+}
+
+/// Who may answer an open request they can see (one about a run, only with
+/// Runs on for them): an account it names (for
 /// a sensitive one, only while it holds its permission); else a holder of
 /// one of the roles it names who has its permission; else, when it names
 /// nobody, anyone with its permission there. Never the account that raised
@@ -1108,6 +1136,9 @@ pub async fn may_answer(
     row: &RequestRow,
 ) -> Result<bool, AppError> {
     if row.status != "open" || row.raised_by_account_id == caller.account_id {
+        return Ok(false);
+    }
+    if about_a_run(row) && !has_runs(transaction, caller, row).await? {
         return Ok(false);
     }
     // Being asked by name still needs what answering it needs now: a

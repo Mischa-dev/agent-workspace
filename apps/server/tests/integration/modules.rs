@@ -383,6 +383,54 @@ async fn roles_narrow_modules_and_never_widen_them() {
         |title: &str| json!({"spaceId": work, "title": title, "audience": {"roles": ["owner"]}});
     let asked = tool(app, &bea_app, &session, "request_create", ask("Ship it?")).await;
     assert_eq!(asked["outcome"], "ok", "{asked}");
+    // She answers a question put to her by name, but not one whose answer
+    // would start a run or set one going.
+    let ask_bea = async |title: &str| {
+        let (status, asked) = setup
+            .browser
+            .op(
+                app,
+                "request_create",
+                json!({"projectId": work, "title": title, "options": [{"id": "approve", "label": "Yes"}],
+                       "audience": {"accounts": [bea]}}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{asked}");
+        asked["id"].as_str().expect("request").to_owned()
+    };
+    let answers = async |browser: &Browser, request: &str| {
+        browser
+            .op(
+                app,
+                "request_respond",
+                json!({"requestId": request, "optionId": "approve"}),
+            )
+            .await
+            .0
+    };
+    let question = ask_bea("Lunch?").await;
+    assert_eq!(answers(&bea_browser, &question).await, StatusCode::OK);
+    let approval = ask_bea("Start a run?").await;
+    sqlx::query(
+        "UPDATE requests SET kind = 'approval', answer_permission = 'runs.approve' \
+         WHERE id = $1::uuid",
+    )
+    .bind(&approval)
+    .execute(&setup.pool)
+    .await
+    .expect("as a sponsored run asks");
+    let (_, shown) = bea_browser
+        .op(app, "request_get", json!({"requestId": approval}))
+        .await;
+    assert_eq!(shown["mayAnswer"], false, "{shown}");
+    assert!(answers(&bea_browser, &approval).await.is_client_error());
+    let open = sqlx::query_scalar::<_, String>("SELECT status FROM requests WHERE id = $1::uuid")
+        .bind(&approval)
+        .fetch_one(&setup.pool)
+        .await
+        .expect("status");
+    assert_eq!(open, "open");
+
     let without_asking = strings(&member["permissions"])
         .into_iter()
         .filter(|key| key != "requests.raise")
