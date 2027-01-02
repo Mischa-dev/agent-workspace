@@ -71,7 +71,7 @@ export function HomePage() {
         </Banner>
       ) : null}
       {workspace ? <SetupCard organizationId={workspace.id} /> : null}
-      {workspace ? (
+      {workspace && experience.shows('workspace.app_panels') ? (
         <Suspense fallback={null}>
           <ModulePanelCards experience={experience} workspaceId={workspace.id} />
         </Suspense>

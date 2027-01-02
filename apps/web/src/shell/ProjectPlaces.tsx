@@ -76,7 +76,7 @@ export function ProjectPlaces({
       ))}
       <Suspense fallback={null}>
         <BuiltModuleRows onNavigate={onNavigate} project={project} />
-        <ModulePanelRows onNavigate={onNavigate} project={project} />
+        {experience.shows('workspace.app_panels') ? <ModulePanelRows onNavigate={onNavigate} project={project} /> : null}
         {experience.shows('area.tasks') ? <PinnedViews inside={inside} onNavigate={onNavigate} projectId={project.id} /> : null}
       </Suspense>
       {chat

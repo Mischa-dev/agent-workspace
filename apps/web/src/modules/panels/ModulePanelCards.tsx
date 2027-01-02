@@ -6,10 +6,10 @@ import './panels.css'
 
 /**
  * Connected modules' `home.card` panels (M1.14), one section each on Home.
- * Each is a layout part of its own, so a layout hides it like any section.
- * Nothing is drawn while the list loads or when there are none.
+ * Drawn only where the layout shows `workspace.app_panels`, and not while the
+ * list loads or when there are none.
  */
-export default function ModulePanelCards({ experience, workspaceId }: { experience: Pick<Experience, 'shows'>; workspaceId: string }) {
+export default function ModulePanelCards({ experience, workspaceId }: { experience: Pick<Experience, 'modules' | 'shows'>; workspaceId: string }) {
   const { panels } = useModulePanels('home.card', { workspaceId, experience })
   if (!panels.length) return null
   return (

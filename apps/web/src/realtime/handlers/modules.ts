@@ -4,7 +4,7 @@ import { opAnswers, opAnswersIn, payloadId, type Handler, type Touch } from './t
 // switched or archived elsewhere: the sidebar's module entries and Settings ›
 // Modules read the list (and an open module) again. A connected module
 // installed, re-read, approved or revoked: its list too, and the built list,
-// whose nav entries can point through it.
+// whose nav entries can point through it, and the panels it draws.
 
 // Only the workspace the module is in reads again; an event that doesn't
 // name one refreshes every workspace's answers.
@@ -17,7 +17,7 @@ const builtChanged: Handler = (event) => {
 
 const connectedChanged: Handler = (event) => {
   const workspaceId = payloadId(event, 'workspaceId', 'workspace_id')
-  return [answers('module_list', workspaceId), answers('connected_module_list', workspaceId)]
+  return [answers('module_list', workspaceId), answers('connected_module_list', workspaceId), answers('module_panel_list', workspaceId)]
 }
 
 export const moduleHandlers: Record<string, Handler> = {

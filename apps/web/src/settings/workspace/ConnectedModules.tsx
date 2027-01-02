@@ -28,6 +28,7 @@ import {
 
 import { PanelHost } from '../../modules/panels/PanelHost'
 import { useModulePanels, type PanelEntry } from '../../modules/panels/usePanels'
+import { AppPanelsSwitch } from './AppPanelsSwitch'
 import './modules.css'
 
 // M1.12: Settings › Features › Add-ons › Connected. Outside apps installed
@@ -39,7 +40,7 @@ type Connected = OpOutput<'connected_module_list'>['modules'][number]
 type Manifest = Pick<Connected, 'name' | 'description' | 'publisher' | 'version' | 'digest' | 'scopes' | 'kinds' | 'operations' | 'events' | 'panels' | 'frameOrigins'>
 type FileCheck = { checkedAt?: string; problems?: { path: string; message: string }[] }
 
-const LIST = ['connected_module_list'] as const satisfies readonly OpName[]
+const LIST = ['connected_module_list', 'module_panel_list'] as const satisfies readonly OpName[]
 
 function read<N extends OpName>(name: N, input: OpInput<N>, workspaceId: string) {
   return { queryKey: opKey(name, input, workspaceId), queryFn: (): Promise<OpOutput<N>> => callOp(name, input, { workspaceId }) }
@@ -134,81 +135,86 @@ export function ConnectedModules({ workspaceId }: { workspaceId: string }) {
     )
   else
     body = section(
-      <RowList>
-        {list.data.modules.map((module) => {
-          const check = (module.fileCheck ?? null) as FileCheck | null
-          const problems = check?.problems?.length ?? 0
-          return (
-            <Row
-              actions={
-                <span className="aw-row__metaline">
-                  {module.pending ? (
-                    <Button onClick={() => setReviewing(module)} size="sm">
-                      Review changes
-                    </Button>
-                  ) : module.state === 'pending' ? (
-                    <StatusChip tone="warning">Waiting for the app</StatusChip>
-                  ) : problems ? (
-                    <StatusChip tone="danger">{plural(problems, 'file problem')}</StatusChip>
-                  ) : null}
-                  <Menu
-                    items={[
-                      ...settingsPanels.panels
-                        .filter((panel) => panel.moduleId === module.moduleId)
-                        .map((panel) => ({
-                          label: `${panel.title}…`,
-                          icon: 'settings' as const,
-                          onSelect: () => window.requestAnimationFrame(() => setSettingUp(panel)),
-                        })),
-                      ...(module.pending
-                        ? [{ label: 'Review changes…', icon: 'checklist' as const, onSelect: () => window.requestAnimationFrame(() => setReviewing(module)) }]
-                        : []),
-                      {
-                        label: 'Check for changes',
-                        icon: 'retry' as const,
-                        onSelect: () =>
-                          refresh.mutate(
-                            { moduleId: module.moduleId },
-                            { onError: (error) => toastError(`Couldn’t check ${module.name} for changes`, error) },
-                          ),
-                      },
-                      // Files are checked once the app has its account; until then there is nothing to reach.
-                      ...(module.fileSource && module.state === 'active'
-                        ? [
-                            {
-                              label: 'Check its files',
-                              icon: 'check' as const,
-                              onSelect: () =>
-                                test.mutate(
-                                  { moduleId: module.moduleId },
-                                  { onError: (error) => toastError(`Couldn’t check ${module.name}’s files`, error) },
-                                ),
-                            },
-                          ]
-                        : []),
-                      { separator: true as const },
-                      {
-                        label: 'Disconnect…',
-                        icon: 'unlink' as const,
-                        danger: true,
-                        onSelect: () => window.requestAnimationFrame(() => setRevoking(module)),
-                      },
-                    ]}
-                    label={`${module.name} actions`}
-                    trigger={<IconButton icon="more" label={`${module.name} actions`} size="sm" />}
-                  />
-                </span>
-              }
-              key={module.moduleId}
-              leading={<Icon name="link" size={18} />}
-              meta={[module.description, module.publisher ? `By ${module.publisher}` : null, `Version ${module.version}`, host(module.baseUrl)]
-                .filter(Boolean)
-                .join(' · ')}
-              title={module.name}
-            />
-          )
-        })}
-      </RowList>,
+      <>
+        {list.data.modules.some((module) => module.panels.some((panel) => panel.slot === 'space.tab' || panel.slot === 'home.card')) ? (
+          <AppPanelsSwitch workspaceId={workspaceId} />
+        ) : null}
+        <RowList>
+          {list.data.modules.map((module) => {
+            const check = (module.fileCheck ?? null) as FileCheck | null
+            const problems = check?.problems?.length ?? 0
+            return (
+              <Row
+                actions={
+                  <span className="aw-row__metaline">
+                    {module.pending ? (
+                      <Button onClick={() => setReviewing(module)} size="sm">
+                        Review changes
+                      </Button>
+                    ) : module.state === 'pending' ? (
+                      <StatusChip tone="warning">Waiting for the app</StatusChip>
+                    ) : problems ? (
+                      <StatusChip tone="danger">{plural(problems, 'file problem')}</StatusChip>
+                    ) : null}
+                    <Menu
+                      items={[
+                        ...settingsPanels.panels
+                          .filter((panel) => panel.moduleId === module.moduleId)
+                          .map((panel) => ({
+                            label: `${panel.title}…`,
+                            icon: 'settings' as const,
+                            onSelect: () => window.requestAnimationFrame(() => setSettingUp(panel)),
+                          })),
+                        ...(module.pending
+                          ? [{ label: 'Review changes…', icon: 'checklist' as const, onSelect: () => window.requestAnimationFrame(() => setReviewing(module)) }]
+                          : []),
+                        {
+                          label: 'Check for changes',
+                          icon: 'retry' as const,
+                          onSelect: () =>
+                            refresh.mutate(
+                              { moduleId: module.moduleId },
+                              { onError: (error) => toastError(`Couldn’t check ${module.name} for changes`, error) },
+                            ),
+                        },
+                        // Files are checked once the app has its account; until then there is nothing to reach.
+                        ...(module.fileSource && module.state === 'active'
+                          ? [
+                              {
+                                label: 'Check its files',
+                                icon: 'check' as const,
+                                onSelect: () =>
+                                  test.mutate(
+                                    { moduleId: module.moduleId },
+                                    { onError: (error) => toastError(`Couldn’t check ${module.name}’s files`, error) },
+                                  ),
+                              },
+                            ]
+                          : []),
+                        { separator: true as const },
+                        {
+                          label: 'Disconnect…',
+                          icon: 'unlink' as const,
+                          danger: true,
+                          onSelect: () => window.requestAnimationFrame(() => setRevoking(module)),
+                        },
+                      ]}
+                      label={`${module.name} actions`}
+                      trigger={<IconButton icon="more" label={`${module.name} actions`} size="sm" />}
+                    />
+                  </span>
+                }
+                key={module.moduleId}
+                leading={<Icon name="link" size={18} />}
+                meta={[module.description, module.publisher ? `By ${module.publisher}` : null, `Version ${module.version}`, host(module.baseUrl)]
+                  .filter(Boolean)
+                  .join(' · ')}
+                title={module.name}
+              />
+            )
+          })}
+        </RowList>
+      </>,
       add,
     )
 

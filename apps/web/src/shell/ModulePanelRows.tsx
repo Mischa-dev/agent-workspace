@@ -5,9 +5,8 @@ import type { Project } from '../projects/types'
 import { SidebarLink } from './SidebarParts'
 
 // M1.14: a connected module's `space.tab` panels, one sidebar row each, in
-// every space where its app may draw. Each is a layout part of its own
-// (`panel.<module key>.<panel>`), so a layout or My view hides it like any
-// other row. Loaded after the shell.
+// every space where its app may draw and the layout shows
+// `workspace.app_panels`. Loaded after the shell.
 
 export default function ModulePanelRows({ onNavigate, project }: { onNavigate: () => void; project: Project }) {
   const experience = useProjectExperience(project.id)

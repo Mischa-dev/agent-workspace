@@ -228,7 +228,7 @@ describe('per-event handlers', () => {
     for (const type of ['module.created', 'module.updated', 'module.switched', 'module.removed']) {
       expect(ids(type)).toEqual(['op:module_list', 'op:module_get'])
     }
-    expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
+    expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list', 'op:module_panel_list'])
   })
 
   it('who new projects start with reads again in the workspace it changed in', () => {

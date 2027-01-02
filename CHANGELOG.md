@@ -20,6 +20,10 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **Connected apps can show their own panels.** An app connected under
+  Settings › Features › Add-ons can add tabs to each project's sidebar, cards
+  to Home and its own settings in its menu there. Tabs and cards are off until
+  someone turns on "Show tabs and cards from connected apps", beside the apps.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
