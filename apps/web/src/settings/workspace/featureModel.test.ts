@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { layoutShape } from '../../experience/registry'
-import { alsoOff, canEndLinks, featureParts, hiddenByLayout, layoutShowing, layoutWithPart, type ModuleView } from './featureModel'
+import { alsoOff, alsoOn, canEndLinks, featureParts, hiddenByLayout, layoutShowing, layoutWithPart, type ModuleView } from './featureModel'
 
 const module = (id: string, needs: string[] = [], on = true): ModuleView => ({ id, name: id, description: '', switchable: true, on, switchedOn: on, needs })
 
@@ -10,6 +10,15 @@ describe('features', () => {
     const modules = [module('projects'), module('collections', ['projects']), module('dashboards', ['collections']), module('sheets', ['projects'], false), module('inbox')]
     expect(alsoOff('projects', modules).map((entry) => entry.id)).toEqual(['collections', 'dashboards'])
     expect(alsoOff('inbox', modules)).toEqual([])
+  })
+
+  it('names everything off that a feature needs, also through another', () => {
+    const modules = [module('projects', [], false), module('collections', ['projects'], false), module('dashboards', ['collections'], false), module('inbox', [], false)]
+    expect(alsoOn('dashboards', modules).map((entry) => entry.id)).toEqual(['projects', 'collections'])
+    expect(alsoOn('inbox', modules)).toEqual([])
+    // Switched on already, and off only because Projects is.
+    modules[1].switchedOn = true
+    expect(alsoOn('dashboards', modules).map((entry) => entry.id)).toEqual(['projects'])
   })
 
   it('knows which features can have share links', () => {
@@ -32,10 +41,17 @@ describe('features', () => {
   })
 
   it('turning a feature on shows its place where the layout hid it, and changes no layout otherwise', () => {
-    expect(layoutShowing('sheets', null, [])).toBeNull()
+    expect(layoutShowing(['sheets'], null, [])).toBeNull()
     const hidden = layoutWithPart(null, [], 'area.sheets', false)
     expect(hiddenByLayout('sheets', layoutShape(hidden, []).visible)).toBe(true)
-    expect(layoutShape(layoutShowing('sheets', hidden, []), []).visible.has('area.sheets')).toBe(true)
+    expect(layoutShape(layoutShowing(['sheets'], hidden, []), []).visible.has('area.sheets')).toBe(true)
+  })
+
+  it('shows the places of several features in one layout', () => {
+    const hidden = layoutWithPart(layoutWithPart(null, [], 'area.sheets', false), [], 'area.milestones', false)
+    const both = layoutWithPart(hidden, [], 'area.collections', false)
+    const visible = layoutShape(layoutShowing(['sheets', 'collections'], both, []), []).visible
+    expect([visible.has('area.sheets'), visible.has('area.collections'), visible.has('area.milestones')]).toEqual([true, true, false])
   })
 
   it('lists a feature’s own place among its parts only while it is hidden', () => {

@@ -100,6 +100,9 @@ docker compose exec app agent-workspace-server bootstrap-admin \
   --organization-name "<workspace name>" --organization-slug <address>
 ```
 
+Its workspace starts the way the setup page's "Team" does: chat, tasks,
+pages, artifacts and agents. Settings › Features turns on the rest.
+
 ## Check it
 
 ```sh

@@ -694,6 +694,17 @@
               "string",
               "null"
             ]
+          },
+          "startCall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AppStartCall"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an app that only runs when it's called: the start call that does\nit. Left out for one that keeps itself running."
           }
         },
         "required": [
@@ -1038,6 +1049,36 @@
           "handle",
           "actAs",
           "paused"
+        ],
+        "type": "object"
+      },
+      "AppStartCall": {
+        "description": "The start call of an app that only runs when it's called.",
+        "properties": {
+          "help": {
+            "description": "Where the app shows the address and the key to call it with.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the last call didn't go through.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proven": {
+            "description": "Whether it answered its last hello after a call went through, and not\nbefore one: the call starts it. Known for as long as deliveries are\nkept.",
+            "type": "boolean"
+          },
+          "set": {
+            "description": "Whether one is set and on. Without one the agent hears nothing while\nit isn't running.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "help",
+          "set",
+          "proven"
         ],
         "type": "object"
       },
@@ -8230,7 +8271,7 @@
             ]
           },
           "requestedById": {
-            "description": "On whose request it was made, when an agent worked for someone\n(from the change set it belongs to, C1.34).",
+            "description": "On whose request it was made, when an agent worked for someone\n(from the change set it belongs to).",
             "type": [
               "string",
               "null"
@@ -150695,7 +150736,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -150886,7 +150927,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -154487,7 +154528,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -154678,7 +154719,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -177019,7 +177060,7 @@
         },
         "summary": "Withdraw a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "change"
       }
@@ -177715,7 +177756,7 @@
         },
         "summary": "Ask someone something",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "create"
       }
@@ -178101,7 +178142,7 @@
         },
         "summary": "Read a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "describe"
       }
@@ -178490,7 +178531,7 @@
         },
         "summary": "List requests",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "query"
       }
@@ -179108,7 +179149,7 @@
         },
         "summary": "Answer a request",
         "tags": [
-          "runs"
+          "messages"
         ],
         "x-operation-kind": "change"
       }
@@ -257173,7 +257214,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_shape_set": {
       "post": {
-        "description": "Give the workspace a shape: Friends (just chat), Team (everything), Just me and my agents, Documents, or Blank (chat only, nothing made). It turns modules on and off, sets the starting layout and its words, and adds starter channels and pages; it never deletes anything, and a module turned off is hidden, not removed. Pass preview: true to see what it would do first. Needs \"Manage modules\" where it acts.",
+        "description": "Give the workspace a shape: Team (chat, tasks, pages and agents), Just me and my agents (the same, for one person), Friends (just chat), Documents, or Blank (chat only, nothing made). It turns modules on and off, sets the starting layout and its words, and adds starter channels and pages; it never deletes anything, and a module turned off is hidden, not removed. Pass preview: true to see what it would do first. Needs \"Manage modules\" where it acts.",
         "operationId": "workspace_shape_set",
         "parameters": [
           {
