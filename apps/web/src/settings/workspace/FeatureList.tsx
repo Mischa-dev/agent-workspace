@@ -1,16 +1,35 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { callOp } from '../../api/ops'
+import { callOp, isVersionConflict } from '../../api/ops'
 import { queryKeys } from '../../api/queryKeys'
-import { toastError } from '../../app/mutations'
-import { layoutKeys, refreshLayouts, saveWorkspaceLayout, type WorkspaceLayoutView } from '../../experience/api'
+import { describeError, toastError } from '../../app/mutations'
+import { readWorkspaceLayout, refreshLayouts, writeWorkspaceLayout, type WorkspaceLayoutView } from '../../experience/api'
 import type { PartId } from '../../experience/parts'
-import { layoutShape, type Layout } from '../../experience/registry'
+import { layoutShape } from '../../experience/registry'
 import { ConfirmDialog, Switch, showToast } from '../../ui'
 import { alsoOff, canEndLinks, featureParts, hiddenByLayout, layoutShowing, layoutWithPart, type ModuleView } from './featureModel'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/**
+ * Show a feature's place where the workspace's layout puts it away. Worked
+ * out from the layout as it is now, not the one on screen, which may be older
+ * or still loading. When someone saves theirs in between, it starts again
+ * once from what they saved, so their change stays.
+ */
+async function showInLayout(organizationId: string, moduleId: string) {
+  for (let attempt = 0; ; attempt += 1) {
+    const now = await readWorkspaceLayout(organizationId)
+    const showing = now.capabilities.manageWorkspace ? layoutShowing(moduleId, now.layout, now.savedPresets) : null
+    if (!showing) return
+    try {
+      return await writeWorkspaceLayout(organizationId, showing, now.version)
+    } catch (error) {
+      if (attempt > 0 || !isVersionConflict(error)) throw error
+    }
+  }
+}
 
 /**
  * Every feature the workspace can switch, one switch each. Under a feature
@@ -35,19 +54,24 @@ export function FeatureList({
   const visible = layout ? layoutShape(layout.layout, layout.savedPresets).visible : null
   const canArrange = manage && (layout?.capabilities.manageWorkspace ?? false)
 
-  const saveLayout = async (next: Layout) => {
-    const response = await saveWorkspaceLayout(organizationId, next, layout?.version ?? 0)
-    queryClient.setQueryData(layoutKeys.workspace(organizationId), response)
-  }
   const change = useMutation({
     mutationFn: async ({ module, on }: { module: ModuleView; on: boolean }) => {
       const answer = await callOp('workspace_update', { projectId: 'workspace', modules: { [module.id]: on } }, { workspaceId: organizationId })
       // A feature you turn on shows up, also where the layout had put it away.
-      const showing = on && canArrange && layout ? layoutShowing(module.id, layout.layout, layout.savedPresets) : null
-      if (showing) await saveLayout(showing)
-      return answer
+      // That's a second save: if it fails, the feature is on all the same.
+      let notShown: unknown = null
+      if (on) await showInLayout(organizationId, module.id).catch((error: unknown) => (notShown = error))
+      return { answer, notShown }
     },
-    onSuccess: (answer, { module, on }) => {
+    onSuccess: ({ answer, notShown }, { module, on }) => {
+      if (notShown) {
+        showToast({
+          tone: 'danger',
+          title: `${module.name} is on, but projects may not show it yet`,
+          description: `${describeError(notShown).message} To show it, use “Choose what shows” under it, or the Layout tab.`,
+        })
+        return
+      }
       const ended = answer.linksEnded
       showToast({
         tone: 'success',
@@ -59,17 +83,19 @@ export function FeatureList({
       })
     },
     onError: (error) => toastError('The feature didn’t change', error),
-    onSettled: () => {
+    // Busy until the layouts are read again: the next change is made against them.
+    onSettled: async () => {
       setAsking(null)
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceModules(organizationId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projectLists })
       // What everyone sees follows from the layouts, which carry the modules,
       // and the sidebar and the command menu from each project's modulesOff.
-      void refreshLayouts(queryClient)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projectLists })
+      await refreshLayouts(queryClient)
     },
   })
   const arrange = useMutation({
-    mutationFn: ({ part, shown }: { part: PartId; shown: boolean }) => saveLayout(layoutWithPart(layout?.layout ?? null, layout?.savedPresets ?? [], part, shown)),
+    mutationFn: ({ part, shown }: { part: PartId; shown: boolean }) =>
+      writeWorkspaceLayout(organizationId, layoutWithPart(layout?.layout ?? null, layout?.savedPresets ?? [], part, shown), layout?.version ?? 0),
     onError: (error) => toastError('That didn’t change', error),
     onSettled: () => refreshLayouts(queryClient),
   })
