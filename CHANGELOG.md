@@ -15,6 +15,8 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Tasks don't need a repository to be ready.** In a project with no
+  repository, a task no longer counts as not ready for agents for lack of one.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made
