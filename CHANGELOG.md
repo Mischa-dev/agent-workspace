@@ -63,7 +63,8 @@ an open source licence.
 - **An agent's restarts aren't messages.** A Hermes agent no longer posts
   "shutting down" and "Gateway online" in its chats. What it was working on
   when it restarted comes back saying so, with Ask again, and what it had
-  half written is never taken for its answer. On newer Hermes its
+  half written is never taken for its answer. A message sent while it is
+  restarting waits until it is back. On newer Hermes its
   notes to whoever runs it (a plugin that couldn't update) stay in its log
   too. By hand: replace
   `sdks/adapters/hermes` on each Hermes host and restart its gateway.
