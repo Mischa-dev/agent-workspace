@@ -1934,7 +1934,7 @@ async fn module_switches_carry_across_to_their_table() {
         }
     };
     // Later migrations add switches of their own, such as a new module that
-    // starts off in every workspace there is (agent homes).
+    // starts off in every workspace there is (agent homes, opportunities).
     let (carried, started): (Vec<_>, Vec<_>) = installs()
         .await
         .into_iter()
@@ -1946,10 +1946,12 @@ async fn module_switches_carry_across_to_their_table() {
             ("whiteboards".to_owned(), "off".to_owned(), 3)
         ]
     );
-    assert!(
-        started.contains(&("agent_home".to_owned(), "off".to_owned(), 1)),
-        "{started:?}"
-    );
+    for module in ["agent_home", "opportunities"] {
+        assert!(
+            started.contains(&(module.to_owned(), "off".to_owned(), 1)),
+            "{module}: {started:?}"
+        );
+    }
     let mut connection = pool.acquire().await.expect("connection");
     let switches = agent_workspace_server::modules::state::switches(&mut connection, organization)
         .await

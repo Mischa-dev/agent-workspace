@@ -20,7 +20,8 @@
           "agents",
           "agent_home",
           "automations",
-          "suggestions"
+          "suggestions",
+          "opportunities"
         ]
       }
     },

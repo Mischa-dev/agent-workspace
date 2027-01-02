@@ -545,10 +545,19 @@ async fn a_held_agents_brief_says_only_what_its_asker_could_read() {
             "Yak in the secret space?",
             json!({"spaceId": world.project("SECRET")}),
         ),
+        (
+            "Xerus for the agent only?",
+            json!({"spaceId": world.project("WORK")}),
+        ),
         ("Open question?", json!({"spaceId": world.project("WORK")})),
     ] {
         question(&world, asker, rook, title, place).await;
     }
+    // As a suggestion about a private opportunity is.
+    sqlx::query("UPDATE requests SET only_addressed = true WHERE title LIKE 'Xerus%'")
+        .execute(world.pool())
+        .await
+        .expect("only those named");
     drain_events(&world.state).await;
     sqlx::query(
         "UPDATE workspace_roles SET act_within_requester = true WHERE id IN \
@@ -561,11 +570,11 @@ async fn a_held_agents_brief_says_only_what_its_asker_could_read() {
 
     // Unread, and then read but still unanswered.
     for when in ["unread", "read"] {
-        // By itself it is told of all three, so the next answer means something.
+        // By itself it is told of all four, so the next answer means something.
         let own = brief_by_token(&world, rook, None).await;
-        assert_eq!(own["from"]["notifications"], 3, "{when}: {own}");
+        assert_eq!(own["from"]["notifications"], 4, "{when}: {own}");
         let asked = brief_by_token(&world, rook, Some(vic)).await;
-        assert_absent(&asked, &["Zebra", "Yak", "trio"]);
+        assert_absent(&asked, &["Zebra", "Yak", "Xerus", "trio"]);
         assert_eq!(
             said(&asked),
             vec![line(

@@ -62,7 +62,7 @@ impl Operation for WorkspaceExportStart {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Export the workspace";
     const DESCRIPTION: &'static str = "Start writing the whole workspace to one archive: its \
-        spaces, conversations (never DMs or groups), tasks, pages with every version, records, \
+        spaces, conversations (never DMs or groups), tasks, shared opportunities, pages with every version, records, \
         files and settings, with a profile for each member. Secrets and connections are named, \
         never their values. It runs in the background; workspace_transfer_get shows when it's \
         ready and where only you can download it, for 7 days.";

@@ -2281,6 +2281,8 @@ pub async fn needing_you(
                {theirs}
                AND (request.conversation_id IS NULL
                     OR conversation_visible_to(request.conversation_id, $6))
+               AND (request.id IS NULL OR NOT request.only_addressed
+                    OR request_visible_to(request.id, $6))
                AND (request.run_id IS NULL OR run_visible_to(request.run_id, $6))))
         ORDER BY COALESCE(request.status = 'open', n.kind = '{waiting}') DESC,
                  n.surfaced_at DESC, n.id DESC

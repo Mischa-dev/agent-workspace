@@ -21,6 +21,12 @@ an open source licence.
   on what others finished for you since yesterday. Turn on "Daily brief, on
   Home" under Tasks in Settings › Features. Agents and standing jobs read the
   same brief with `daily_brief_get`, which answers only once it is on.
+- **Opportunities (off until you turn it on).** A feature for things that
+  might be worth doing and aren't tasks yet: agents and people note them, let
+  them wait, suggest them, and turn one into a task. **Teach** tells an agent
+  "I wish you'd brought this up". It is off in every workspace, old and new,
+  except a new one that starts with everything on: turn it on in Settings ›
+  Features.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello
@@ -64,6 +70,9 @@ an open source licence.
   Features, you pin an agent at the top of Messages and it opens as its own
   place: its chat, side chats, what it is doing and has done, and the views it
   adds. It is off to begin with, in workspaces that exist already too.
+  An agent that runs on a machine of its own can show it there too: what it
+  keeps running, what needs a look, and what it changed with how to undo it.
+  Only the agent and the people who manage it see that.
 - **Questions and approvals work with Runs off.** An agent can ask, and hand
   in work to be checked, wherever Messages is on. They were part of Runs, so a
   workspace that had Runs off refused them. In a role's permissions they are

@@ -28,7 +28,8 @@
           "agent_home",
           "inbox",
           "automations",
-          "suggestions"
+          "suggestions",
+          "opportunities"
         ]
       }
     },

@@ -23,7 +23,8 @@
           "code",
           "runs",
           "agent_home",
-          "automations"
+          "automations",
+          "opportunities"
         ]
       }
     }
