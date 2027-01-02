@@ -1,0 +1,28 @@
+// The app's settings, in one readable place instead of inside the project.
+PRODUCT_NAME = Workspace
+MARKETING_VERSION = 0.1
+CURRENT_PROJECT_VERSION = 1
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 6.0
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
+CLANG_ENABLE_MODULES = YES
+SWIFT_OPTIMIZATION_LEVEL[config=Debug] = -Onone
+SWIFT_COMPILATION_MODE[config=Release] = wholemodule
+ONLY_ACTIVE_ARCH[config=Debug] = YES
+ENABLE_TESTABILITY[config=Debug] = YES
+VALIDATE_PRODUCT[config=Release] = YES
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+// A simulator needs no Apple account.
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
+
+// To run it on your own iPhone or iPad, make a file called Local.xcconfig here
+// with one line, DEVELOPMENT_TEAM = <your team's id> (README.md). Git ignores it.
+#include? "Local.xcconfig"
+
+// An app's id is taken by the first team that uses it, so each team gets its own.
+APP_ID = app.agentworkspace.ios$(DEVELOPMENT_TEAM)

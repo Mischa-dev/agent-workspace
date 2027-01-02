@@ -1,0 +1,25 @@
+/* A page inside the iPhone and iPad app (apps/ios), which marks the page as it
+   loads. The app has its own way around, so ours would only be a second one. */
+
+:root[data-in-app] :is(.aw-sidebar, .aw-phonetabs, .aw-mobilebar, .aw-convhead__back) {
+  display: none;
+}
+
+:root[data-in-app] .aw-shell {
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--content-bg);
+}
+
+:root[data-in-app] .aw-main {
+  --aw-sticky-top: 0px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@media (min-width: 1120px) {
+  :root[data-in-app] .aw-shell[data-has-context="true"] {
+    grid-template-columns: minmax(0, 1fr) var(--shell-panel);
+  }
+}

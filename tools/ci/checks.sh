@@ -341,6 +341,8 @@ if has rust && runs lint; then
   step "agentos-nyx tests" python3 -m unittest discover -s integrations/agentos-nyx -p 'test_*.py'
   step "runner SDK tests (Python)" python3 -m unittest discover -s sdks/runner-python/tests -t sdks/runner-python
   step "Hermes plugin tests" python3 -m unittest discover -s sdks/adapters/hermes/tests -p 'test_*.py'
+  # The iPhone and iPad app reads a few operations: one it uses can't go quietly.
+  step "the phone app's API types" python3 apps/ios/tools/generate_api.py --check
   step "computer link tests" python3 -m unittest discover -s packages/computer-link/tests -t packages/computer-link
 fi
 # The pinned Node and the web dependencies, for the web checks and the browser

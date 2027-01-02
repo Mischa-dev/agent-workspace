@@ -1,0 +1,94 @@
+{
+  "operations": {
+    "conversation_get": {
+      "send": ["conversationId", "cursor", "limit"],
+      "read": ["conversation", "messages", "nextCursor", "unreadCount"]
+    },
+    "conversation_list": {
+      "send": ["kind", "limit", "projectId", "unreadOnly"],
+      "read": ["conversations"]
+    },
+    "conversation_mark_read": {
+      "send": ["conversationId", "upToSequence"],
+      "read": ["unreadCount"]
+    },
+    "doc_list": {
+      "send": ["spaceId", "folderId"],
+      "read": ["entries"]
+    },
+    "message_react": {
+      "send": ["messageId", "emoji", "reacted"],
+      "read": ["changed"]
+    },
+    "message_send": {
+      "send": ["conversationId", "content", "replyToMessageId"],
+      "read": ["messageId"]
+    },
+    "people_search": {
+      "send": ["query", "projectId", "limit"],
+      "read": ["people"]
+    },
+    "quick_search": {
+      "send": ["q", "limit"],
+      "read": ["hits"]
+    },
+    "space_list": {
+      "send": [],
+      "read": ["spaces"]
+    },
+    "task_comment_create": {
+      "send": ["taskId", "content"],
+      "read": ["resultId"]
+    },
+    "task_create": {
+      "send": ["projectId", "title", "description", "assignee", "priority"],
+      "read": ["workItemId"]
+    },
+    "task_get": {
+      "send": ["taskId"],
+      "read": ["task", "comments", "dueDate", "claimedBy", "subtasks"]
+    },
+    "task_list": {
+      "send": ["assignee", "projectId", "includeDone", "limit", "cursor"],
+      "read": ["tasks", "nextCursor", "total"]
+    },
+    "task_update": {
+      "send": ["taskId", "expectedVersion", "status", "assignee", "priority"],
+      "read": ["version"]
+    },
+    "thread_start": {
+      "send": ["conversationId", "fromMessageId"],
+      "read": ["id"]
+    },
+    "workflow_get": {
+      "send": ["projectId"],
+      "read": ["statuses"]
+    }
+  },
+  "types": {
+    "AcceptanceCriterionProjection": ["id", "text", "completed"],
+    "AssigneeProjection": ["actorId", "displayName"],
+    "BlockedProjection": ["reason"],
+    "ClaimValue": ["claimedBy"],
+    "CommentItem": ["id", "at", "author", "text"],
+    "ConversationDetail": ["id", "kind", "name", "projectId", "parent", "status"],
+    "ConversationSummary": ["id", "kind", "name", "projectId", "projectName", "lastMessage", "unreadCount", "muted", "parentName"],
+    "DocEntry": ["id", "kind", "title"],
+    "FileSummary": ["fileId", "name", "contentType", "width", "height"],
+    "LastMessage": ["at", "author", "text", "removed"],
+    "MessageContent": ["version", "nodes"],
+    "MessageItem": ["id", "at", "author", "authorId", "sequence", "text", "replyTo", "reactions", "threads", "attachments", "removed", "editedAt"],
+    "MessageNode": ["type", "text", "actorId"],
+    "ParentRef": ["id", "name"],
+    "PersonFound": ["id", "name", "handle", "kind"],
+    "QuickHit": ["id", "kind", "title", "detail", "snippet", "path"],
+    "ReactionSummary": ["emoji", "count", "byYou"],
+    "ReplyQuote": ["author", "text"],
+    "SpaceView": ["id", "name", "kind", "archived"],
+    "StatusProjection": ["name", "semanticCategory"],
+    "TaskSummary": ["id", "key", "title", "status", "statusGroup", "priority", "project", "assignee", "blocked", "dueDate", "overdue"],
+    "ThreadRef": ["id", "name", "status"],
+    "WorkItemProjection": ["id", "key", "title", "description", "descriptionTruncated", "status", "priority", "projectId", "assignee", "blocked", "acceptanceCriteria", "version", "canonicalUrl"],
+    "WorkflowStatus": ["id", "name", "category"]
+  }
+}
