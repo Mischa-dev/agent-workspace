@@ -673,6 +673,13 @@
       "default": true
     },
     {
+      "id": "home.brief",
+      "group": "workspace",
+      "label": "Daily brief, on Home",
+      "description": "Home opens on the few things that matter today, each with why, and what was finished for you since yesterday.",
+      "default": false
+    },
+    {
       "id": "home.handover",
       "group": "workspace",
       "label": "Hand over work, on Home",

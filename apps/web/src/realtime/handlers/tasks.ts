@@ -3,7 +3,7 @@ import type { Query } from '@tanstack/react-query'
 import { aiKeys } from '../../ai/keys'
 import { queryKeys } from '../../api/queryKeys'
 import { TASK_EVENTS } from '../workItemEvent'
-import { dashboards, myWork, payloadId, references, thing, treesHolding, opAnswers, waitingTasks, type Handler } from './touches'
+import { dailyBrief, dashboards, myWork, payloadId, references, thing, treesHolding, opAnswers, waitingTasks, type Handler } from './touches'
 
 // Tasks' events. A changed task is patched into lists, boards and its detail
 // in place (workItemPatches.ts); these are the other places that show it.
@@ -34,6 +34,7 @@ const workItemUpdated: Handler = (event) => {
     // An assignment, a claim, a blocker or a move on stamps the task's wake-ups.
     { id: `task-wakes:${workItemId}`, filters: { queryKey: queryKeys.workItemWakes(projectId, workItemId) } },
     myWork,
+    dailyBrief,
     waitingTasks,
     dashboards,
     // A parent's overview counts the tasks of the projects inside it.

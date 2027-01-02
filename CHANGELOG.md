@@ -21,6 +21,12 @@ an open source licence.
   note deletes it (a database backup keeps it until the backup itself goes).
   It is off in every workspace you already have: turn on **Private notes** in
   Settings › Features.
+- **A daily brief on Home, off until you turn it on.** Home can open on the
+  few things that matter today, the one to start with first and each with why
+  (who waits on you, what broke, what is late, what holds other work up), and
+  on what others finished for you since yesterday. Turn on "Daily brief, on
+  Home" under Tasks in Settings › Features. Agents and standing jobs read the
+  same brief with `daily_brief_get`, which answers only once it is on.
 - **Opportunities (off until you turn it on).** A feature for things that
   might be worth doing and aren't tasks yet: agents and people note them, let
   them wait, suggest them, and turn one into a task. **Teach** tells an agent

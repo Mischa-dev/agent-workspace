@@ -160,6 +160,14 @@ export type BlockedAccount = { accountId: string; blockedAt: string; name?: stri
 
 export type BlockedProjection = { blockedAt: string; blockedByActorId: string; reason: string }
 
+export type BriefAccount = { id: string; kind: string; name: string }
+
+export type BriefLine = { at?: string | null; by?: BriefAccount | null; href: string; notificationId?: string | null; notificationKind?: string | null; reason: string; space: string; taskId?: string | null; taskKey?: string | null; title: string; why: BriefWhy }
+
+export type BriefSources = { notifications: number; spaces: number; tasks: number }
+
+export type BriefWhy = ("due_today" | "due_tomorrow") | "waiting" | "failed" | "overdue" | "holds_up" | "review" | "message" | "assigned" | "started" | "stuck"
+
 export type BrowsedChannel = { autoJoin: boolean; id: string; joined: boolean; memberCount: number; name: string; private: boolean; topic?: string | null }
 
 export type BudgetMeter = { id: string; name: string; unit: string }
@@ -381,6 +389,8 @@ export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "g
 export type FilterWrite = { field: string; op: FieldOp; values?: string[] }
 
 export type FinishOn = "live" | "merge" | "off"
+
+export type FinishedTask = { at: string; by: BriefAccount; href: string; space: string; taskId: string; taskKey: string; title: string }
 
 export type FirstLookView = { accountId: string; name: string }
 
@@ -1837,6 +1847,10 @@ export type CycleListOutput = { cycles: Cycle[]; settings: Settings }
 export type CycleSetInput = { cycle?: string | null; enabled?: boolean | null; expectedVersion?: number | null; lengthDays?: number | null; name?: string | null; rollOver?: boolean | null; spaceId: string; startsOnWeekday?: number | null; upcoming?: number | null }
 
 export type CycleSetOutput = { cycles: Cycle[]; settings: Settings }
+
+export type DailyBriefGetInput = { limit?: number | null; spaceId?: string | null; timeZone?: string | null }
+
+export type DailyBriefGetOutput = { date: string; finished: FinishedTask[]; finishedTotal: number; from: BriefSources; lines: BriefLine[]; more: number }
 
 export type DashboardCreateInput = { description?: string | null; name: string; shared?: boolean | null; spaceId: string; tiles?: TileInput[] }
 
@@ -3741,6 +3755,7 @@ export type Operations = {
   custom_emoji_update: { input: CustomEmojiUpdateInput; output: CustomEmojiUpdateOutput }
   cycle_list: { input: CycleListInput; output: CycleListOutput }
   cycle_set: { input: CycleSetInput; output: CycleSetOutput }
+  daily_brief_get: { input: DailyBriefGetInput; output: DailyBriefGetOutput }
   dashboard_create: { input: DashboardCreateInput; output: DashboardCreateOutput }
   dashboard_delete: { input: DashboardDeleteInput; output: DashboardDeleteOutput }
   dashboard_get: { input: DashboardGetInput; output: DashboardGetOutput }

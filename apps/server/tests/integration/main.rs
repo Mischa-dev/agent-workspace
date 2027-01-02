@@ -68,6 +68,7 @@ mod awd351_connect_agents;
 mod awd363_who_can_answer;
 mod awd365_team;
 mod awd370_artifacts_kept_migration;
+mod awd401_daily_brief;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;
