@@ -18,7 +18,7 @@
 //! `temporarily_unavailable` 503); the body is the result as the tool wrote
 //! it, so a script reads the same JSON an agent does.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     Json, Router,
@@ -449,6 +449,49 @@ fn merge_identical(components: &mut Map<String, Value>, others: &mut [&mut Map<S
     }
 }
 
+/// A result whose `ok` value is a schema already written under a name of
+/// its own (`task_get`'s task, the one a list holds) references it rather
+/// than repeating it, which keeps the document small as operations are
+/// added.
+fn share_ok_values<'a>(
+    components: &mut Map<String, Value>,
+    results: impl Iterator<Item = &'a String>,
+) {
+    let results = results.cloned().collect::<BTreeSet<_>>();
+    let mut named: BTreeMap<String, String> = BTreeMap::new();
+    for (name, schema) in components.iter() {
+        if results.contains(name) {
+            continue;
+        }
+        let raw = serde_json::to_string(schema).unwrap_or_default();
+        named.entry(raw).or_insert_with(|| name.clone());
+    }
+    for name in &results {
+        let Some(branches) = components
+            .get_mut(name)
+            .and_then(|result| result.get_mut("oneOf"))
+            .and_then(Value::as_array_mut)
+        else {
+            continue;
+        };
+        for branch in branches {
+            let Some(value) = branch
+                .get_mut("properties")
+                .and_then(|properties| properties.get_mut("value"))
+            else {
+                continue;
+            };
+            if value.get("$ref").is_some() {
+                continue;
+            }
+            let raw = serde_json::to_string(value).unwrap_or_default();
+            if let Some(shared) = named.get(&raw) {
+                *value = json!({ "$ref": format!("#/components/schemas/{shared}") });
+            }
+        }
+    }
+}
+
 /// An operation's result is the envelope: its `ok` branch, the refusal
 /// branch every operation shares (its `outcome` names which refusal), and
 /// for a long operation the `started` branch. Each branch but `ok` is
@@ -849,6 +892,7 @@ pub(crate) fn document() -> Value {
         slim(schema);
     }
     merge_identical(&mut components, &mut [&mut paths, &mut refusals]);
+    share_ok_values(&mut components, results.values());
     let mut document = json!({
         "openapi": "3.1.0",
         "info": {
