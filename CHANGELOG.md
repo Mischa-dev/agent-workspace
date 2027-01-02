@@ -15,10 +15,12 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
-- **Two new looks, and a new Paper.** Settings › Account › Appearance offers
-  Workroom (a bright room in a dark frame) and Ledger (small type, close rows),
-  and Paper now has black ink, serif titles and no boxes. Anyone using Paper
-  sees the new one. The default stays Quiet.
+- **A daily brief on Home, off until you turn it on.** Home can open on the
+  few things that matter today, the one to start with first and each with why
+  (who waits on you, what broke, what is late, what holds other work up), and
+  on what others finished for you since yesterday. Turn on "Daily brief, on
+  Home" under Tasks in Settings › Features. Agents and standing jobs read the
+  same brief with `daily_brief_get`, which answers only once it is on.
 - **Opportunities (off until you turn it on).** A feature for things that
   might be worth doing and aren't tasks yet: agents and people note them, let
   them wait, suggest them, and turn one into a task. **Teach** tells an agent
@@ -45,6 +47,10 @@ an open source licence.
   it in `aw_database_connections_discarded_total`.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
+- **Two new looks, and a new Paper.** Settings › Account › Appearance offers
+  Workroom (a bright room in a dark frame) and Ledger (small type, close rows),
+  and Paper now has black ink, serif titles and no boxes. Anyone using Paper
+  sees the new one. The default stays Quiet.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
   task description no longer jumps the page and hides Save.
 - **One Features page.** Settings › Modules and Settings › Layout are now one

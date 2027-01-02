@@ -626,8 +626,17 @@ fn effective(inputs: &Inputs<'_>) -> Effective {
     Effective {
         source,
         layout_hidden: parts().filter(|id| !shape.visible.contains(id)).collect(),
-        hidden: parts()
-            .filter(|id| mine.contains(id) || (!inputs.show_hidden && !shape.visible.contains(id)))
+        // "Show hidden parts" shows what the layout hides. A part that is off
+        // until a layout turns it on isn't hidden, it is off.
+        hidden: registry()
+            .parts
+            .iter()
+            .filter(|part| {
+                let id = part.id.as_str();
+                mine.contains(id)
+                    || (!shape.visible.contains(id) && !(inputs.show_hidden && part.default))
+            })
+            .map(|part| part.id.as_str())
             .collect(),
         hidden_modules: shape
             .hidden_modules
@@ -1149,6 +1158,39 @@ async fn workspace_view(
             manage_workspace: manager,
         },
     })
+}
+
+/// Whether a part that is off by default has been turned on in a workspace:
+/// by its layout, or by the preset `account`'s role starts people with.
+///
+/// Layouts are visual, never access, and this isn't a check of who may see
+/// what: it is the on switch of a feature, so that one nobody turned on does
+/// nothing at all, for a page or for an agent. Whoever reads through the
+/// feature is still held to their own access. What someone hides for
+/// themselves ("Your view") doesn't turn it off.
+pub(crate) async fn turned_on(
+    connection: &mut PgConnection,
+    workspace_id: Uuid,
+    account: Uuid,
+    part: &str,
+) -> Result<bool, AppError> {
+    let stored = Stored::load(connection, workspace_id, None, account).await?;
+    let role = match workspace_role(connection, account, workspace_id).await {
+        Ok(access) => access.role_layout,
+        Err(AppError::NotFound(_)) => None,
+        Err(error) => return Err(error),
+    };
+    let mut also = stored.saved_ids();
+    also.extend(role.as_deref().and_then(|role| Uuid::parse_str(role).ok()));
+    let saved = saved_presets(connection, workspace_id, &also).await?;
+    let everyone = stored
+        .workspace
+        .as_ref()
+        .map_or_else(Shape::everything, |layout| Shape::layout(layout, &saved));
+    let theirs = role
+        .as_deref()
+        .and_then(|preset| Shape::preset(preset, &saved));
+    Ok(everyone.visible.contains(part) || theirs.is_some_and(|shape| shape.visible.contains(part)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1928,30 +1970,52 @@ mod tests {
         }
     }
 
-    #[test]
-    fn software_team_shows_everything_and_nothing_chosen_does_too() {
-        // Parts that are off until someone turns them on, by name: a new one
-        // is a choice, never a slip.
-        let off = registry()
+    /// The parts nobody sees until a layout turns them on.
+    fn off_by_default() -> Vec<&'static str> {
+        registry()
             .parts
             .iter()
             .filter(|part| !part.default)
             .map(|part| part.id.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(off, ["workspace.app_panels"]);
+            .collect()
+    }
+
+    #[test]
+    fn software_team_shows_everything_on_by_default_and_nothing_chosen_does_too() {
+        // By name: a new one is a choice, never a slip.
+        assert_eq!(off_by_default(), ["home.brief", "workspace.app_panels"]);
         let everything = Shape::everything();
-        assert_eq!(everything.visible.len() + off.len(), registry().parts.len());
+        let on = registry().parts.len() - off_by_default().len();
+        assert_eq!(everything.visible.len(), on);
         let software = builtin("software_team")
             .map(Shape::builtin)
             .expect("software_team");
         assert_eq!(software.visible, everything.visible);
         let effective = effective(&inputs(&[], &[]));
         assert_eq!(effective.source, LayoutSource::Default);
-        assert!(effective.hidden == off && effective.preset.is_none());
-        // Turned on in a layout, it shows.
-        let mut on = Layout::preset("software_team");
-        on.changes.insert(off[0].to_owned(), true);
-        assert!(Shape::layout(&on, &[]).shows(off[0]));
+        assert_eq!(effective.hidden, off_by_default());
+        assert!(effective.preset.is_none());
+    }
+
+    #[test]
+    fn a_part_that_is_off_by_default_shows_once_a_layout_turns_it_on() {
+        for preset in &registry().presets {
+            let shape = Shape::builtin(preset);
+            for part in off_by_default() {
+                assert!(!shape.visible.contains(part), "{}: {part}", preset.id);
+            }
+        }
+        let mut layout = Layout::preset("software_team".to_owned());
+        for part in off_by_default() {
+            layout.changes.insert(part.to_owned(), true);
+        }
+        let mut chosen = inputs(&[], &[]);
+        chosen.project = Some(&layout);
+        assert!(effective(&chosen).hidden.is_empty());
+        // Showing what a layout hides doesn't turn it on.
+        let mut owner = inputs(&[], &[]);
+        owner.show_hidden = true;
+        assert_eq!(effective(&owner).hidden, off_by_default());
     }
 
     /// The layout new workspaces start with hides details, never a module's
@@ -2027,7 +2091,10 @@ mod tests {
         assert!(!plain.layout_hidden.contains(&"area.tasks"));
         chosen.show_hidden = true;
         let showing = effective(&chosen);
-        assert_eq!(hidden(&showing), BTreeSet::from(["area.tasks"]));
+        assert_eq!(
+            hidden(&showing),
+            BTreeSet::from(["area.tasks", "home.brief", "workspace.app_panels"])
+        );
         assert!(showing.layout_hidden.contains(&"area.runs") && showing.showing_hidden);
     }
 

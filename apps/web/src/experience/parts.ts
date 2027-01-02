@@ -92,6 +92,7 @@ export const PART_IDS = [
   'tech.run_files',
   'tech.ids',
   'thing.activity',
+  'home.brief',
   'home.handover',
   'home.working_now',
   'home.capacity',
