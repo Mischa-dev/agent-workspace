@@ -25,7 +25,7 @@ use crate::{
     addresses::{self, Addresses, Target},
     error::AppError,
     modules::state::ProjectModules,
-    notifications::{self, ListFilter, NotificationView, View, kind},
+    notifications::{self, NotificationView, kind},
     ops::Operation,
     spaces::DIRECT,
     work_item_planning::HAS_OPEN_BLOCKER,
@@ -138,7 +138,8 @@ pub struct FinishedTask {
 pub struct BriefSources {
     /// Your open tasks.
     pub tasks: usize,
-    /// What needs you in your inbox: unread, or a question not answered yet.
+    /// What needs you in your inbox: unread, or a question not answered yet
+    /// (at most 300).
     pub notifications: usize,
     /// The spaces it looked in.
     pub spaces: usize,
@@ -157,19 +158,27 @@ pub(crate) struct Ask<'a> {
 
 pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyBrief, AppError> {
     let pool = &state.pool;
-    let modules = {
+    let (requester, spaces, modules) = {
         let mut connection = crate::db::scoped_tx(pool).await?;
-        ProjectModules::load(&mut connection, ask.reader, ask.spaces).await?
+        // An agent held to its requester says only what they could read.
+        let requester = crate::replies::asker::read_bound(&mut connection, ask.reader).await?;
+        let spaces = match requester {
+            Some(requester) => reached_by(&mut connection, requester, ask.spaces).await?,
+            None => ask.spaces.to_vec(),
+        };
+        let modules = ProjectModules::load(&mut connection, ask.reader, &spaces).await?;
+        connection.commit().await?;
+        (requester, spaces, modules)
     };
     // Each part reads only where its module is on, as the page it comes
     // from does (AWD-75).
     let task_spaces = crate::search::projects_showing_tasks(
         pool,
         ask.reader,
-        &modules.with(ask.spaces, crate::work_items::ops::reads::MyWorkGet::MODULE),
+        &modules.with(&spaces, crate::work_items::ops::reads::MyWorkGet::MODULE),
     )
     .await?;
-    let inbox_spaces = modules.keep(ask.spaces, |on, _| {
+    let inbox_spaces = modules.keep(&spaces, |on, _| {
         on.contains(crate::notifications::views::InboxViewList::MODULE)
     });
     let zone = match ask.time_zone {
@@ -179,13 +188,22 @@ pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyB
     let today = ask.now.with_timezone(&zone).date_naive();
 
     let tasks = open_tasks(pool, ask.reader, &task_spaces).await?;
-    let notices = needing_you(state, ask.reader, &inbox_spaces).await?;
+    let mut notices = notifications::needing_you(
+        pool,
+        Addresses::of(state),
+        ask.reader,
+        &inbox_spaces,
+        requester,
+    )
+    .await?;
+    // Newest first, which is how the lines are placed among their kind.
+    notices.sort_by(|left, right| right.at.cmp(&left.at));
     let (finished, finished_total) =
         finished_since(state, ask.reader, &task_spaces, yesterday(zone, today)).await?;
     let from = BriefSources {
         tasks: tasks.len(),
         notifications: notices.len(),
-        spaces: ask.spaces.iter().filter(|space| **space != DIRECT).count(),
+        spaces: spaces.iter().filter(|space| **space != DIRECT).count(),
     };
 
     let lines = lines(state, tasks, notices, today);
@@ -203,6 +221,25 @@ pub(crate) async fn daily_brief(state: &AppState, ask: Ask<'_>) -> Result<DailyB
         finished_total,
         from,
     })
+}
+
+/// Of `spaces`, those `account` reaches too. DMs and groups stay: each is
+/// checked by itself.
+async fn reached_by(
+    connection: &mut sqlx::PgConnection,
+    account: Uuid,
+    spaces: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(
+        r#"
+        SELECT space FROM unnest($2::uuid[]) space
+        WHERE space = direct_scope_id() OR actor_can_access_project($1, NULL, space)
+        "#,
+    )
+    .bind(account)
+    .bind(spaces)
+    .fetch_all(connection)
+    .await?)
 }
 
 /// The time zone on the reader's profile, or UTC.
@@ -307,38 +344,6 @@ async fn open_tasks(
     .bind(MAX_TASKS)
     .fetch_all(crate::db::scoped(pool))
     .await?)
-}
-
-/// What in the reader's inbox asks something of them, newest first: what is
-/// unread, and questions they have read but nobody has answered.
-async fn needing_you(
-    state: &AppState,
-    reader: Uuid,
-    spaces: &[Uuid],
-) -> Result<Vec<NotificationView>, AppError> {
-    let page = notifications::list(
-        &state.pool,
-        Addresses::of(state),
-        reader,
-        &ListFilter {
-            view: View::Unread,
-            within: Some(spaces.to_vec()),
-            limit: notifications::MAX_PAGE_SIZE,
-            ..ListFilter::default()
-        },
-    )
-    .await?;
-    let waiting =
-        notifications::read_and_unanswered(&state.pool, Addresses::of(state), reader, spaces)
-            .await?;
-    let mut notices: Vec<_> = page
-        .notifications
-        .into_iter()
-        .filter(|notice| notice.attention == notifications::Attention::NeedsYou)
-        .chain(waiting)
-        .collect();
-    notices.sort_by(|left, right| right.at.cmp(&left.at));
-    Ok(notices)
 }
 
 #[derive(FromRow)]

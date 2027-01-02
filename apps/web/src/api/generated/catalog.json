@@ -2228,7 +2228,7 @@
     "idempotent": false,
     "kind": "describe",
     "long": false,
-    "module": "workspace",
+    "module": "tasks",
     "name": "daily_brief_get",
     "permission": null,
     "preview": false,

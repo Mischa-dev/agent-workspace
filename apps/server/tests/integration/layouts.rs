@@ -279,8 +279,10 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
     .await;
     assert_eq!(status, StatusCode::OK, "{mine}");
     let owner_view = get(app, owner, &project_layout).await;
-    assert!(
-        strings(&owner_view["effective"]["hidden"]).is_empty(),
+    // What nobody turned on stays off: it isn't hidden.
+    assert_eq!(
+        strings(&owner_view["effective"]["hidden"]),
+        ["home.brief"],
         "{owner_view}"
     );
     assert!(!strings(&owner_view["effective"]["layoutHidden"]).is_empty());

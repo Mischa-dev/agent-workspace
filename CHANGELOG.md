@@ -20,7 +20,7 @@ an open source licence.
   (who waits on you, what broke, what is late, what holds other work up), and
   on what others finished for you since yesterday. Turn on "Daily brief, on
   Home" under Tasks in Settings › Features. Agents and standing jobs read the
-  same brief with `daily_brief_get`.
+  same brief with `daily_brief_get`, which answers only once it is on.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello

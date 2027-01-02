@@ -9,8 +9,8 @@ use super::{Ask, DailyBrief, daily_brief};
 use crate::{
     mcp::common::search_reach,
     ops::{
-        Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
-        refs::IdRef,
+        DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
+        Targeted, refs::IdRef,
     },
     work_items::ops::reads::reader,
 };
@@ -18,6 +18,12 @@ use crate::{
 pub fn register_ops(registry: &mut Registry) {
     registry.add::<DailyBriefGet>();
 }
+
+/// The layout part that turns the brief on, on Home and for everyone who
+/// reads it here.
+const PART: &str = "home.brief";
+const OFF: &str = "The daily brief is off in this workspace. Whoever manages it turns on \
+    \"Daily brief, on Home\" under Tasks in Settings, Features.";
 
 pub(crate) struct DailyBriefGet;
 
@@ -49,7 +55,7 @@ impl Targeted for DailyBriefGetInput {
 impl Operation for DailyBriefGet {
     const NAME: &'static str = "daily_brief_get";
     const KIND: OpKind = OpKind::Describe;
-    const MODULE: &'static str = "workspace";
+    const MODULE: &'static str = "tasks";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const HELD_SPACE_BY_DEFAULT: bool = true;
@@ -58,7 +64,7 @@ impl Operation for DailyBriefGet {
         first, each with why (who waits on you, what broke, what is late or due, what holds \
         other work up) and where it opens, and what others finished for you since yesterday. \
         Worked out from your open tasks and what needs you in your inbox; from says how many it read. \
-        For telling a person about their day; to decide your own next step, call briefing_get.";
+        Off until the workspace turns it on. For telling a person about their day; to decide your own next step, call briefing_get.";
 
     type Input = DailyBriefGetInput;
     type Output = DailyBrief;
@@ -73,6 +79,14 @@ impl Operation for DailyBriefGet {
                 })
             })
             .transpose()?;
+        let workspace = call.ctx.workspace_id;
+        let account = call.ctx.caller.account_id;
+        if !crate::layouts::turned_on(call.tx().await?, workspace, account, PART).await? {
+            return Err(OpError::Denied {
+                reason: DenyReason::Rule,
+                message: OFF.into(),
+            });
+        }
         let principal = reader(call.state, call.ctx).await?;
         let (spaces, _) = search_reach(call.state, &principal).await?;
         Ok(daily_brief(

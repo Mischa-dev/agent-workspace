@@ -2877,7 +2877,7 @@
         "description": "How much the brief read, so \"nothing today\" can be told from \"nothing to\nread\".",
         "properties": {
           "notifications": {
-            "description": "What needs you in your inbox: unread, or a question not answered yet.",
+            "description": "What needs you in your inbox: unread, or a question not answered yet\n(at most 300).",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -82410,7 +82410,7 @@
     },
     "/api/v2/w/{workspace}/ops/daily_brief_get": {
       "post": {
-        "description": "The few things that matter to you today, most pressing first, each with why (who waits on you, what broke, what is late or due, what holds other work up) and where it opens, and what others finished for you since yesterday. Worked out from your open tasks and what needs you in your inbox; from says how many it read. For telling a person about their day; to decide your own next step, call briefing_get.",
+        "description": "The few things that matter to you today, most pressing first, each with why (who waits on you, what broke, what is late or due, what holds other work up) and where it opens, and what others finished for you since yesterday. Worked out from your open tasks and what needs you in your inbox; from says how many it read. Off until the workspace turns it on. For telling a person about their day; to decide your own next step, call briefing_get.",
         "operationId": "daily_brief_get",
         "parameters": [
           {
@@ -82822,7 +82822,7 @@
         },
         "summary": "Daily brief",
         "tags": [
-          "workspace"
+          "tasks"
         ],
         "x-operation-kind": "describe"
       }

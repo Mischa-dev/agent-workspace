@@ -3,13 +3,18 @@
 //! to someone who can't open it, a title named as waiting from a space the
 //! reader isn't in, or somebody else's work called theirs.
 
+use agent_workspace_server::{
+    access::tokens::{self, ScopedTokenRequest},
+    db::scoped_tx,
+    tenancy::{Tenancy, scoped},
+};
 use axum::http::StatusCode;
 use chrono::{Days, NaiveDate, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::support::{
-    app::tool,
+    app::{initialize, tool},
     callers::{Agent, Person, assert_absent, drain_events},
     world::{Workspace, WorldBuilder},
 };
@@ -31,6 +36,60 @@ async fn agent(world: &Workspace, who: &Agent, name: &str, arguments: Value) -> 
 
 async fn brief(world: &Workspace, who: &Person, input: Value) -> Value {
     op(world, who, "daily_brief_get", input).await
+}
+
+/// The brief is off until a workspace's layout turns it on.
+async fn turn_on(world: &Workspace) {
+    op(
+        world,
+        &world.owner,
+        "layout_update",
+        json!({"projectId": "workspace", "wholeWorkspace": true,
+               "preset": "software_team", "show": {"home.brief": true}}),
+    )
+    .await;
+}
+
+/// `who` asks for an answer from `to`, in the place `input` names.
+async fn question(world: &Workspace, who: &Agent, to: Uuid, title: &str, mut input: Value) {
+    input["title"] = json!(title);
+    input["options"] = json!([{"id": "yes", "label": "Yes"}]);
+    input["audience"] = json!({"accounts": [to]});
+    agent(world, who, "request_create", input).await;
+}
+
+/// The brief as `account` reads it with a token of its own, made for
+/// `asked_by` when somebody asked it to.
+async fn brief_by_token(world: &Workspace, account: Uuid, asked_by: Option<Uuid>) -> Value {
+    let request = ScopedTokenRequest {
+        account_id: account,
+        workspace_id: world.organization,
+        home_space: world.project("WORK").parse().expect("space"),
+        permissions: None,
+        spaces: None,
+        minutes: 30,
+        requested_by: asked_by,
+        run: None,
+        credential_id: None,
+        scopes: None,
+    };
+    let scope = Tenancy::Workspace {
+        account: Some(account),
+        workspace: world.organization,
+    };
+    let token = scoped(scope, async {
+        let mut transaction = scoped_tx(world.pool()).await.expect("transaction");
+        let issued = tokens::issue_scoped(&mut transaction, request)
+            .await
+            .expect("issue");
+        transaction.commit().await.expect("commit");
+        issued.token
+    })
+    .await;
+    let session = initialize(&world.app, &token).await.expect("session");
+    let answer = tool(&world.app, &token, &session, "daily_brief_get", json!({})).await;
+    assert_eq!(answer["outcome"], "ok", "{answer}");
+    answer["value"].clone()
 }
 
 fn said(brief: &Value) -> Vec<(String, String, String)> {
@@ -94,6 +153,27 @@ async fn a_brief_ranks_what_is_yours_and_says_why() {
     };
     let lena = &world.people["lena"];
     let today = Utc::now().date_naive();
+
+    // Off until somebody turns it on, for people and agents alike.
+    let rook = &world.agents["rook"];
+    let ask = || {
+        tool(
+            &world.app,
+            &rook.token,
+            &rook.session,
+            "daily_brief_get",
+            json!({}),
+        )
+    };
+    let (status, off) = lena
+        .browser
+        .op_in(&world.app, world.organization, "daily_brief_get", json!({}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{off}");
+    assert_eq!(ask().await["outcome"], "permission_denied");
+    turn_on(&world).await;
+    assert_eq!(ask().await["outcome"], "ok");
+
     let empty = brief(&world, lena, json!({"timeZone": "UTC"})).await;
     assert_eq!(said(&empty), vec![]);
     assert_eq!(empty["date"], today.to_string());
@@ -255,6 +335,7 @@ async fn a_brief_says_nothing_its_reader_cannot_open() {
     };
     let lena = &world.people["lena"];
     let mara = &world.people["mara"];
+    turn_on(&world).await;
     let today = Utc::now().date_naive();
     // Lena was given work in SECRET, and work in WORK that holds some of
     // SECRET's up, before she left it. It has no date, so what waits on it is what its
@@ -315,5 +396,194 @@ async fn a_brief_says_nothing_its_reader_cannot_open() {
     )
     .await;
     assert_absent(&work, &["spare key"]);
+    world.finish().await;
+}
+
+/// An agent held to its requester is shared by everyone who can ask it: it
+/// says only what the one asking could read.
+#[tokio::test]
+async fn a_held_agents_brief_says_only_what_its_asker_could_read() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("SECRET")
+        .person("lena", "member")
+        .person("vic", "member")
+        .agent("rook", "member")
+        .agent("asker", "member")
+        .private_group("trio", &["lena", "rook", "asker"])
+        .build("awd401_held")
+        .await
+    else {
+        return;
+    };
+    turn_on(&world).await;
+    let rook = world.agents["rook"].actor;
+    let vic = world.people["vic"].actor;
+    let asker = &world.agents["asker"];
+    leave(&world, "SECRET", vic).await;
+    for (title, place) in [
+        (
+            "Zebra in the group?",
+            json!({"conversationId": world.conversations["trio"]}),
+        ),
+        (
+            "Yak in the secret space?",
+            json!({"spaceId": world.project("SECRET")}),
+        ),
+        ("Open question?", json!({"spaceId": world.project("WORK")})),
+    ] {
+        question(&world, asker, rook, title, place).await;
+    }
+    drain_events(&world.state).await;
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id IN \
+         (SELECT role_id FROM project_memberships WHERE actor_id = $1)",
+    )
+    .bind(rook)
+    .execute(world.pool())
+    .await
+    .expect("held");
+
+    // Unread, and then read but still unanswered.
+    for when in ["unread", "read"] {
+        // By itself it is told of all three, so the next answer means something.
+        let own = brief_by_token(&world, rook, None).await;
+        assert_eq!(own["from"]["notifications"], 3, "{when}: {own}");
+        let asked = brief_by_token(&world, rook, Some(vic)).await;
+        assert_absent(&asked, &["Zebra", "Yak", "trio"]);
+        assert_eq!(
+            said(&asked),
+            vec![line(
+                "waiting",
+                "Open question?",
+                "asker is waiting for your answer"
+            )],
+            "{when}: {asked}"
+        );
+        assert_eq!(asked["from"]["notifications"], 1, "{when}: {asked}");
+        assert!(
+            asked["from"]["spaces"].as_u64() < own["from"]["spaces"].as_u64(),
+            "{when}: {asked}"
+        );
+        read_everything(&world).await;
+    }
+    world.finish().await;
+}
+
+async fn read_everything(world: &Workspace) {
+    sqlx::query("UPDATE notifications SET read_at = now() WHERE read_at IS NULL")
+        .execute(world.pool())
+        .await
+        .expect("read");
+}
+
+/// A token for one workspace says nothing of a group kept in another, as
+/// its inbox doesn't.
+#[tokio::test]
+async fn a_tokens_brief_leaves_out_what_another_workspace_keeps() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .agent("asker", "member")
+        .private_group("trio", &["rook", "asker"])
+        .build("awd401_kept")
+        .await
+    else {
+        return;
+    };
+    turn_on(&world).await;
+    let rook = world.agents["rook"].actor;
+    let asker = &world.agents["asker"];
+    let group: Uuid = world.conversations["trio"].parse().expect("group");
+    question(
+        &world,
+        asker,
+        rook,
+        "Zebra secret?",
+        json!({"conversationId": group}),
+    )
+    .await;
+    drain_events(&world.state).await;
+    let before = brief_by_token(&world, rook, None).await;
+    assert_eq!(said(&before).len(), 1, "{before}");
+
+    let second = Uuid::now_v7();
+    sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ($1, 'Second', $2)")
+        .bind(second)
+        .bind(format!("second-{}", second.simple()))
+        .execute(world.pool())
+        .await
+        .expect("workspace");
+    for who in [rook, asker.actor] {
+        sqlx::query(
+            "INSERT INTO organization_memberships (organization_id, actor_id, role, enabled) \
+             VALUES ($1, $2, 'member', true)",
+        )
+        .bind(second)
+        .bind(who)
+        .execute(world.pool())
+        .await
+        .expect("member");
+    }
+    sqlx::query("UPDATE conversations SET kept = true, workspace_id = $1 WHERE id = $2")
+        .bind(second)
+        .bind(group)
+        .execute(world.pool())
+        .await
+        .expect("kept");
+    for when in ["unread", "read"] {
+        let after = brief_by_token(&world, rook, None).await;
+        assert_absent(&after, &["Zebra"]);
+        assert_eq!(after["from"]["notifications"], 0, "{when}: {after}");
+        read_everything(&world).await;
+    }
+    world.finish().await;
+}
+
+/// However much news is unread, who waits for an answer is still said.
+#[tokio::test]
+async fn a_busy_inbox_hides_no_question() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .build("awd401_busy")
+        .await
+    else {
+        return;
+    };
+    turn_on(&world).await;
+    let lena = &world.people["lena"];
+    let work = json!({"spaceId": world.project("WORK")});
+    question(
+        &world,
+        &world.agents["rook"],
+        lena.actor,
+        "Still waiting?",
+        work,
+    )
+    .await;
+    drain_events(&world.state).await;
+    // News, and then more of what needs her than the brief reads.
+    for (kind, count) in [("run_completed", 101), ("checks_failed", 350)] {
+        sqlx::query(
+            r#"
+            INSERT INTO notifications (id, project_id, recipient_actor_id, kind, subject_kind,
+                                       subject_id, actor_id, detail, group_key)
+            SELECT gen_random_uuid(), n.project_id, n.recipient_actor_id, $2, 'project',
+                   gen_random_uuid(), n.actor_id, '{}'::jsonb, $2 || i
+            FROM notifications n, generate_series(1, $3) i
+            WHERE n.recipient_actor_id = $1 AND n.kind = 'request_raised'
+            "#,
+        )
+        .bind(lena.actor)
+        .bind(kind)
+        .bind(count)
+        .execute(world.pool())
+        .await
+        .expect("notices");
+        let busy = brief(&world, lena, json!({"timeZone": "UTC"})).await;
+        assert_eq!(said(&busy)[0].1, "Still waiting?", "{kind}: {busy}");
+    }
     world.finish().await;
 }
