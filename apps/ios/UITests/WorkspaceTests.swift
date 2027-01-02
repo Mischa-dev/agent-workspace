@@ -10,15 +10,15 @@ final class WorkspaceTests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         app.launch()
-        if app.textFields["server"].waitForExistence(timeout: 5) { signIn() }
-        XCTAssert(tab("Chats").waitForExistence(timeout: 30), "signed in")
+        if app.textFields["server"].waitForExistence(timeout: 5) { try signIn() }
+        try need(tab("Chats"), "signed in", within: 30)
     }
 
     // MARK: Journeys
 
     func testReadsSendsAndHears() async throws {
-        openChat("planting")
-        XCTAssert(text(containing: "two kinds of squash").waitForExistence(timeout: 15))
+        try openChat("planting")
+        try need(text(containing: "two kinds of squash"), "two kinds of squash")
         picture("conversation")
 
         let words = "The beds are marked out \(Int.random(in: 1000...9999))"
@@ -26,11 +26,11 @@ final class WorkspaceTests: XCTestCase {
         composer.tap()
         composer.typeText(words)
         app.buttons["send"].tap()
-        XCTAssert(text(containing: words).waitForExistence(timeout: 10))
+        try need(text(containing: words), "the message just sent")
 
         // Someone else answers, and it arrives without asking for it.
         try await server.run("message_send", ["conversationId": server.channel, "text": "Lovely, I’ll bring the **peas**."])
-        XCTAssert(text(containing: "bring the peas").waitForExistence(timeout: 10), "a live message")
+        try need(text(containing: "bring the peas"), "a live message")
         picture("conversation-live")
 
         let messages = try await server.run("conversation_get", ["conversationId": server.channel])["messages"] as? [[String: Any]] ?? []
@@ -38,17 +38,17 @@ final class WorkspaceTests: XCTestCase {
     }
 
     func testChangesATask() async throws {
-        open("Tasks")
+        try open("Tasks")
         let row = text(containing: "Mark out the vegetable beds")
-        XCTAssert(row.waitForExistence(timeout: 15))
+        try need(row, "the task")
         picture("tasks")
         row.tap()
         let status = app.descendants(matching: .any)["status"].firstMatch
-        XCTAssert(status.waitForExistence(timeout: 15))
+        try need(status, "its status")
         picture("task")
         status.tap()
         let choice = app.buttons["In Progress"].firstMatch
-        XCTAssert(choice.waitForExistence(timeout: 5))
+        try need(choice, "the other statuses")
         choice.tap()
 
         var now = ""
@@ -62,54 +62,54 @@ final class WorkspaceTests: XCTestCase {
         // And a comment somebody leaves shows up under it.
         try await server.run("task_comment_create", ["taskId": server.task, "text": "String and pegs are in the shed."])
         app.swipeUp()
-        XCTAssert(text(containing: "pegs are in the shed").waitForExistence(timeout: 10), "a live comment")
+        try need(text(containing: "pegs are in the shed"), "a live comment")
     }
 
     func testAddsATask() async throws {
-        open("Tasks")
+        try open("Tasks")
         let add = app.buttons["new-task"].firstMatch
-        XCTAssert(add.waitForExistence(timeout: 15))
+        try need(add, "the new task button")
         XCTAssert(add.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         add.tap()
         let title = app.descendants(matching: .any)["task-title"].firstMatch
-        XCTAssert(title.waitForExistence(timeout: 5))
+        try need(title, "the title field")
         title.tap()
         title.typeText("Order more string")
         app.buttons["Add"].tap()
-        XCTAssert(app.descendants(matching: .any)["status"].firstMatch.waitForExistence(timeout: 15), "the new task opens")
+        try need(app.descendants(matching: .any)["status"].firstMatch, "the new task opens")
         XCTAssert(text(containing: "Order more string").exists)
     }
 
     func testOpensAPageInTheWebEditor() throws {
-        open("Docs")
+        try open("Docs")
         let garden = text(containing: "Garden")
-        XCTAssert(garden.waitForExistence(timeout: 15))
+        try need(garden, "the project")
         garden.tap()
         let page = text(containing: "Planting calendar")
-        XCTAssert(page.waitForExistence(timeout: 15))
+        try need(page, "the page in the list")
         page.tap()
         let words = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Peas in March' OR value CONTAINS 'Peas in March'")).firstMatch
-        XCTAssert(words.waitForExistence(timeout: 40), "the page, signed in")
+        try need(words, "the page, signed in", within: 40)
         picture("page-in-web-editor")
     }
 
     func testFindsThings() throws {
-        open("Search")
+        try open("Search")
         let field = app.searchFields.firstMatch
-        XCTAssert(field.waitForExistence(timeout: 10))
+        try need(field, "the search field")
         field.tap()
         field.typeText("gate")
         let hit = text(containing: "Mend the gate")
-        XCTAssert(hit.waitForExistence(timeout: 15))
+        try need(hit, "the task it finds")
         picture("search")
         hit.tap()
-        XCTAssert(app.descendants(matching: .any)["status"].firstMatch.waitForExistence(timeout: 15), "the task opens in the app")
+        try need(app.descendants(matching: .any)["status"].firstMatch, "the task opens in the app")
     }
 
     func testShowsTheWholeWebApp() throws {
-        open("Everything")
-        XCTAssert(app.webViews.links.firstMatch.waitForExistence(timeout: 40), "the web app, signed in")
-        XCTAssert(app.webViews.staticTexts["Overview"].firstMatch.waitForExistence(timeout: 20))
+        try open("Everything")
+        try need(app.webViews.links.firstMatch, "the web app, signed in", within: 40)
+        try need(app.webViews.links["Overview"].firstMatch, "the home page")
         Thread.sleep(forTimeInterval: 3)  // For the picture: its parts come in one by one.
         picture("everything")
     }
@@ -122,16 +122,16 @@ final class WorkspaceTests: XCTestCase {
             XCUIDevice.shared.appearance = .light
             XCUIDevice.shared.orientation = .portrait
         }
-        openChat("planting")
-        XCTAssert(text(containing: "two kinds of squash").waitForExistence(timeout: 15))
+        try openChat("planting")
+        try need(text(containing: "two kinds of squash"), "two kinds of squash")
         picture("sideways-dark")
         XCUIDevice.shared.orientation = .portrait
 
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
-        openChat("planting")
-        XCTAssert(app.buttons["send"].waitForExistence(timeout: 15))
+        try openChat("planting")
+        try need(app.buttons["send"], "the send button")
         XCTAssert(app.descendants(matching: .any)["composer"].firstMatch.isHittable)
         picture("large-text")
     }
@@ -140,8 +140,8 @@ final class WorkspaceTests: XCTestCase {
     func testIsAccessible() throws {
         continueAfterFailure = true  // All of them at once.
         for place in ["Chats", "Tasks"] {
-            open(place)
-            XCTAssert(text(containing: place == "Chats" ? "planting" : "Mend the gate").waitForExistence(timeout: 15))
+            try open(place)
+            try need(text(containing: place == "Chats" ? "planting" : "Mend the gate"), place)
             try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .trait]) { issue in
                 XCTContext.runActivity(named: "\(place): \(issue.compactDescription) \(issue.element?.debugDescription.prefix(200) ?? "")") { _ in }
                 // The system's own bars aren't ours to change.
@@ -154,39 +154,60 @@ final class WorkspaceTests: XCTestCase {
     // MARK: Getting around
 
     /// Signs in the way a person does, in the browser iOS puts over the app.
-    private func signIn() {
+    private func signIn() throws {
         picture("sign-in")
         let address = app.textFields["server"]
-        address.tap()
-        address.typeText(server.url.absoluteString)
+        // It remembers the last one, should a test before this have stopped halfway.
+        if address.value as? String != server.url.absoluteString { try fill(server.url.absoluteString, into: address) }
         app.buttons["sign-in"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Continue"]
         if allow.waitForExistence(timeout: 15) { allow.tap() }
 
         let browser = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+        let approve = browser.webViews.buttons["Continue"].firstMatch
         let name = browser.webViews.textFields["Username"].firstMatch
-        XCTAssert(name.waitForExistence(timeout: 60), "the sign-in page")
-        name.tap()
-        name.typeText(server.login)
-        let password = browser.webViews.secureTextFields["Password"].firstMatch
-        password.tap()
-        password.typeText(server.password + "\n")
+        try need(name, "the sign-in page", within: 90)
+        try fill(server.login, into: name)
+        try fill(server.password + "\n", into: browser.webViews.secureTextFields["Password"].firstMatch)
         // iOS may offer to save the password.
         let notNow = springboard.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 4) { notNow.tap() }
-        let approve = browser.webViews.buttons["Continue"].firstMatch
-        XCTAssert(approve.waitForExistence(timeout: 30), "the question")
+        try need(approve, "the question", within: 30)
         picture("approve")
         approve.tap()
-        // Fastest phone in the world or not, the sheet takes a moment to go.
-        XCTAssert(app.wait(for: .runningForeground, timeout: 15))
     }
 
-    private func openChat(_ name: String) {
-        open("Chats")
+    /// Taps a field until it listens: a page that is still settling can miss one.
+    private func fill(_ words: String, into field: XCUIElement) throws {
+        try need(field, "a field for \(words.prefix(4))…")
+        for _ in 0..<5 {
+            field.tap()
+            for _ in 0..<20 {
+                if field.value(forKey: "hasKeyboardFocus") as? Bool == true { return field.typeText(words) }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+        }
+        throw Missing(what: "the keyboard")
+    }
+
+    private struct Missing: Error, CustomStringConvertible {
+        var what: String
+        var description: String { "never saw \(what)" }
+    }
+
+    /// Waits for something, and ends the test when it doesn't come.
+    private func need(_ element: XCUIElement, _ what: String, within seconds: Double = 20) throws {
+        guard element.waitForExistence(timeout: seconds) else {
+            picture("missing")
+            throw Missing(what: what)
+        }
+    }
+
+    private func openChat(_ name: String) throws {
+        try open("Chats")
         let chat = text(containing: name)
-        XCTAssert(chat.waitForExistence(timeout: 15))
+        try need(chat, "the chat \(name)")
         picture("chats")
         chat.tap()
     }
@@ -196,9 +217,9 @@ final class WorkspaceTests: XCTestCase {
         return bar.exists ? bar : app.buttons[name].firstMatch
     }
 
-    private func open(_ name: String) {
+    private func open(_ name: String) throws {
         let tab = tab(name)
-        XCTAssert(tab.waitForExistence(timeout: 15), "the \(name) tab")
+        try need(tab, "the \(name) tab")
         tab.tap()
     }
 

@@ -31,7 +31,7 @@ struct SignInScreen: View {
                     .accessibilityLabel("Server address")
                     .accessibilityIdentifier("server")
             } header: {
-                Text("Server address")
+                Heading("Server address")
             } footer: {
                 if let problem { Text(problem).foregroundStyle(.red) } else {
                     Text("The address you open in a browser. You sign in there, and come back here.")

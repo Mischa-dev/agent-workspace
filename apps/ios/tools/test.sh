@@ -17,6 +17,9 @@ trap 'kill "${server}" 2>/dev/null || true; wait "${server}" 2>/dev/null || true
 # The app and its tests build while the server starts.
 xcodebuild build-for-testing -quiet -project Workspace.xcodeproj -scheme Workspace \
   -destination "platform=iOS Simulator,name=${device}" -derivedDataPath .build/xcode
+# A simulator's first start takes minutes of its own, and everything in it is
+# slow until it is done.
+xcrun simctl bootstatus "${device}" -b >/dev/null
 until [ -s "${out}/server.json" ]; do
   kill -0 "${server}" 2>/dev/null || { echo "the test server stopped; see server.log" >&2; exit 1; }
   sleep 1
