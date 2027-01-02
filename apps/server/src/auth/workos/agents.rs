@@ -284,6 +284,10 @@ async fn grant(
         crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("UPDATE external_agent_connections SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')")
             .bind(row.connection_id)
             .execute(connection).await }).await?;
+        // Where the agent runs is read from the sign-in it used last.
+        crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("UPDATE account_credentials SET last_used_at = now(), updated_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')")
+            .bind(row.credential_id)
+            .execute(connection).await }).await?;
     }
     Ok(row
         .map(|row| {
@@ -938,6 +942,15 @@ mod tests {
             .expect("WorkOS agent test operation")
             .expect("WorkOS agent test operation");
         assert_eq!(principal.actor_id, agent.actor_id);
+        // Setup waits for the agent to sign in, and reads it from here.
+        let used: bool = sqlx::query_scalar(
+            "SELECT last_used_at IS NOT NULL FROM account_credentials WHERE id=$1",
+        )
+        .bind(credential)
+        .fetch_one(&pool)
+        .await
+        .expect("WorkOS agent test operation");
+        assert!(used);
         assert!(principal.can_write());
         assert!(!principal.has_scope("events"));
         token.permissions = vec!["workspace:read".into()];

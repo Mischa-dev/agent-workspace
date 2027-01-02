@@ -171,12 +171,14 @@ describe('adding an agent', () => {
     const link = { url: 'https://workspace.test/connect/agent/abc', app: 'called', expiresAt: '2036-01-01T00:00:00Z' }
     let kind = 'nothing'
     let proven = false
+    let refuses = true
     const done = vi.fn()
     const calls = serve({
       agent_settings_get: () => settingsOf({ kind, inTouch: true, startCall: { help: 'Copy it there.', set: true, proven } }),
       connection_list: { connections: [{ id: 'k1', version: 3, webhookShape: 'call', webhookUrl: 'https://old.test/run', startCall: { authHeader: 'authorization', headers: {} } }] },
       connection_update: {},
       agent_hello_ask: () => {
+        if (refuses) return new Error('Not now.')
         proven = false
         return { agent: 'a1', conversationId: 'd1', messageId: 'm1' }
       },
@@ -199,8 +201,15 @@ describe('adding an agent', () => {
     fireEvent.change(address, { target: { value: 'https://new.test/run' } })
     fireEvent.change(screen.getByLabelText('Secret'), { target: { value: 'shh' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save start call' }))
-    expect(await screen.findByText(/Starting it/)).toBeVisible()
-    await waitFor(() => expect(calls.some((call) => call.op === 'agent_hello_ask')).toBe(true))
+    // The hello is refused: what the old address proved doesn't finish it.
+    expect(await screen.findByText(/That didn’t go through/)).toBeVisible()
+    expect(screen.getByText(/Starting it/)).toBeVisible()
+    expect(screen.queryByText('Otto said hello')).toBeNull()
+    expect(done).not.toHaveBeenCalled()
+    refuses = false
+    fireEvent.click(screen.getByRole('button', { name: 'Say hello again' }))
+    await waitFor(() => expect(calls.filter((call) => call.op === 'agent_hello_ask')).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByText(/That didn’t go through/)).toBeNull())
     expect(calls.find((call) => call.op === 'connection_update')?.input).toMatchObject({ connectionId: 'k1', webhookUrl: 'https://new.test/run' })
     expect(done).not.toHaveBeenCalled()
     proven = true

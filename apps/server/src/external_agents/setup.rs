@@ -232,6 +232,11 @@ pub(super) async fn start_call(
                      AND made.delivered_at >= hello.asked_at
                      AND made.delivered_at - make_interval(secs => COALESCE(made.elapsed_ms, 0) / 1000.0)
                          <= hello.answered_at
+                     -- A new address always comes with its secret: a call
+                     -- from before that went to the one it replaced.
+                     AND made.delivered_at - make_interval(secs => COALESCE(made.elapsed_ms, 0) / 1000.0)
+                         >= (SELECT secret.created_at FROM connection_signing_secrets secret
+                             WHERE secret.connection_id = call.id AND secret.state = 'active')
                ),
                COALESCE(call.last_error, call.disabled_reason)
         FROM agent_connections call
