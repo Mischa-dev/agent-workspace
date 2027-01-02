@@ -594,26 +594,21 @@ async fn a_busy_inbox_hides_no_question() {
 async fn many_briefs_at_once_all_answer() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
-        .agent("rook", "member")
+        .person("lena", "member")
         .build("awd401_many")
         .await
     else {
         return;
     };
     turn_on(&world).await;
-    let rook = &world.agents["rook"];
+    let lena = &world.people["lena"];
     let many = world.pool().options().get_max_connections() * 4;
     let calls = (0..many).map(|_| {
-        tool(
-            &world.app,
-            &rook.token,
-            &rook.session,
-            "daily_brief_get",
-            json!({}),
-        )
+        lena.browser
+            .op_in(&world.app, world.organization, "daily_brief_get", json!({}))
     });
-    for answer in futures_util::future::join_all(calls).await {
-        assert_eq!(answer["outcome"], "ok", "{answer}");
+    for (status, answer) in futures_util::future::join_all(calls).await {
+        assert_eq!(status, StatusCode::OK, "{answer}");
     }
     world.finish().await;
 }
