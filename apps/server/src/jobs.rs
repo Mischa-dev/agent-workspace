@@ -386,6 +386,7 @@ pub fn default_registry() -> JobRegistry {
     crate::retention::register_jobs(&mut registry);
     crate::ai::register_jobs(&mut registry);
     crate::launch::register_jobs(&mut registry);
+    crate::team::tasks::register_jobs(&mut registry);
     crate::runs::register_jobs(&mut registry);
     crate::requests::register_jobs(&mut registry);
     crate::hosts::commands::register_jobs(&mut registry);

@@ -162,6 +162,12 @@
     "title": "Move an artifact"
   },
   {
+    "kind": "change",
+    "module": "artifacts",
+    "name": "artifact_publish",
+    "title": "Put an artifact on a pull request"
+  },
+  {
     "kind": "create",
     "module": "artifacts",
     "name": "artifact_response_send",
@@ -291,7 +297,7 @@
     "kind": "change",
     "module": "channels",
     "name": "conversation_agent_settings_set",
-    "title": "Set ambient mode"
+    "title": "Set what an agent hears here"
   },
   {
     "kind": "change",
@@ -1111,19 +1117,19 @@
   },
   {
     "kind": "change",
-    "module": "runs",
+    "module": "messages",
     "name": "request_cancel",
     "title": "Withdraw a request"
   },
   {
     "kind": "create",
-    "module": "runs",
+    "module": "messages",
     "name": "request_create",
     "title": "Ask someone something"
   },
   {
     "kind": "change",
-    "module": "runs",
+    "module": "messages",
     "name": "request_respond",
     "title": "Answer a request"
   },
@@ -1526,6 +1532,12 @@
   {
     "kind": "change",
     "module": "tasks",
+    "name": "task_offer",
+    "title": "Tell the team about a task"
+  },
+  {
+    "kind": "change",
+    "module": "tasks",
     "name": "task_release",
     "title": "Release task"
   },
@@ -1642,6 +1654,18 @@
     "module": "runs",
     "name": "usage_batch_launch",
     "title": "Launch batch"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "usual_member_remove",
+    "title": "Stop adding an account to new projects"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "usual_member_set",
+    "title": "Add an account to every new project"
   },
   {
     "kind": "create",

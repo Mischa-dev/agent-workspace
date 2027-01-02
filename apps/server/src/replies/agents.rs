@@ -33,7 +33,10 @@ use crate::{
 
 /// The settings, in the agents module.
 pub fn register_ops(registry: &mut Registry) {
-    registry.add::<AgentSettingsGet>().add::<AgentSettingsSet>();
+    registry
+        .add::<AgentSettingsGet>()
+        .add::<AgentSettingsSet>()
+        .add::<super::ready::AgentReadyList>();
 }
 
 /// The most instructions an account keeps for itself, in characters.
@@ -335,16 +338,17 @@ async fn view(
         None
     };
     let runs_on = if can_edit {
-        Some(setup::runs_on(connection, agent).await?)
+        Some(setup::runs_on(connection, workspace_id, agent).await?)
     } else {
         None
     };
     let viewer = caller.account_id;
-    let recent = sqlx::query_as::<_, RecentAsk>(
+    let recent = sqlx::query_as::<_, RecentAsk>(&format!(
         r#"
         SELECT request.id AS request_id, request.conversation_id,
                conversation.kind::text AS conversation_kind,
-               conversation.project_id AS space_id, request.thread_id,
+               conversation.project_id AS space_id,
+               NULLIF({answers_in}, request.conversation_id) AS thread_id,
                CASE WHEN conversation.kind IN ('channel', 'thread', 'comments')
                     THEN NULLIF(conversation_title(conversation), '') END AS conversation_name,
                request.message_id, request.status, request.asked_because, request.required,
@@ -362,7 +366,8 @@ async fn view(
         ORDER BY request.created_at DESC, request.id
         LIMIT $4
         "#,
-    )
+        answers_in = super::place::ANSWERS_IN,
+    ))
     .bind(agent)
     .bind(viewer)
     .bind(workspace_id)
@@ -672,14 +677,15 @@ impl Operation for ReplyReasonGet {
         let tx = call.tx().await?;
         let conversation =
             crate::conversations::seen_conversation(tx, viewer, conversation_id).await?;
-        let (author, mentioned, note, reply_to) =
-            sqlx::query_as::<_, (Uuid, Vec<Uuid>, bool, Option<Uuid>)>(
+        let (author, mentioned, note, reply_to, by_hand) =
+            sqlx::query_as::<_, (Uuid, Vec<Uuid>, bool, Option<Uuid>, bool)>(
                 r#"
                 -- visibility: a message of the conversation just checked for the viewer
                 SELECT message.author_actor_id,
                        COALESCE(array_agg(mention.actor_id)
                                 FILTER (WHERE mention.actor_id IS NOT NULL), '{}'),
-                       message.register = 'note', message.reply_to_message_id
+                       message.register = 'note', message.reply_to_message_id,
+                       NOT message.automated AND message.via_oauth_grant_id IS NULL
                 FROM messages message
                 LEFT JOIN message_mentions mention ON mention.message_id = message.id
                 WHERE message.id = $1 AND message.conversation_id = $2
@@ -761,8 +767,17 @@ impl Operation for ReplyReasonGet {
                     reply_to_message_id: reply_to,
                     asker: None,
                     while_working: None,
-                    by_hand: false,
+                    hand_off: false,
+                    by_hand,
                 };
+                // A tag of one that answers by a run made a launch instead.
+                if let Some(launch) = launch_of(tx, message_id, agent).await? {
+                    view.asked = true;
+                    view.because = Some(Because::Named.key().to_owned());
+                    view.summary = launch_summary(&view.display_name, &launch);
+                    view.reason = launch.reason;
+                    return Ok(view);
+                }
                 let outcome = crate::replies::explain(tx, &message, agent).await?;
                 // A casual room (AWD-269) tells a few of its agents to look
                 // and leaves the rest be: one its own settings would let be
@@ -810,6 +825,46 @@ impl Operation for ReplyReasonGet {
     }
 }
 
+/// The run a tag asked for.
+#[derive(FromRow)]
+struct TagLaunch {
+    state: String,
+    reason: Option<String>,
+}
+
+async fn launch_of(
+    connection: &mut PgConnection,
+    message_id: Uuid,
+    agent: Uuid,
+) -> Result<Option<TagLaunch>, OpError> {
+    Ok(sqlx::query_as::<_, TagLaunch>(
+        r#"
+        SELECT launch.state, launch.status_reason AS reason
+        FROM launches launch
+        LEFT JOIN agent_profiles profile ON profile.id = launch.agent_profile_id
+        WHERE launch.source_message_id = $1 AND launch.source = 'tag'
+          AND COALESCE(launch.agent_account_id, profile.actor_id) = $2
+        ORDER BY launch.created_at DESC LIMIT 1
+        "#,
+    )
+    .bind(message_id)
+    .bind(agent)
+    .fetch_optional(connection)
+    .await
+    .map_err(AppError::from)?)
+}
+
+fn launch_summary(name: &str, launch: &TagLaunch) -> String {
+    let reason = launch.reason.as_deref().unwrap_or_default();
+    match launch.state.as_str() {
+        "started" => format!("{name} started a run for it."),
+        "queued" => format!("A run of {name} is waiting to start. {reason}"),
+        _ => format!("{name} didn't start. {reason}"),
+    }
+    .trim_end()
+    .to_owned()
+}
+
 /// How the request was carried to each of the agent's connections.
 async fn deliveries(
     connection: &mut PgConnection,
@@ -854,8 +909,11 @@ fn because_words(because: Because) -> &'static str {
         Because::Named => "the message names it",
         Because::Group => "a group message for everyone in it",
         Because::FollowUp => "a follow-up in a thread it is working in",
-        Because::JoinsIn => "it joins in on new posts here",
+        Because::JoinsIn => "it names nobody, so every agent here heard it",
         Because::Note => "a working note addressed to it",
+        Because::Ready => "the task was ready and nobody had it",
+        Because::Check => "the work was finished and could do with a second look",
+        Because::Notice => "it concerns a task it manages, holds or made",
     }
 }
 
@@ -873,7 +931,7 @@ fn skip_words(skip: Skip) -> &'static str {
         }
         Skip::NotAddressed => "the message wasn't for it. Name it to ask it.",
         Skip::OnlyWhenTagged => "it speaks only when named. Name it to ask it.",
-        Skip::CoolingDown => "it answered here a moment ago, so it waited before joining in.",
+        Skip::SteppedOut => "it said this thread isn't for it. Name it to bring it back.",
     }
 }
 
@@ -912,6 +970,12 @@ fn asked_summary(
             None if matches!(reach, Reach::Offline | Reach::NeverConnected | Reach::Off) => {
                 format!("{name} was asked. {}", Reach::silence(reach.key()))
             }
+            // Told, the time to pick it up has passed, and nothing came.
+            None if carried && request.unresponsive_at.is_some() => format!(
+                "{name} was told, and the call arrived, but it never picked the message up. \
+                 Look at what it does when it is started: its own instructions there may tell \
+                 it to leave this conversation alone."
+            ),
             None if carried => format!("{name} was told but hasn't picked it up yet."),
             None if view.deliveries.is_empty() => {
                 format!("{name} was asked, and sees this the next time it checks.")
@@ -937,7 +1001,7 @@ mod tests {
             Skip::ChainLimit,
             Skip::NotAddressed,
             Skip::OnlyWhenTagged,
-            Skip::CoolingDown,
+            Skip::SteppedOut,
         ] {
             assert!(skip_words(skip).ends_with('.'));
         }

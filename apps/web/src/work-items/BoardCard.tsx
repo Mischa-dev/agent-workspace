@@ -6,6 +6,8 @@ import type { CardFields } from './cardFields'
 import { AssigneeMark, DueDate, PickerCell, TaskBadges, TaskCheck, TaskLink } from './ListCells'
 import type { PickerField } from './FieldPicker'
 import type { WorkItemCard } from './types'
+import { WaitingMark } from './WaitingOn'
+import { isWaitingCategory } from './waitingModel'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 
 /**
@@ -91,6 +93,7 @@ export const BoardCard = memo(function BoardCard({
       ) : null}
       <TaskLink card={card} fields={fields} layout="board" onClick={(event) => event.preventDefault()} />
       <CardCustomFields card={card} fields={fields.custom} />
+      {fields.waiting && isWaitingCategory(card.status.semanticCategory) ? <WaitingMark card={card} /> : null}
       <div className="aw-tcard__meta">
         {!fields.priority ? null : editable ? (
           <PickerCell field="priority" label={`Priority of ${card.key}, change`} onPick={pick}>

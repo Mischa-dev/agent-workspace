@@ -25,7 +25,7 @@ use futures_util::{
     stream::{self, BoxStream},
 };
 use sqlx::{
-    Describe, Either, Execute, Executor, PgConnection, PgPool, Postgres, Transaction,
+    Describe, Either, Execute, Executor, PgConnection, PgPool, Postgres, Row, Transaction,
     postgres::{PgConnectOptions, PgPoolOptions, PgQueryResult, PgRow, PgStatement, PgTypeInfo},
 };
 
@@ -45,16 +45,65 @@ pub fn connect_options(config: &crate::config::AppConfig) -> Result<PgConnectOpt
 /// The server's pool, sized and connected as configured.
 pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::Error> {
     let options = connect_options(config)?;
-    if agent_workspace_tls::Policy::from_env() == Ok(agent_workspace_tls::Policy::Require) {
+    if requiring_post_quantum() {
         require_post_quantum(&options)
             .await
             .map_err(|reason| sqlx::Error::Configuration(reason.into()))?;
+        // The wake listener connects on its own, and may be pointed straight
+        // at PostgreSQL past a pooler: its URL must pass the same check.
+        if let Some(listen) = config.database_listen_url.as_ref()
+            && listen.expose() != config.database_url.expose()
+        {
+            require_post_quantum_listen(listen.expose())
+                .await
+                .map_err(|reason| sqlx::Error::Configuration(reason.into()))?;
+        }
     }
-    PgPoolOptions::new()
+    pool_options()
         .max_connections(config.database_max_connections)
-        .max_lifetime(CONNECTION_LIFETIME)
         .connect_with(options)
         .await
+}
+
+/// A pool that only takes back connections with no transaction left open.
+///
+/// The driver counts a transaction as begun once PostgreSQL has answered its
+/// `BEGIN`. A caller that goes away before that (a request whose client hung
+/// up, a timeout), or whose `BEGIN` statement fails, leaves a transaction the
+/// driver doesn't know it has to roll back. The connection would go back to
+/// the pool inside it, and every later caller it was handed to would fail
+/// (`25001`, then `25P02`), for as long as the connection lives.
+pub fn pool_options() -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_lifetime(CONNECTION_LIFETIME)
+        .after_release(|connection, _| Box::pin(outside_transaction(connection)))
+}
+
+/// Whether a connection being given back is outside any transaction. If it
+/// isn't, the pool closes it, which rolls the transaction back, and opens
+/// another when one is needed. Nothing is retried.
+///
+/// Outside a transaction this statement starts its own, so `now()` (when the
+/// transaction began) is the statement's own time. In one that is still open
+/// `now()` is earlier, and in one that has failed the statement is refused.
+/// It runs after the caller has its answer, prepares nothing and sets
+/// nothing, so it is safe behind a transaction-mode pooler.
+async fn outside_transaction(connection: &mut PgConnection) -> Result<bool, sqlx::Error> {
+    let answer = connection
+        .fetch_one(sqlx::raw_sql("SELECT now() = statement_timestamp()"))
+        .await;
+    let left = match answer {
+        Ok(row) if row.try_get::<bool, _>(0)? => return Ok(true),
+        Ok(_) => "open",
+        Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("25P02") => "failed",
+        Err(error) => return Err(error),
+    };
+    crate::metrics::connection_discarded(left);
+    tracing::warn!(
+        transaction = left,
+        "closed a database connection given back inside a transaction"
+    );
+    Ok(false)
 }
 
 /// How long a pooled connection is kept before it is replaced.
@@ -133,6 +182,23 @@ pub async fn require_row_rules_bind(
     Ok(())
 }
 
+/// Whether `AGENT_WORKSPACE_TLS_POST_QUANTUM=require` is set.
+pub(crate) fn requiring_post_quantum() -> bool {
+    agent_workspace_tls::Policy::from_env() == Ok(agent_workspace_tls::Policy::Require)
+}
+
+/// [`require_post_quantum`] for `AGENT_WORKSPACE_DATABASE_LISTEN_URL`, saying
+/// which URL failed.
+async fn require_post_quantum_listen(url: &str) -> Result<(), String> {
+    const SETTING: &str = "AGENT_WORKSPACE_DATABASE_LISTEN_URL";
+    let options = url
+        .parse::<PgConnectOptions>()
+        .map_err(|error| format!("{SETTING}: {error}"))?;
+    require_post_quantum(&options)
+        .await
+        .map_err(|reason| format!("{SETTING}: {reason}"))
+}
+
 /// Under `AGENT_WORKSPACE_TLS_POST_QUANTUM=require`, a database across the
 /// network must take TLS and settle on the post-quantum hybrid. sqlx builds
 /// its own TLS (it offers the hybrid first, but would fall back to X25519),
@@ -140,7 +206,7 @@ pub async fn require_row_rules_bind(
 /// refuses to start otherwise; the URL's `sslmode` must insist on TLS too,
 /// so no connection made from it can go without. A Unix socket or a
 /// loopback address never leaves the machine and needs neither.
-async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> {
+pub(crate) async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> {
     use sqlx::postgres::PgSslMode;
     let host = options.get_host();
     let local = options.get_socket().is_some()
@@ -420,6 +486,26 @@ mod tests {
                 .expect("options");
             let refused = require_post_quantum(&remote).await.expect_err(mode);
             assert!(refused.contains("sslmode=require"), "{mode}: {refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn requiring_post_quantum_checks_a_separate_listen_url() {
+        assert_eq!(
+            require_post_quantum_listen("postgres://u@127.0.0.1:5432/d?sslmode=disable").await,
+            Ok(())
+        );
+        for mode in ["disable", "allow", "prefer"] {
+            let refused = require_post_quantum_listen(&format!(
+                "postgres://u@db.example.invalid/d?sslmode={mode}"
+            ))
+            .await
+            .expect_err(mode);
+            assert!(
+                refused.starts_with("AGENT_WORKSPACE_DATABASE_LISTEN_URL: ")
+                    && refused.contains("sslmode=require"),
+                "{mode}: {refused}"
+            );
         }
     }
 }

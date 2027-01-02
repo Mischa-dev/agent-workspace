@@ -64,9 +64,8 @@ impl Outcome {
 
 /// Opens the receipt for `event_id`, which told `account` that `task_id`
 /// is theirs, in the transaction that emitted it. A task given to oneself
-/// is still sent to one's own address (it is addressed to the account), so
-/// it keeps a receipt where there is an address to send it to, and none
-/// for someone who only reads their feed.
+/// wakes nobody, so it keeps a receipt only where the account asked to be
+/// sent what it does itself (`echoes`).
 pub async fn open(
     connection: &mut PgConnection,
     space_id: Uuid,
@@ -85,8 +84,9 @@ pub async fn open(
                           AND pushed.webhook_url IS NOT NULL) \
          FROM projects space WHERE space.id = $2 \
            AND ($6 <> $7 OR EXISTS (SELECT 1 FROM agent_connections pushed \
+                                    JOIN event_subscriptions heard ON heard.connection_id = pushed.id \
                                     WHERE pushed.account_id = $6 AND pushed.state = 'active' \
-                                      AND pushed.webhook_url IS NOT NULL)) \
+                                      AND pushed.webhook_url IS NOT NULL AND heard.echoes)) \
          ON CONFLICT (event_id, account_id) DO NOTHING",
     )
     .bind(Uuid::now_v7())

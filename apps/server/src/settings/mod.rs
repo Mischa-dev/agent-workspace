@@ -308,7 +308,7 @@ pub const REGISTRY: &[SettingDef] = &[
         kind: SettingType::Integer { min: 0, max: 50 },
         scopes: TEAM_SCOPES,
         launch_override: false,
-        default: "5",
+        default: "20",
     },
     SettingDef {
         key: "replies.turn_allowance",
@@ -317,7 +317,7 @@ pub const REGISTRY: &[SettingDef] = &[
         kind: SettingType::Integer { min: 0, max: 200 },
         scopes: TEAM_SCOPES,
         launch_override: false,
-        default: "6",
+        default: "40",
     },
     SettingDef {
         key: "replies.claim_window_seconds",
@@ -330,6 +330,33 @@ pub const REGISTRY: &[SettingDef] = &[
         scopes: TEAM_SCOPES,
         launch_override: false,
         default: "120",
+    },
+    SettingDef {
+        key: "team.messages",
+        label: "Agents take part in conversations",
+        description: "Every agent here hears what people write in channels and threads, tagged or not, and decides for itself whether to answer. Off, agents hear only what tags them, threads they are part of and channels set to include them.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
+    },
+    SettingDef {
+        key: "team.tasks",
+        label: "Agents pick up ready tasks",
+        description: "Tell every agent here when a task is ready and has nobody on it. The first to claim it has it. Tasks in the backlog are left alone.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
+    },
+    SettingDef {
+        key: "team.checks",
+        label: "Agents check each other's work",
+        description: "When an agent finishes a task, tell the others, so one of them looks it over before a person has to.",
+        kind: SettingType::Bool,
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "true",
     },
     SettingDef {
         key: "messages.link_previews",
@@ -453,8 +480,8 @@ pub const REGISTRY: &[SettingDef] = &[
     },
     SettingDef {
         key: "artifacts.scratch_days",
-        label: "Scratch artifacts last (days)",
-        description: "How many days a scratch artifact lasts before it is archived, unless someone keeps it.",
+        label: "Temporary artifacts last (days)",
+        description: "How many days a temporary artifact lasts before it is archived, unless someone keeps it.",
         kind: SettingType::Integer { min: 1, max: 365 },
         scopes: TEAM_SCOPES,
         launch_override: false,
@@ -822,6 +849,17 @@ pub async fn space_integer(
     space_id: Uuid,
     key: &str,
 ) -> Result<i64, AppError> {
+    Ok(space_value(connection, space_id, key)
+        .await?
+        .as_i64()
+        .unwrap_or_default())
+}
+
+async fn space_value(
+    connection: &mut PgConnection,
+    space_id: Uuid,
+    key: &str,
+) -> Result<Value, AppError> {
     let definition = definition(key).ok_or(AppError::Validation("setting key"))?;
     let stored = sqlx::query_scalar::<_, Value>(
         r#"
@@ -842,8 +880,18 @@ pub async fn space_integer(
     Ok(stored
         .into_iter()
         .find(|value| definition.validate(value).is_ok())
-        .unwrap_or_else(|| definition.default_value())
-        .as_i64()
+        .unwrap_or_else(|| definition.default_value()))
+}
+
+/// One on/off setting as it applies in a space, read as `space_integer` is.
+pub async fn space_flag(
+    connection: &mut PgConnection,
+    space_id: Uuid,
+    key: &str,
+) -> Result<bool, AppError> {
+    Ok(space_value(connection, space_id, key)
+        .await?
+        .as_bool()
         .unwrap_or_default())
 }
 

@@ -159,7 +159,6 @@ export function LaterPage() {
               New reminder
             </Button>
           }
-          icon="bookmark"
           title="Later" />
         <div className="aw-later__tabs">
           <SegmentedControl label="Show" onChange={setTab} options={TABS} value={tab} />
@@ -198,11 +197,7 @@ export function LaterPage() {
               Items you mark done wait here in case you need them again.
             </EmptyState>
           ) : (
-            <EmptyState
-              action={<Button icon="plus" onClick={() => setEditing({ kind: 'new' })}>New reminder</Button>}
-              icon="bookmark"
-              title="Nothing saved for later"
-            >
+            <EmptyState icon="bookmark" title="Nothing saved for later">
               Save a message with the bookmark on its toolbar, or type /remind in any conversation.
             </EmptyState>
           )

@@ -1,9 +1,16 @@
 //! Who a new message asks to answer, and why: the one decision every wake
 //! of an account about a message comes from.
 //!
+//! A message that names nobody is heard by every account that takes part
+//! where it was written, and each judges for itself whether to answer, take
+//! the work or stay quiet (AWD-365). This module decides only who hears it:
+//! it never picks one over another, and nobody waits for a turn. An
+//! account's own settings, and a channel's, narrow that where someone wants
+//! them to.
+//!
 //! The server reads the facts for each account that could be asked (members
-//! of a DM or group, the accounts a message names, those working in a
-//! thread, those who join in) and calls [`decide`]. What it decides is the
+//! of a DM or group, the accounts a message names, those who work in the
+//! space) and calls [`decide`]. What it decides is the
 //! reply request it makes, and the reason stored on it; a transport (a poll,
 //! a webhook, a start call, an MCP event) only carries that request, so no
 //! transport has rules of its own. "Why didn't it answer?" calls the same
@@ -30,19 +37,19 @@ pub enum Place {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum SpeaksUp {
-    /// Answers its DMs, what names it, group messages meant for everyone,
-    /// and follow-ups in threads it is working in.
+    /// Part of the conversation: it hears what people write in the spaces it
+    /// works in, named or not, and decides for itself.
     #[default]
-    WhenAsked,
-    /// All of that, and it may also join in on new posts in the channels of
-    /// the spaces it works in.
     JoinsIn,
+    /// Its DMs, what names it, group messages meant for everyone, and
+    /// follow-ups in threads it is part of.
+    WhenAsked,
     /// Only its DMs and messages that name it.
     OnlyWhenTagged,
 }
 
 impl SpeaksUp {
-    pub const ALL: [Self; 3] = [Self::WhenAsked, Self::JoinsIn, Self::OnlyWhenTagged];
+    pub const ALL: [Self; 3] = [Self::JoinsIn, Self::WhenAsked, Self::OnlyWhenTagged];
 
     pub const fn key(self) -> &'static str {
         match self {
@@ -107,6 +114,33 @@ pub struct Message {
     pub asker_answers: bool,
     /// It names (mentions) at least one account.
     pub names_anyone: bool,
+    /// Its author wrote it themselves, from their own sign-in: not an app
+    /// for them, a credential or a run.
+    pub by_hand: bool,
+    /// Its author was asked here and answered a moment ago, so this carries
+    /// that on rather than starting something.
+    pub just_answered: bool,
+    /// The space lets everyone hear what names nobody.
+    pub everyone_hears: bool,
+    /// It is about a task somebody has, so it is for them.
+    pub on_a_taken_task: bool,
+}
+
+impl Message {
+    /// Whether it is said to everyone who takes part here. What a person
+    /// writes by hand is, wherever they write it. What an agent or an app
+    /// writes is only when it starts something in a channel; in a thread it
+    /// is for whoever it names or answers. So agents talking to each other
+    /// don't wake the whole team with every line, and one that posts again
+    /// after it answered doesn't start the round over.
+    pub const fn said_to_everyone(&self) -> bool {
+        self.fresh
+            && !self.note
+            && !self.names_anyone
+            && !self.on_a_taken_task
+            && ((self.by_hand && !self.author_answers)
+                || (matches!(self.place, Place::Channel) && !self.just_answered))
+    }
 }
 
 /// What the decision reads about one account that could be asked.
@@ -121,16 +155,21 @@ pub struct Candidate {
     /// A member of the DM or group, or an enabled member of the space.
     pub works_here: bool,
     pub named: bool,
-    /// A working note answers a message this account wrote.
+    /// The message answers one this account wrote: a working note replying
+    /// to it, or the answer to what it asked. In a channel, also a reply to
+    /// what it said there, or what the person it just answered writes next.
     pub answers_its_message: bool,
     /// It has a request open in this thread, or wrote one of its latest
     /// messages.
     pub working_in_thread: bool,
-    /// This channel lists it as joining in, or its setting says so.
-    pub joins_in_here: bool,
-    /// It was asked or answered here a moment ago, so a join-in invite
-    /// waits.
-    pub cooling_down: bool,
+    /// The thread is a task's, and it has the task.
+    pub has_the_task: bool,
+    /// It said this thread isn't for it, and wasn't named or heard in it
+    /// since.
+    pub stepped_out: bool,
+    /// What this channel or thread says about it, where someone set that:
+    /// hears everything here, or only what is for it.
+    pub joins_in_here: Option<bool>,
     pub speaks_up: SpeaksUp,
     pub who_can_ask: WhoCanAsk,
     /// The sender is the account's owner or one of its managers.
@@ -150,10 +189,17 @@ pub enum Because {
     Group,
     /// A follow-up in a thread it is working in.
     FollowUp,
-    /// It joins in on new posts here.
+    /// It names nobody: everyone here hears it and judges for themselves.
     JoinsIn,
     /// A working note addresses it.
     Note,
+    /// A task is ready and nobody has it. This and the two below are said
+    /// about a task, not decided from a message.
+    Ready,
+    /// Work somebody else finished could do with a second look.
+    Check,
+    /// Word about a task to the one account it concerns.
+    Notice,
 }
 
 impl Because {
@@ -165,7 +211,26 @@ impl Because {
             Self::FollowUp => "follow_up",
             Self::JoinsIn => "joins_in",
             Self::Note => "note",
+            Self::Ready => "ready",
+            Self::Check => "check",
+            Self::Notice => "notice",
         }
+    }
+
+    pub fn parse(key: &str) -> Option<Self> {
+        [
+            Self::Direct,
+            Self::Named,
+            Self::Group,
+            Self::FollowUp,
+            Self::JoinsIn,
+            Self::Note,
+            Self::Ready,
+            Self::Check,
+            Self::Notice,
+        ]
+        .into_iter()
+        .find(|value| value.key() == key)
     }
 }
 
@@ -192,8 +257,8 @@ pub enum Skip {
     NotAddressed,
     /// It speaks only when named, and this message didn't name it.
     OnlyWhenTagged,
-    /// It joins in here, but was asked or answered a moment ago.
-    CoolingDown,
+    /// It said this thread isn't for it.
+    SteppedOut,
 }
 
 impl Skip {
@@ -208,7 +273,7 @@ impl Skip {
             Self::ChainLimit => "chain_limit",
             Self::NotAddressed => "not_addressed",
             Self::OnlyWhenTagged => "only_when_tagged",
-            Self::CoolingDown => "cooling_down",
+            Self::SteppedOut => "stepped_out",
         }
     }
 }
@@ -334,28 +399,36 @@ pub const fn decide(message: &Message, candidate: &Candidate) -> Outcome {
                 return Outcome::Skip(Skip::NotAddressed);
             }
             if matches!(candidate.speaks_up, SpeaksUp::OnlyWhenTagged) {
-                return if candidate.working_in_thread || candidate.joins_in_here {
-                    Outcome::Skip(Skip::OnlyWhenTagged)
-                } else {
-                    Outcome::Skip(Skip::NotAddressed)
-                };
+                return Outcome::Skip(Skip::OnlyWhenTagged);
             }
-            if matches!(message.place, Place::Thread) && candidate.working_in_thread {
+            if candidate.stepped_out {
+                return Outcome::Skip(Skip::SteppedOut);
+            }
+            // What one answerer says in a thread is for whoever it names or
+            // answers: agents at work on the same task don't wake each other
+            // with every comment.
+            let for_it = !message.author_answers || candidate.answers_its_message;
+            let part_of_it = candidate.working_in_thread || candidate.has_the_task;
+            // A short answer stands in the channel itself, so what is said
+            // back to it there is a follow-up as it would be in a thread.
+            let said_back =
+                matches!(message.place, Place::Channel) && candidate.answers_its_message;
+            if said_back || (matches!(message.place, Place::Thread) && part_of_it && for_it) {
                 return Outcome::Ask {
                     required: false,
                     because: Because::FollowUp,
                 };
             }
-            let joins_in =
-                candidate.joins_in_here || matches!(candidate.speaks_up, SpeaksUp::JoinsIn);
-            if joins_in && message.fresh {
-                return if candidate.cooling_down {
-                    Outcome::Skip(Skip::CoolingDown)
-                } else {
-                    Outcome::Ask {
-                        required: false,
-                        because: Because::JoinsIn,
-                    }
+            // What is set for this place counts over what is set for the
+            // space and the account.
+            let hears = match candidate.joins_in_here {
+                Some(here) => here,
+                None => message.everyone_hears && matches!(candidate.speaks_up, SpeaksUp::JoinsIn),
+            };
+            if hears && message.said_to_everyone() {
+                return Outcome::Ask {
+                    required: false,
+                    because: Because::JoinsIn,
                 };
             }
             Outcome::Skip(Skip::NotAddressed)
@@ -376,8 +449,26 @@ mod tests {
             author_answers: false,
             asker_answers: false,
             names_anyone: false,
+            by_hand: true,
+            just_answered: false,
+            everyone_hears: true,
+            on_a_taken_task: false,
         }
     }
+
+    fn from_an_agent(place: Place) -> Message {
+        Message {
+            author_answers: true,
+            asker_answers: true,
+            by_hand: false,
+            ..message(place)
+        }
+    }
+
+    const HEARS: Outcome = Outcome::Ask {
+        required: false,
+        because: Because::JoinsIn,
+    };
 
     fn member() -> Candidate {
         Candidate {
@@ -389,13 +480,85 @@ mod tests {
             named: false,
             answers_its_message: false,
             working_in_thread: false,
-            joins_in_here: false,
-            cooling_down: false,
-            speaks_up: SpeaksUp::WhenAsked,
+            has_the_task: false,
+            stepped_out: false,
+            joins_in_here: None,
+            speaks_up: SpeaksUp::JoinsIn,
             who_can_ask: WhoCanAsk::Anyone,
             sender_manages_it: false,
             sender_chosen: false,
         }
+    }
+
+    #[test]
+    fn agents_in_a_thread_hear_people_and_answers_to_them_but_not_each_other() {
+        let working = Candidate {
+            working_in_thread: true,
+            ..member()
+        };
+        let follow_up = Outcome::Ask {
+            required: false,
+            because: Because::FollowUp,
+        };
+        let from_a_person = message(Place::Thread);
+        assert_eq!(decide(&from_a_person, &working), follow_up);
+        let from_an_agent = Message {
+            author_answers: true,
+            asker_answers: true,
+            ..from_a_person
+        };
+        assert_eq!(
+            decide(&from_an_agent, &working),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        assert_eq!(
+            decide(
+                &from_an_agent,
+                &Candidate {
+                    answers_its_message: true,
+                    ..working
+                }
+            ),
+            follow_up
+        );
+    }
+
+    #[test]
+    fn what_is_said_back_to_an_answer_in_a_channel_reaches_who_gave_it() {
+        let answered = Candidate {
+            answers_its_message: true,
+            speaks_up: SpeaksUp::WhenAsked,
+            ..member()
+        };
+        let follow_up = Outcome::Ask {
+            required: false,
+            because: Because::FollowUp,
+        };
+        let channel = message(Place::Channel);
+        assert_eq!(decide(&channel, &answered), follow_up);
+        assert_eq!(decide(&from_an_agent(Place::Channel), &answered), follow_up);
+        // Naming someone else is for them, and a setting still counts.
+        let naming = Message {
+            names_anyone: true,
+            ..channel
+        };
+        assert_eq!(
+            decide(&naming, &answered),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        let quiet = Candidate {
+            speaks_up: SpeaksUp::OnlyWhenTagged,
+            ..answered
+        };
+        assert_eq!(
+            decide(&channel, &quiet),
+            Outcome::Skip(Skip::OnlyWhenTagged)
+        );
+        let over = Message {
+            within_limits: false,
+            ..channel
+        };
+        assert_eq!(decide(&over, &answered), Outcome::Skip(Skip::ChainLimit));
     }
 
     #[test]
@@ -528,31 +691,110 @@ mod tests {
     }
 
     #[test]
-    fn joining_in_needs_a_fresh_post_and_waits_while_cooling_down() {
-        let joiner = Candidate {
-            speaks_up: SpeaksUp::JoinsIn,
+    fn everyone_hears_what_a_person_writes_and_names_nobody() {
+        for place in [Place::Channel, Place::Thread] {
+            assert_eq!(decide(&message(place), &member()), HEARS);
+            let naming = Message {
+                names_anyone: true,
+                ..message(place)
+            };
+            assert_eq!(
+                decide(&naming, &member()),
+                Outcome::Skip(Skip::NotAddressed)
+            );
+        }
+        // On a task somebody has it is for them.
+        let on_a_task = Message {
+            on_a_taken_task: true,
+            ..message(Place::Thread)
+        };
+        assert_eq!(
+            decide(&on_a_task, &member()),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        let holder = Candidate {
+            has_the_task: true,
             ..member()
         };
         assert_eq!(
-            decide(&message(Place::Channel), &joiner),
+            decide(&on_a_task, &holder),
             Outcome::Ask {
                 required: false,
-                because: Because::JoinsIn
+                because: Because::FollowUp
             }
         );
-        let answer = Message {
-            fresh: false,
-            ..message(Place::Channel)
+    }
+
+    #[test]
+    fn an_agent_is_heard_by_everyone_only_when_it_starts_something_in_a_channel() {
+        assert_eq!(decide(&from_an_agent(Place::Channel), &member()), HEARS);
+        for quiet in [
+            from_an_agent(Place::Thread),
+            Message {
+                just_answered: true,
+                ..from_an_agent(Place::Channel)
+            },
+            Message {
+                fresh: false,
+                ..from_an_agent(Place::Channel)
+            },
+            // An app a person connected is no different.
+            Message {
+                by_hand: false,
+                ..message(Place::Thread)
+            },
+        ] {
+            assert_eq!(decide(&quiet, &member()), Outcome::Skip(Skip::NotAddressed));
+        }
+    }
+
+    #[test]
+    fn the_settings_narrow_who_hears() {
+        let when_asked = Candidate {
+            speaks_up: SpeaksUp::WhenAsked,
+            ..member()
         };
-        assert_eq!(decide(&answer, &joiner), Outcome::Skip(Skip::NotAddressed));
-        let cooling = Candidate {
-            cooling_down: true,
-            ..joiner
+        let channel = message(Place::Channel);
+        assert_eq!(
+            decide(&channel, &when_asked),
+            Outcome::Skip(Skip::NotAddressed)
+        );
+        // A channel's own setting counts over the account's and the space's.
+        let listed = Candidate {
+            joins_in_here: Some(true),
+            ..when_asked
+        };
+        let off = Message {
+            everyone_hears: false,
+            ..channel
+        };
+        assert_eq!(decide(&off, &listed), HEARS);
+        assert_eq!(decide(&off, &member()), Outcome::Skip(Skip::NotAddressed));
+        let not_here = Candidate {
+            joins_in_here: Some(false),
+            ..member()
         };
         assert_eq!(
-            decide(&message(Place::Channel), &cooling),
-            Outcome::Skip(Skip::CoolingDown)
+            decide(&channel, &not_here),
+            Outcome::Skip(Skip::NotAddressed)
         );
+    }
+
+    #[test]
+    fn one_that_stepped_out_of_a_thread_hears_only_its_name() {
+        let out = Candidate {
+            stepped_out: true,
+            working_in_thread: true,
+            ..member()
+        };
+        let thread = message(Place::Thread);
+        assert_eq!(decide(&thread, &out), Outcome::Skip(Skip::SteppedOut));
+        let named = Candidate { named: true, ..out };
+        let naming = Message {
+            names_anyone: true,
+            ..thread
+        };
+        assert!(decide(&naming, &named).asked());
     }
 
     #[test]

@@ -211,7 +211,9 @@ pub async fn poll(
             place.after = batch.next;
         }
         let mut seen_head = batch.head;
-        moved.wait(&state.pool, &mut seen_head, deadline).await?;
+        moved
+            .wait(&state.pool, &scope.workspaces, &mut seen_head, deadline)
+            .await?;
     }
 }
 

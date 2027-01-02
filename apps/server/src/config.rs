@@ -134,6 +134,11 @@ pub struct AppConfig {
     /// the app is served from, so code someone made never runs where a
     /// sign-in is. Unset, artifacts can be made and read but not opened.
     pub content_origin: Option<String>,
+    /// Where the running server's source code is
+    /// (`AGENT_WORKSPACE_SOURCE_URL`, AWD-268). The licence has whoever runs
+    /// a changed copy as a service offer its source to the people using it:
+    /// set, the sign-in page and the account menu link there.
+    pub source_url: Option<String>,
     pub database_url: SecretString,
     /// The session connection the wake listener uses (K5.4): the main URL
     /// unless `AGENT_WORKSPACE_DATABASE_LISTEN_URL` names another (straight
@@ -572,6 +577,7 @@ impl AppConfig {
         let live_origin = live_origin(values, public_origin.as_deref())?;
         let allowed_origins = allowed_origins(values, environment, public_origin.as_deref())?;
         let content_origin = content_origin(values, public_origin.as_deref(), &allowed_origins)?;
+        let source_url = source_url(values)?;
         let mcp_hosts = mcp_hosts(values)?;
 
         validate_loopback("SERVER_ADDR", server_addr, environment)?;
@@ -927,6 +933,7 @@ impl AppConfig {
             .map(SecretString::new),
             live_origin,
             content_origin,
+            source_url,
             database_url: SecretString::new(database_url),
             database_max_connections,
             database_statement_cache,
@@ -1467,6 +1474,35 @@ fn content_origin(
         });
     }
     Ok(Some(content))
+}
+
+/// `SOURCE_URL`: a page anyone can open, so an http or https address with
+/// no credentials in it.
+fn source_url(values: &BTreeMap<String, String>) -> Result<Option<String>, ConfigError> {
+    let key = format!("{PREFIX}SOURCE_URL");
+    let Some(value) = values
+        .get(&key)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    match url::Url::parse(value) {
+        Ok(parsed)
+            if matches!(parsed.scheme(), "https" | "http")
+                && parsed.has_host()
+                && parsed.username().is_empty()
+                && parsed.password().is_none() =>
+        {
+            Ok(Some(parsed.into()))
+        }
+        _ => Err(ConfigError::Invalid {
+            key,
+            reason: "must be the http or https address of a page with the source code, without \
+                     credentials"
+                .into(),
+        }),
+    }
 }
 
 /// An origin setting such as `PUBLIC_ORIGIN` or `LIVE_ORIGIN`: https, or
@@ -2698,6 +2734,27 @@ mod tests {
                 invalid.to_owned(),
             );
             assert!(AppConfig::from_values(&values).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn the_source_address_is_a_web_page_without_credentials() {
+        let mut values = base_values();
+        let mut with = |value: &str| {
+            values.insert("AGENT_WORKSPACE_SOURCE_URL".to_owned(), value.to_owned());
+            AppConfig::from_values(&values).map(|config| config.source_url)
+        };
+        assert_eq!(
+            with(" https://code.example.com/app?ref=live ").expect("an address"),
+            Some("https://code.example.com/app?ref=live".to_owned())
+        );
+        assert_eq!(with("").expect("unset"), None);
+        for invalid in [
+            "javascript:alert(1)",
+            "code.example.com/app",
+            "https://user:secret@code.example.com/app",
+        ] {
+            assert!(with(invalid).is_err(), "accepted {invalid}");
         }
     }
 

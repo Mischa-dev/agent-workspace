@@ -41,6 +41,7 @@
   "links": [],
   "embeds": [],
   "web": { "folder": "sheets" },
+  "place": "area.sheets",
   "slots": {
     "pages": ["/projects/:projectId/sheets/*"],
     "parts": ["area.sheets", "sheet.charts", "sheet.validation"],

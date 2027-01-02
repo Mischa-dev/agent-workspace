@@ -4,17 +4,27 @@
 
 import {
   Known,
+  LOOKS,
   LiveAnswer,
+  answerWords,
   asked,
   askedMessage,
   background,
+  beingWritten,
+  inThread,
+  isOptional,
   permissionPlace,
+  placeFor,
   said,
+  saidMeanwhile,
+  saysNothing,
   stripLeadingMentions,
+  teamWords,
   unwrap,
   type Answered,
   type AskOptions,
   type Claim,
+  type ReplyOutcome,
   type StepOptions,
   type ToolCaller,
   type WorkspaceEvent,
@@ -37,6 +47,8 @@ export type Turn = {
   /** The same with everything that came with it: a forward's words, links, files by name. */
   said: string
   claim: Claim
+  /** Another turn for the same request: its answer wasn't posted, because others wrote first. Their words, to decide again. */
+  meanwhile?: string
 }
 
 export type DeliveryKind = 'block' | 'final'
@@ -91,6 +103,15 @@ type Held = {
   joined: string | null
   /** Queued in OpenClaw: what it sends here next answers this. */
   later: boolean
+  /** Nobody asked this agent by name: it may stay quiet, and gives way to whoever wrote first. */
+  optional: boolean
+  /** Said something here already. */
+  spoke: boolean
+  /** It chose the thread under what was said in a channel. */
+  inThread: boolean
+  /** How often its answer gave way, and the words of the last time, for the next turn. */
+  looks: number
+  meanwhile: string | null
   /** Settles once the request is answered or given back. */
   over: Promise<void>
   end: () => void
@@ -233,6 +254,11 @@ export class WorkspaceBridge {
       sessionKey: null,
       joined: null,
       later: false,
+      optional: isOptional(claim),
+      spoke: false,
+      inThread: false,
+      looks: 0,
+      meanwhile: null,
       over,
       end,
     }
@@ -256,8 +282,14 @@ export class WorkspaceBridge {
     const me = await (this.me ??= this.whoAmI())
     const run = async () => {
       if (before.length) await this.waitFor(held, before)
-      if (held.closed) await this.end(held, 'completed')
-      else await this.options.runTurn(turn, this.handle(held, claim, me))
+      if (held.closed) return this.end(held, 'completed')
+      const handle = this.handle(held, claim, me)
+      await this.options.runTurn(turn, handle)
+      while (held.meanwhile && !held.closed) {
+        const meanwhile = held.meanwhile
+        held.meanwhile = null
+        await this.options.runTurn({ ...turn, meanwhile }, handle)
+      }
     }
     void run().catch(async (error) => {
       this.options.log?.warn?.(`agent-workspace: the turn failed: ${String(error)}`)
@@ -272,27 +304,44 @@ export class WorkspaceBridge {
         held.sessionKey = sessionKey
         const missed = background(claim, this.known.of(sessionKey), me)
         this.known.saw(sessionKey, claim.request.messageId, true)
-        return missed
+        return [teamWords(claim), answerWords(claim), missed].filter(Boolean).join('\n\n') || null
       },
-      deliver: async (text, kind) => {
-        if (held.stop.signal.aborted || !text.trim()) return
+      deliver: async (said, kind) => {
+        const { chosen, text } = inThread(said)
+        held.inThread ||= chosen
+        // The rest of a turn whose answer gave way isn't wanted: another follows.
+        if (held.stop.signal.aborted || !text.trim() || held.meanwhile) return
         if (held.closed) {
           // The answer is in; anything after it is a message of its own.
           this.sent(held, await this.sendText(held.conversationId, text))
           return
         }
         const final = kind === 'final'
+        if (held.optional && !held.spoke && saysNothing(text)) {
+          if (final) await this.end(held, 'completed')
+          return
+        }
         // The last steps and words go before the message they fold into.
         await Promise.all([held.steps, held.live.settle()])
         const joined = final ? [...this.held.values()].filter((other) => other.joined === held.requestId && !other.closed) : []
-        const answer = await this.call<{ messageId?: string; alsoAnswered?: string[] }>('reply_send', {
+        const place = placeFor(claim, held.inThread)
+        const answer = await this.call<Partial<ReplyOutcome> & { alsoAnswered?: string[] }>('reply_send', {
           requestId: held.requestId,
           generation: held.generation,
           text,
           final,
           clientRequestId: clientId(),
+          ...(place && { place }),
           ...(joined.length && { alsoAnswers: joined.map((other) => other.requestId) }),
+          ...(held.optional && !held.spoke && !joined.length && held.looks < LOOKS && { checkFirst: true }),
         })
+        if (answer?.status === 'not_sent') {
+          held.looks++
+          held.meanwhile = saidMeanwhile(answer)
+          await held.live.clear()
+          return
+        }
+        held.spoke = true
         this.sent(held, answer)
         if (!final) return
         this.close(held)
@@ -302,7 +351,7 @@ export class WorkspaceBridge {
         }
       },
       stream: (text) => {
-        if (!held.closed) held.live.stream(text)
+        if (!held.closed) held.live.stream(beingWritten(text).text)
       },
       step: (title, stepId, options) => this.report(held, () => held.live.step(title, stepId, options)),
       progress: (status) => this.report(held, () => held.live.progress(status)),
@@ -339,7 +388,7 @@ export class WorkspaceBridge {
   }
 
   /** What the agent said is in its session already. */
-  private sent(held: Held, message: { messageId?: string } | null | undefined) {
+  private sent(held: Held, message: { messageId?: string | null } | null | undefined) {
     if (held.sessionKey) this.known.saw(held.sessionKey, message?.messageId)
   }
 
@@ -373,6 +422,8 @@ export class WorkspaceBridge {
   }
 
   private async end(held: Held, end: TurnEnd, reason?: string): Promise<void> {
+    // Its answer gave way: this request has another turn coming.
+    if (end === 'completed' && held.meanwhile && !held.closed) return
     if (held.closed) {
       this.held.delete(held.requestId)
       held.end()
@@ -382,20 +433,30 @@ export class WorkspaceBridge {
       reason ??
       (end === 'completed' ? 'The agent finished without an answer.' : end === 'declined' ? 'The agent declined this.' : 'The agent hit an error and stopped.')
     const joined = [...this.held.values()].filter((other) => other.joined === held.requestId)
+    if (end === 'completed' && held.optional && !held.spoke && !joined.length) return this.pass(held)
     await Promise.all([held, ...joined].map((each) => this.release(each, why)))
   }
 
-  private async release(held: Held, reason: string): Promise<void> {
-    // Kept out of pick-ups until the release is in, or a pick-up (set off
+  /** It read what asked nobody by name, and stays quiet. */
+  private pass(held: Held): Promise<void> {
+    return this.giveUp(held, 'reply_pass', {})
+  }
+
+  private release(held: Held, reason: string): Promise<void> {
+    return this.giveUp(held, 'reply_release', { reason })
+  }
+
+  private async giveUp(held: Held, tool: 'reply_pass' | 'reply_release', args: Record<string, unknown>): Promise<void> {
+    // Kept out of pick-ups until it is in, or a pick-up (set off
     // by closing) could claim it again and start a second turn.
     this.releasing.add(held.requestId)
     held.closed = true
     this.held.delete(held.requestId)
     try {
       await Promise.all([held.steps, held.live.end()])
-      await this.call('reply_release', { requestId: held.requestId, generation: held.generation, reason })
+      await this.call(tool, { requestId: held.requestId, generation: held.generation, ...args })
     } catch (error) {
-      this.options.log?.warn?.(`agent-workspace: reply_release failed: ${String(error)}`)
+      this.options.log?.warn?.(`agent-workspace: ${tool} failed: ${String(error)}`)
     } finally {
       this.releasing.delete(held.requestId)
       held.end()

@@ -84,6 +84,32 @@ pub(super) const CORE: &[&str] = &[
     "memory_page_set",
     "file_upload",
     "file_get",
+    // Something to look at or use, not only read.
+    "artifact_create",
+];
+
+/// Arguments of a core tool whose shape is long and seldom needed: the
+/// tool, the argument, and the line the short list says instead.
+/// `tool_search` still shows the whole of it.
+const BRIEF: &[(&str, &str, &str)] = &[
+    (
+        "artifact_create",
+        "manifest",
+        "Only for a page that reads sheet ranges, holds polls, collects responses or keeps \
+         viewers' state: what it declares. tool_search with names: [\"artifact_create\"] shows \
+         its shape.",
+    ),
+    (
+        "artifact_create",
+        "template",
+        "Instead of files: {key, inputs}, from artifact_template_list (a poll, a form, \
+         comparing options, a what-if over a sheet).",
+    ),
+    (
+        "artifact_create",
+        "source",
+        "For a preview of code: {repositoryId, commit, label}, the exact commit it shows.",
+    ),
 ];
 
 /// Finds tools that aren't in the list.
@@ -179,10 +205,39 @@ fn core(tools: Vec<Tool>) -> Vec<Tool> {
                     "description": "When you act because someone asked: {replyRequestId}, {runId} or {eventId}, one of them.",
                 });
             }
+            for (_, argument, said) in BRIEF.iter().filter(|(name, ..)| *name == tool.name) {
+                shorten(
+                    std::sync::Arc::make_mut(&mut tool.input_schema),
+                    argument,
+                    said,
+                );
+            }
             tool
         })
         .chain([find_tool(), run_tool()])
         .collect()
+}
+
+/// Says one argument of a tool in a line instead of its whole shape, and
+/// drops the definitions nothing else in the schema uses.
+fn shorten(schema: &mut JsonObject, argument: &str, said: &str) {
+    if let Some(shape) = schema
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut(argument))
+    {
+        *shape = json!({ "type": ["object", "null"], "description": said });
+    }
+    loop {
+        let whole = Value::Object(schema.clone()).to_string();
+        let Some(Value::Object(definitions)) = schema.get_mut("$defs") else {
+            return;
+        };
+        let before = definitions.len();
+        definitions.retain(|name, _| whole.contains(&format!("\"#/$defs/{name}\"")));
+        if definitions.len() == before {
+            return;
+        }
+    }
 }
 
 fn object(value: Value) -> JsonObject {
@@ -196,8 +251,8 @@ fn find_tool() -> Tool {
     Tool::new(
         FIND,
         "Find a tool that isn't in your list. Your list holds the tools most work needs; \
-         there are several hundred more (sheets, collections, automations, roles, runs, \
-         whiteboards, settings and so on). query finds them by words: the best three come with \
+         there are several hundred more (artifacts, sheets, collections, automations, roles, \
+         runs, whiteboards, settings and so on). query finds them by words: the best three come with \
          their arguments, the rest with their argument names (`*` required); names describes \
          the ones you name in full; group lists a group's tools, \
          a line each; with no arguments it lists the groups. Run what you find with tool_run.",
@@ -556,11 +611,20 @@ pub(super) fn search(tools: &[Tool], arguments: Option<JsonObject>) -> CallToolR
         .iter()
         .filter(in_group)
         .filter_map(|tool| {
-            let score = score(tool, &words);
-            (score > 0).then_some((std::cmp::Reverse(score), tool.name.as_ref(), tool))
+            let fit = score(tool, &words);
+            (fit.words > 0).then_some((std::cmp::Reverse(fit), tool.name.as_ref(), tool))
         })
         .collect::<Vec<_>>();
     matches.sort_by(|one, other| (one.0, one.1).cmp(&(other.0, other.1)));
+    // Tools that fit every word are the answer. When none does ("artifact
+    // html page publish share"), the ones that fit the most words are, so a
+    // search with a word too many still finds something.
+    if matches
+        .first()
+        .is_some_and(|(fit, _, _)| fit.0.words == words.len())
+    {
+        matches.retain(|(fit, _, _)| fit.0.words == words.len());
+    }
     let total = matches.len();
     // The best few with their whole argument schemas, the rest with their
     // argument names (AWD-234): `names` describes any of them in full.
@@ -604,10 +668,17 @@ fn not_found(name: &str) -> String {
     }
 }
 
+/// How well a tool fits a search: how many of its words it has, then how
+/// prominently.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+struct Fit {
+    words: usize,
+    points: usize,
+}
+
 /// How well a tool fits the words asked for: a word in its name counts
-/// most, then its title, then its description. Every word has to be
-/// somewhere, so more words narrow the answer.
-fn score(tool: &Tool, words: &[String]) -> usize {
+/// most, then its title, then its description.
+fn score(tool: &Tool, words: &[String]) -> Fit {
     let name = tool.name.to_lowercase();
     let name_words = name.split('_').collect::<Vec<_>>();
     let title = title_of(tool).to_lowercase();
@@ -616,7 +687,7 @@ fn score(tool: &Tool, words: &[String]) -> usize {
         .as_deref()
         .unwrap_or_default()
         .to_lowercase();
-    let mut total = 0;
+    let mut fit = Fit::default();
     for word in words {
         // "rows" finds "row", "tasks" finds "task".
         let stem = word.strip_suffix('s').filter(|stem| stem.len() > 2);
@@ -635,11 +706,12 @@ fn score(tool: &Tool, words: &[String]) -> usize {
         } else if has(&description) {
             1
         } else {
-            return 0;
+            continue;
         };
-        total += points;
+        fit.words += 1;
+        fit.points += points;
     }
-    total
+    fit
 }
 
 /// The groups among `tools`, with how many tools each holds.
@@ -712,8 +784,27 @@ mod tests {
             .collect::<Vec<_>>();
         sizes.sort_by(|one, other| other.cmp(one));
         println!("the largest: {:?}", &sizes[..sizes.len().min(8)]);
-        assert!(bytes <= 130_000, "the core list is {bytes} bytes");
+        assert!(bytes <= 132_000, "the core list is {bytes} bytes");
         assert!(core.iter().all(|tool| tool.output_schema.is_none()));
+        // What is said briefly is an argument there is, and leaves no
+        // definition behind that nothing uses.
+        for (name, argument, _) in BRIEF {
+            let whole = listed()
+                .into_iter()
+                .find(|tool| tool.name == *name)
+                .expect("a tool");
+            assert!(
+                whole.input_schema["properties"].get(*argument).is_some(),
+                "{name} takes no {argument}"
+            );
+        }
+        let artifact = core
+            .iter()
+            .find(|tool| tool.name == "artifact_create")
+            .expect("artifact_create");
+        let text = serde_json::to_string(&artifact.input_schema).expect("JSON");
+        assert!(!text.contains("ArtifactManifest"), "{text}");
+        assert!(text.contains("ArtifactFileInput"), "{text}");
         let names = core
             .iter()
             .map(|tool| tool.name.as_ref())
@@ -785,6 +876,17 @@ mod tests {
             first["value"]["tools"][0]["name"],
             next["value"]["tools"][0]["name"]
         );
+        // A word no tool has doesn't hide the ones the others fit.
+        for query in [
+            "artifact html page publish share",
+            "make interactive html demo zzzz",
+        ] {
+            let found = answer(json!({ "query": query }));
+            assert_eq!(
+                found["value"]["tools"][0]["name"], "artifact_create",
+                "{query}: {found}"
+            );
+        }
         let none = answer(json!({"query": "zzzz qqqq"}));
         assert_eq!(none["value"]["tools"], json!([]));
         assert!(none["value"]["message"].is_string());

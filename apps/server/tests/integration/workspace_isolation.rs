@@ -2130,6 +2130,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "saved_search_list",
     "inbox_view_list",
     "place_search",
+    "quick_search",
     "dm_standing_get",
     "account_block_list",
     "package_export",
@@ -3061,6 +3062,13 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![json!({"workspace": b.organization, "q": "a"})],
             vec![],
         ),
+        // AWD-348: the quick search window's one search stays there too.
+        case(
+            "quick_search",
+            vec![json!({"q": "a"})],
+            vec![json!({"workspace": b.organization, "q": "a"})],
+            vec![],
+        ),
         // C2.39: B's DMs have no standing to read from A, and blocks list
         // only in the workspace called.
         case(
@@ -3376,7 +3384,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             ],
             vec![],
         ),
-        // A2.9: ambient mode in A's channel; B's channel isn't found.
+        // A2.9: what an agent hears in A's channel; B's channel isn't found.
         case(
             "conversation_agent_settings_list",
             vec![json!({"conversation": a.channel})],

@@ -1,8 +1,9 @@
 //! M1.17: shapes. The silent failures: a Friends workspace that still
 //! shows tasks, projects, agents or runs somewhere (its modules, its
 //! settings, an agent's tool list), an agent that can't join because
-//! Agents is off, "Just me" drifting from Team's switches, and changing
-//! shape back and forth losing a message, page or record.
+//! Agents is off, "Just me" drifting from Team's switches, changing shape
+//! back and forth losing a message, page or record, and an upgrade that
+//! brings a newer shape changing a workspace that exists.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -11,11 +12,26 @@ use uuid::Uuid;
 use super::support::{
     app::{create_agent, send, tools_list},
     callers::{Call, Caller},
+    run_due_jobs,
     world::{Workspace, WorldBuilder},
 };
 
 /// Words a Friends workspace mustn't show (module ids and tool prefixes).
 const NOT_FOR_FRIENDS: [&str; 4] = ["task", "project", "agent", "run"];
+
+/// What Team and "Just me" start with. The rest waits in Settings › Features:
+/// a module added here shows to everyone who sets up a server.
+const TEAM_STARTS_WITH: [&str; 9] = [
+    "messages",
+    "projects",
+    "channels",
+    "tasks",
+    "pages",
+    "artifacts",
+    "agents",
+    "inbox",
+    "suggestions",
+];
 
 async fn tool(world: &Workspace, name: &'static str, arguments: Value) -> Value {
     world.apps["desk"]
@@ -240,9 +256,9 @@ async fn friends_shows_only_chat_and_changing_shape_loses_nothing() {
     // Friends, then Team, then Friends: nothing is lost.
     set_shape(&world, "team").await;
     assert_eq!(
-        modules_on(&world).await.len(),
-        everything.len(),
-        "Team turns everything on"
+        modules_on(&world).await,
+        TEAM_STARTS_WITH,
+        "Team starts with the few things everyone uses"
     );
     set_shape(&world, "friends").await;
     let after = kept(&world).await;
@@ -294,6 +310,8 @@ async fn just_me_matches_team_and_every_shape_is_a_package() {
     }
     set_shape(&world, "team").await;
     let team = modules_on(&world).await;
+    // New features start off: someone turns them on in Features.
+    assert!(!team.contains(&"agent_home".to_owned()), "{team:?}");
     set_shape(&world, "just_me").await;
     assert_eq!(
         modules_on(&world).await,
@@ -305,4 +323,139 @@ async fn just_me_matches_team_and_every_shape_is_a_package() {
     set_shape(&world, "blank").await;
     assert_eq!(modules_on(&world).await, ["messages"]);
     world.finish().await;
+}
+
+/// A workspace set up as Team before AWD-382 had every module and layout
+/// part on. The server it is upgraded to carries a Team that has fewer.
+#[tokio::test]
+async fn an_upgrade_leaves_a_workspace_that_exists_as_it_was() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .connected_app("desk")
+        .build("awd382_existing")
+        .await
+    else {
+        return;
+    };
+    let browser = &world.owner.browser;
+    let space = world.project("WORK").to_owned();
+    // As the old version left it: Team installed, with nothing off.
+    set_shape(&world, "team").await;
+    let old = sqlx::query(
+        "UPDATE packages SET digest = 'sha256:old', document = jsonb_set(jsonb_set(document, \
+             '{contents,0,body,off}', '[]'), '{contents,1,body,preset}', '\"everything\"') \
+         WHERE workspace_id = $1 AND package_key = 'shapes.team'",
+    )
+    .bind(world.organization)
+    .execute(world.pool())
+    .await
+    .expect("the old package");
+    assert_eq!(old.rows_affected(), 1);
+    // Then its owners' own choices: a preset of modules with one off, and a
+    // layout of their own.
+    let every = agent_workspace_server::modules::manifest::core()
+        .iter()
+        .filter(|module| module.switchable)
+        .map(|module| (module.id.clone(), json!(module.id != "dashboards")))
+        .collect::<serde_json::Map<_, _>>();
+    for (name, input) in [
+        (
+            "workspace_update",
+            json!({"projectId": "workspace", "modules": every}),
+        ),
+        (
+            "layout_update",
+            json!({"projectId": "workspace", "wholeWorkspace": true, "preset": "software_team"}),
+        ),
+    ] {
+        let (status, answer) = browser
+            .op_in(&world.app, world.organization, name, input)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name}: {answer}");
+    }
+    // And a page shared with a link.
+    let page = tool(
+        &world,
+        "page_create",
+        json!({"spaceId": space, "title": "Price list", "body": "Tea, 2."}),
+    )
+    .await;
+    let page_id = page["value"]["id"]
+        .as_str()
+        .or_else(|| page["value"]["page"]["id"].as_str())
+        .unwrap_or_else(|| panic!("{page}"))
+        .to_owned();
+    let (status, link) = browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "thing_link_create",
+            json!({"kind": "page", "id": page_id, "public": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{link}");
+    let token = link["token"].as_str().expect("token").to_owned();
+    let layout = async || {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT value FROM settings \
+             WHERE organization_id = $1 AND scope = 'workspace' AND key = 'layout.default'",
+        )
+        .bind(world.organization)
+        .fetch_one(world.pool())
+        .await
+        .expect("layout")
+    };
+    let (modules_before, layout_before) = (modules_on(&world).await, layout().await);
+    assert!(modules_before.contains(&"runs".to_owned()));
+    assert!(!modules_before.contains(&"dashboards".to_owned()));
+    assert_eq!(layout_before["preset"], "software_team");
+
+    // The new version starts on the same database and does its due work.
+    let (upgraded, state) = world.rebuilt(&[]);
+    agent_workspace_server::setup::prepare(world.pool(), &state.config)
+        .await
+        .expect("start");
+    run_due_jobs(&state).await;
+
+    assert_eq!(modules_on(&world).await, modules_before);
+    assert_eq!(layout().await, layout_before);
+    let (status, shared) = send(
+        &upgraded,
+        axum::http::Request::builder()
+            .uri(format!("/api/v1/public/things/{token}"))
+            .body(axum::body::Body::empty())
+            .expect("request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the link still opens: {shared}");
+    // Nor is it offered an update that would hide what it uses.
+    let installs = tool(&world, "package_list", json!({})).await;
+    let team = installs["value"]["installs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{installs}"))
+        .iter()
+        .find(|install| install["packageId"] == "shapes.team")
+        .unwrap_or_else(|| panic!("{installs}"));
+    assert!(team["newerVersion"].is_null(), "{team}");
+    world.finish().await;
+}
+
+/// Both starting pages say where the rest of the app is.
+#[test]
+fn the_starter_pages_say_where_to_turn_more_on() {
+    for name in ["team", "just_me"] {
+        let shape = agent_workspace_server::packages::builtin::shape(name).expect("shape");
+        let page = shape
+            .package
+            .contents
+            .iter()
+            .find(|part| part.key == "start_here")
+            .and_then(|part| part.body.clone())
+            .expect("start_here");
+        let text = page["markdown"].as_str().expect("markdown");
+        assert!(
+            text.contains("Settings › Features"),
+            "{name} doesn't say where the rest is"
+        );
+    }
 }

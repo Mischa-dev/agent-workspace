@@ -67,9 +67,18 @@ A design is at most 200 files and 8 MiB, with no file over 4 MiB; files are
 kept in the database and counted once per artifact however many designs
 share them.
 
-A new artifact is a scratch: it is archived after
+An artifact is kept until someone archives it. Whoever makes one can ask for
+a temporary one (`scratch`), which is archived after
 `artifacts.scratch_days` (7 by default) unless someone keeps it. An archived
 artifact can be restored for `artifacts.recovery_days` (30 by default) and
 is then removed for good, unless something still links to it or it holds
 responses or votes. Both settings can be changed per workspace or per space.
 One recurring job does this for every workspace; nothing runs per artifact.
+
+Before this, temporary was the default. The upgrade
+(`20261228022743_artifacts_are_kept.sql`) keeps every temporary artifact,
+whatever time it was given: a row doesn't say whether someone chose
+temporary, and its length doesn't settle it, since a space's setting gives
+other lengths too. One that had expired and is still there comes back, even
+past its removal date. One that somebody archived stays archived and is
+removed when it was due. Archive again any you meant to be temporary.

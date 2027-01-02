@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     GitHubClient, GitHubError, InstallationToken, InstallationTokenScope, decode_response_within,
-    github_headers,
+    github_headers, whole_commit_from,
 };
 use crate::{
     AppState,
@@ -110,6 +110,21 @@ impl GitHubClient {
             COMPARISON_BYTES,
         )
         .await
+    }
+
+    /// The whole commit that begins with `start`; `None` when what the code
+    /// host answers with isn't that.
+    pub(super) async fn whole_commit(
+        &self,
+        token: &InstallationToken,
+        owner: &str,
+        name: &str,
+        start: &str,
+    ) -> Result<Option<String>, GitHubError> {
+        let commit = self
+            .commits_page::<GitHubCommit>(token, &[owner, name, "commits", start], &[], 1)
+            .await?;
+        Ok(whole_commit_from(start, commit.sha))
     }
 
     async fn commits_between(

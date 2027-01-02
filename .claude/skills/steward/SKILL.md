@@ -7,76 +7,69 @@ description: Use when driving an Agent Workspace pull request to green, such as 
 
 ## Before every push
 
-Run the same checks GitHub runs, on the working tree as it is:
+Run what your change can break, on the working tree as it is, and leave the
+whole suites to CI:
 
-- On the CI machines: `tools/ci/run.sh` (add `--areas rust` or
-  `--areas web` for one side). It picks the idle laptop or the Red Hat host.
-- In a cloud session, where those hosts aren't reachable, run the checks
-  script directly after `tools/cloud/setup.sh`:
+| You changed | Run |
+|---|---|
+| Rust | `cargo fmt --check`, clippy as CI runs it, the server's unit suite if you touched the server, and the integration tests of what you changed: `cargo test -p agent-workspace-server --test integration -- <name>` |
+| The web app | `corepack pnpm check`, and the browser specs that open the screen you changed: `corepack pnpm test:e2e <spec>` |
+| `tools/`, `deploy/` or a workflow | `python3 -m unittest discover -s tools/ci -p 'test_*.py'` |
 
-  ```bash
-  CI_RUN_ID=local CI_DATABASE_BASE=postgres://agent_workspace:agent_workspace@127.0.0.1:5432 \
-  PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium tools/ci/checks.sh
-  ```
+When CI finds something, run that test alone while you fix it.
 
-  It needs `rsync` for its own script tests; install it if it's missing.
+On the maintainer's machines `tools/ci/run.sh` still runs everything at once
+on the idle laptop or the Red Hat host (`--areas rust` or `--areas web` for
+one side). To run one CI part in a cloud session, such as one that failed
+there, after `tools/cloud/setup.sh`:
 
-The checks, in order: CI script tests, `cargo fmt --check`, the self-hosted
-guide and fixture checks, web lint and typecheck, clippy with `-D warnings`,
-all Rust tests against a throwaway database (`cargo nextest`), doc tests,
-`cargo deny`, then web tests, the web build, the asset budgets and the
-browser smoke tests. Fix what fails before pushing; one validated push beats
-several guesses.
+```bash
+CI_PART=<part> CI_SHARD=<k/n> CI_RUN_ID=local \
+CI_DATABASE_BASE=postgres://agent_workspace:agent_workspace@127.0.0.1:5432 \
+PLAYWRIGHT_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium tools/ci/checks.sh
+```
 
-New integration tests build on `apps/server/tests/integration/support/`
-(the app, test databases, callers and worlds) rather than a file's private
-helpers.
+The script tests need `rsync`; install it if it's missing.
 
 ## Conflicts and a moving main
 
-- Several workstreams merge into `main` while you work, and the repository
-  requires branches to be up to date. Merge `origin/main` into your branch
-  (no rebase, no force-push on a shared branch), resolve, run the checks,
-  push.
+- The repository requires branches to be up to date with `main`. Merge
+  `origin/main` into your branch (no rebase, no force-push on a shared
+  branch), resolve, run the checks, push.
 - GitHub runs no CI on a pull request that conflicts with `main`, so a PR
   with no checks running usually needs a merge.
-- Where both sides add to a shared registry (the tool list in `mcp.rs`,
-  routes in `api.rs` and `App.tsx`, `policy_inventory.rs`, `ui/index.ts`,
-  `MCP_CASE_TOOLS` in the isolation test, `WRITE_ROUTES` and
-  `MCP_WRITE_TOOLS` in the write isolation test), keep both sides' lines.
+- Where both sides add to a shared list (the ones `AGENTS.md` names under
+  "Working alongside other branches", and `MCP_CASE_TOOLS`, `WRITE_ROUTES`
+  and `MCP_WRITE_TOOLS` in the isolation tests), keep both sides' lines.
 - Two migrations with the same timestamp, or a numbered one: rename yours to
-  a new timestamp in your range.
+  the current UTC time (the `add-migration` skill).
 - Regenerate `pnpm-lock.yaml` with `corepack pnpm install`, never by hand.
 
 ## When CI is red
 
-- GitHub's CI runs `tools/ci/checks.sh` on GitHub-hosted `ubuntu-latest`
-  runners (`.github/workflows/ci.yml`), never on our own machines, split into
-  parallel jobs: `lint`, `proofs` (the kernel crate's proofs,
-  `tools/ci/proofs.sh`, which is not part of `checks.sh`), `web`,
-  `rust-build`, six `rust-tests` slices and three `e2e` shards; `ci` passes
-  when they all do. Jobs queue when several
-  branches push at once; a queued job is not a failure. A failing job's
-  part reruns locally with `CI_PART=<part> CI_SHARD=<k/n>` (see the top of
-  `checks.sh`); `tools/ci/run.sh` runs every part on the laptop or the Red Hat
-  host.
-- Read the failing step's log. Reproduce it locally with the same command
-  before changing anything, then show it passing.
-- Tests that need PostgreSQL skip without `AGENT_WORKSPACE_DATABASE_URL`;
-  locally, a skip is not a pass.
-- Never skip, ignore or loosen a test to get green. Never pin a count other
-  branches change (tool counts, bundle totals).
+- CI runs in parallel jobs on GitHub-hosted runners, never on our own
+  machines; the comment at the top of `.github/workflows/ci.yml` draws them.
+  A failing job's part of `tools/ci/checks.sh` reruns locally with the
+  `CI_PART` command above; the `proofs` job is `tools/ci/proofs.sh`.
+- Jobs queue when several branches push at once; a queued job is not a
+  failure. When one slice or shard runs much longer than the others, refresh
+  `tools/ci/rust-test-times.tsv` or `tools/ci/e2e-test-times.tsv` from a
+  run's artifacts (each file's first lines say how).
+- Start from the failing step's log. Reproduce the failure first when the log
+  doesn't make the cause plain, and see the check that failed pass on your
+  fix before you push it.
 
 ## Review comments
 
 Fix small, local asks and push. Answer design questions on the thread with
 a proposal. Every change still passes the checks above before it's pushed.
 
-## The pull request
-
-- The title is a plain sentence saying what changes, with the task's key
-  when it has one (`Keep a restricted thing's live updates to who can open
-  it (AWD-259)`). One branch and one PR for a piece of work.
-- The description lists deploy requirements: new migrations, environment
-  variables, permissions, anything to install or set after deploying. The
-  deploy checklist in `docs/operations/alpha-deploy.md` collects them.
+- **Reply on every finding, on its own thread.** A fix says which commit
+  fixes it; a finding you don't act on says why. A finding without a reply
+  counts as nobody having looked at it, so a fix that only shows in the diff
+  leaves it open.
+- **No review yet is not a review without findings.** How long to wait for
+  one, and when to merge, is in `AGENTS.md` ("Merging").
+- **A real finding that arrives after the merge** becomes a task on the
+  board, with its link, and gets a reply naming that task. A P1 is fixed
+  right away. Look for late ones when you next work in that area.

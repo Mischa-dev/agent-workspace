@@ -17,7 +17,7 @@ export type HandedIn = { text: string; files: FileAttachment[]; links: LinkCard[
 
 type WireWork = {
   text: string
-  files?: ReadonlyArray<{ fileId: string; name: string; contentType: string; size: number; width?: number | null; height?: number | null }> | null
+  files?: ReadonlyArray<{ fileId: string; name: string; contentType: string; size: number; width?: number | null; height?: number | null; media?: FileAttachment['media'] }> | null
   links?: readonly LinkCard[] | null
 }
 
@@ -35,6 +35,7 @@ export function handedIn(work: WireWork | null | undefined): HandedIn | null {
       height: file.height ?? null,
       commentId: null,
       preview: null,
+      media: file.media ?? null,
       uploadedBy: '',
       createdAt: '',
     })),

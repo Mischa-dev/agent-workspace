@@ -598,6 +598,141 @@ async fn files_open_only_where_their_message_or_task_does() {
     );
 }
 
+/// A file's content as `browser` gets it, with an optional `Range`.
+async fn fetch(
+    setup: &Setup,
+    browser: &Browser,
+    uri: &str,
+    range: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut request = browser.request("GET", uri, None, Value::Null);
+    if let Some(range) = range {
+        request
+            .headers_mut()
+            .insert(header::RANGE, range.parse().expect("range"));
+    }
+    let response = setup.app.clone().oneshot(request).await.expect("response");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = to_bytes(response.into_body(), 1_000_000)
+        .await
+        .expect("body");
+    (status, headers, bytes.to_vec())
+}
+
+#[tokio::test]
+async fn videos_play_in_place_for_their_readers_only() {
+    let Some((setup, _root)) = with_data_root("w20_video").await else {
+        return;
+    };
+    let space = space(&setup).await;
+    let (rook_id, rook) = add_person(&setup, &[&space], "rook").await;
+    let (_wren_id, wren) = add_person(&setup, &[&space], "wren").await;
+    let owner = &setup.browser;
+    let (status, dm) = send(
+        &setup.app,
+        owner.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({"actorId": rook_id}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+
+    // Synthetic bytes: the server plays by stored type, it never decodes.
+    let video = (0..1000u32)
+        .map(|index| u8::try_from(index % 251).expect("byte"))
+        .collect::<Vec<_>>();
+    let (status, file) = upload(
+        &setup,
+        owner,
+        &format!("/api/v1/conversations/{dm}/files?name=clip.mp4"),
+        "video/mp4",
+        &video,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    assert_eq!(file["contentType"], "video/mp4");
+    assert_eq!(file["media"], "video");
+    let file = file["id"].as_str().expect("file").to_owned();
+    let notes = upload_to(&setup, owner, &dm, "notes.txt").await;
+    let (status, sent) = send_with(&setup, owner, &dm, "clip", "", &[&file, &notes]).await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    assert_eq!(sent["message"]["attachments"][0]["media"], "video");
+    assert!(sent["message"]["attachments"][1].get("media").is_none());
+    let content = format!("/api/v1/files/{file}/content");
+
+    // Whole, it opens inline and says it takes ranges.
+    let (status, headers, bytes) = fetch(&setup, &rook, &content, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, video);
+    assert_eq!(headers[header::CONTENT_TYPE], "video/mp4");
+    assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
+    assert!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .expect("disposition")
+            .starts_with("inline;")
+    );
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+    // A range is answered with just those bytes.
+    for (range, start, end) in [
+        ("bytes=0-1", 0usize, 1usize),
+        ("bytes=100-199", 100, 199),
+        ("bytes=990-", 990, 999),
+        ("bytes=-10", 990, 999),
+        ("bytes=950-5000", 950, 999),
+    ] {
+        let (status, headers, bytes) = fetch(&setup, &rook, &content, Some(range)).await;
+        assert_eq!(status, StatusCode::PARTIAL_CONTENT, "{range}");
+        assert_eq!(bytes, &video[start..=end], "{range}");
+        assert_eq!(
+            headers[header::CONTENT_RANGE],
+            format!("bytes {start}-{end}/1000").as_str(),
+            "{range}"
+        );
+        assert_eq!(
+            headers[header::CONTENT_LENGTH],
+            (end - start + 1).to_string().as_str()
+        );
+    }
+    let (status, headers, _) = fetch(&setup, &rook, &content, Some("bytes=1000-")).await;
+    assert_eq!(status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes */1000");
+
+    // Asked to save it, it is still a download.
+    let (status, headers, _) = fetch(&setup, &rook, &format!("{content}?download=1"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .expect("disposition")
+            .starts_with("attachment;")
+    );
+    // Other files are still downloads, without ranges.
+    let (status, headers, _) = fetch(
+        &setup,
+        &rook,
+        &format!("/api/v1/files/{notes}/content"),
+        Some("bytes=0-1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(headers.get(header::ACCEPT_RANGES).is_none());
+
+    // Playing gives nobody new a way in: outside the DM, a range is refused
+    // like the whole file.
+    for range in [None, Some("bytes=0-1"), Some("bytes=5000-")] {
+        let (status, _, bytes) = fetch(&setup, &wren, &content, range).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{range:?}");
+        assert!(!bytes.starts_with(&video[..2]));
+    }
+}
+
 #[tokio::test]
 async fn link_previews_show_once_ready_and_stay_hidden() {
     let Some((setup, _root)) = with_data_root("w20_previews").await else {

@@ -45,6 +45,9 @@ retries = 1
 [[profile.ci.overrides]]
 filter = "test(/^workspace_isolation::one_workspace_never_sees_another_/) | test(=workspace_isolation::a_token_for_one_workspace_never_sees_another_its_account_is_in) | test(=write_isolation::one_workspace_never_writes_to_another) | test(=idle_cost::thousands_of_quiet_workspaces_cost_what_one_does) | test(=workspace_lifecycle::a_workspace_is_suspended_kept_and_deleted_without_touching_another) | test(/^awd243_visibility_oracle::/)"
 slow-timeout = { period = "60s", terminate-after = 10 }
+# First, too: most of these sort last by name, so a slice ran everything else
+# and then waited minutes on one test.
+priority = 100
 
 # The sweeps are CPU-bound and sort last, so they used to start together
 # and starve each other: the agent sweep, four minutes alone, ran past ten

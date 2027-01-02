@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import dataclasses
 import datetime
 import functools
 import hashlib
@@ -80,6 +81,14 @@ HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
 # answer when a turn broke (gateway/run.py).
 _NO_HOME = "📬 No home channel is set"
 _BROKE = re.compile(r"Sorry, I encountered an unexpected error\.(.*?)\s*Try again or use /reset\b", re.DOTALL)
+# What Hermes gives as the answer of a turn it interrupted before the model said
+# anything (agent/conversation_loop.py), and newer Hermes's words, in whichever
+# language it speaks, for one it interrupted before it began.
+_INTERRUPTED = re.compile(r"\s*Operation interrupted\b[^\n]*\s*")
+_INTERRUPTED_BEFORE = "gateway.errors.interrupted_before_start"
+# Why a request comes back when Hermes restarts in the middle of it. Hermes
+# picks some of these turns up again by itself.
+_RESTARTED = "Restarted before it finished. It may carry on by itself; if not, ask again."
 # Workspace's cap on a message; Hermes splits a longer answer at this length.
 MAX_MESSAGE_LENGTH = 20_000
 # A status line (reply_progress_report) is up to this long.
@@ -94,6 +103,10 @@ MAX_INBOUND_BYTES = 64 * 1024 * 1024
 INLINE_FILE_BYTES = 4 * 1024 * 1024
 # How many waiting requests one pick-up reads (the most inbox_list gives).
 INBOX_PAGE = 50
+# The longest name a thread takes.
+THREAD_NAME = 120
+# How many messages' reactions are remembered, so none is told twice.
+REACTIONS_KEPT = 500
 # The status line is told again at least this often: it keeps the claim, which
 # lasts 15 minutes, and says the agent is still there.
 STATUS_EVERY_SECONDS = 20.0
@@ -130,6 +143,9 @@ DISPLAY_DEFAULTS = {
     "long_running_notifications": False,
     "busy_ack_detail": False,
     "busy_steer_ack_enabled": False,
+    # Newer Hermes: what it tells whoever runs it (a plugin that didn't
+    # update, its own database) is in its log, not in people's chats.
+    "suppress_warning_notifications": True,
 }
 # The coroutines Hermes sends tool lines and "still working" messages from.
 # Here both are the status line and its steps.
@@ -149,6 +165,8 @@ INTERIM_SEND = "_interim_send"
 # What starts the ids given for things that never were messages: a progress
 # line of Hermes's, a step, a card.
 EATEN, STEP, CARD = "progress:", "step:", "card:"
+# Between a request's id and how often it was handed over again.
+AGAIN = "#"
 # The request whose handing over is running in this task. A command Hermes
 # answers inline sends from here; a turn's task inherits its own request.
 _HANDING_OVER: contextvars.ContextVar[Optional["Held"]] = contextvars.ContextVar(
@@ -298,11 +316,26 @@ class Held:
     last_said: str = ""
     # Text from before the draft now being written: it was said mid-turn.
     pending_is_past: bool = False
+    # It chose the thread under what was said in a channel, and the buffered
+    # text is what opens it.
+    in_thread: bool = False
+    opens: bool = False
     # The ids of the cards waiting for an answer.
     cards: set = field(default_factory=set)
     # A command waiting for its confirmation: its answer comes with it.
     confirming: bool = False
+    # How often its answer gave way to what others wrote meanwhile.
+    looks: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class OthersWroteFirst(Exception):
+    """An answer nobody asked for by name wasn't posted: others wrote here
+    first. ``words`` tells Hermes what they said."""
+
+    def __init__(self, words: str) -> None:
+        super().__init__("others wrote first")
+        self.words = words
 
 
 class AgentWorkspaceAdapter(BasePlatformAdapter):
@@ -326,6 +359,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 "Agent Workspace: AGENT_WORKSPACE_ALLOWED_USERS is no longer read. Set who can ask "
                 "this agent on its page in the workspace (Who can ask), then remove the variable."
             )
+        # Hermes posts "shutting down" and "back online" in every chat it is
+        # working in and in its home, each time it restarts. Workspace shows
+        # whether an agent is there, so none of it is a message here, whoever
+        # chose the home.
+        self.config.gateway_restart_notification = False
         # Tests hand in their own MCP client and channel.
         self._tools = kwargs.get("tools")
         self._channel = kwargs.get("channel")
@@ -362,6 +400,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._picking_up: Optional[asyncio.Task] = None
         # This agent's own account id, to tell it which messages are its own.
         self._me: Optional[str] = None
+        # The reactions Hermes was told of, by message and who reacted: an
+        # event names all of theirs that are on the message.
+        self._reactions_told: Dict[tuple, set] = {}
 
     @property
     def name(self) -> str:
@@ -413,8 +454,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             from gateway.config import HomeChannel
 
             self.config.home_channel = HomeChannel(platform=self.platform, chat_id=chat_id, name="Workspace")
-            # Nobody chose it for news of each restart.
-            self.config.gateway_restart_notification = False
         except Exception as error:  # noqa: BLE001  (another Hermes: the variable holds)
             logger.debug("Agent Workspace: no home channel in the config: %r", error)
 
@@ -451,6 +490,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._stop.clear()
         self._channel.on("reply.*", self._heard)
         self._channel.on("request.*", self._heard_card)
+        self._channel.on("message.reacted", self._heard_reaction)
         await self._learn_who_i_am()
         self._find_home()
         # Requests already waiting first, so a restart misses nothing.
@@ -515,6 +555,49 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         else:
             coroutine = self._take(sdk_asked["requestId"])
         asyncio.run_coroutine_threadsafe(coroutine, self._loop)
+
+    def _heard_reaction(self, event: Dict[str, Any]) -> None:
+        """Someone reacted to a message of this agent's, on the channel's
+        thread. Hermes gives it to its hooks (``reaction:added``); it starts no
+        turn."""
+        # Set by gateways that hear reactions; an older one has no such thing.
+        handler = getattr(self, "_reaction_handler", None)
+        if handler is None or self._loop is None:
+            return
+        data = event.get("data") or {}
+        message_id, who = data.get("messageId"), (event.get("actor") or {}).get("accountId")
+        if not message_id or not who:
+            return
+        told = self._reactions_told.pop((message_id, who), set())
+        names = [r.get("name") or r.get("customEmojiId") for r in data.get("reactions") or []]
+        new = [name for name in names if name and name not in told]
+        self._reactions_told[(message_id, who)] = {name for name in names if name}
+        while len(self._reactions_told) > REACTIONS_KEPT:
+            self._reactions_told.pop(next(iter(self._reactions_told)))
+        for name in new:
+            asyncio.run_coroutine_threadsafe(
+                self._tell_reaction(
+                    handler,
+                    {
+                        "platform": PLATFORM,
+                        "event_name": "reaction:added",
+                        "reaction": name,
+                        "user_id": who,
+                        "item_user_id": self._me,
+                        "channel_id": data.get("conversationId"),
+                        "message_ts": message_id,
+                        "event_ts": event.get("timestamp"),
+                        "raw_event": event,
+                    },
+                ),
+                self._loop,
+            )
+
+    async def _tell_reaction(self, handler: Callable[..., Awaitable[None]], reaction: Dict[str, Any]) -> None:
+        try:
+            await handler(reaction)
+        except Exception as error:  # noqa: BLE001  (a hook's own failure)
+            logger.warning("Agent Workspace: a reaction hook failed: %r", error)
 
     async def _take(self, request_id: str) -> None:
         """Claims one request and hands it to Hermes as a message, once."""
@@ -743,7 +826,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         # The session has the asked message either way; it is caught up to it
         # once the background is made.
         self._known.saw(session_key, asked_id, caught_up=caught_up)
-        return missed
+        # What asks nobody by name comes with how to judge whether to speak.
+        words = [] if held.command else [_reading().team_words(held.claim), _reading().answer_words(held.claim)]
+        return "\n\n".join(part for part in (*words, missed) if part) or None
 
     async def _fetch_files(self, attachments: list) -> list:
         """The files a person sent, saved where Hermes keeps media: (path,
@@ -828,6 +913,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if self._hears_tools and _progress_sender():
             # Tool lines and "still working": the status line says it.
             return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
+        if _gateway_is_stopping(self) and (_interrupted(content) or _failure(content)):
+            # Its words for a turn the restart cut off: the request says so.
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         return await self._post(chat_id, content, metadata=metadata)
 
     async def _post(
@@ -843,6 +931,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         file sent alone."""
         held = self._answering_for(chat_id)
         session_key = held.session_key if held is not None else None
+        opens, content = _reading().in_thread(content)
+        if opens and not (content or files):
+            if held is not None:
+                held.in_thread = True  # the word alone: what follows goes there
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         if held is not None and held.finished and not held.stopped:
             # Its request is answered already (a queued follow-up that Hermes
             # answers on its own after all): say it in the conversation.
@@ -877,6 +970,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 held.pending = content
                 held.pending_id = _client_id()
                 held.pending_files = list(files)
+                held.in_thread, held.opens = held.in_thread or opens, opens
                 # Said while a tool runs, it was said on the way to it.
                 held.pending_is_past = bool(held.running_steps)
                 if held.pending_is_past:
@@ -893,15 +987,26 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     async def _let_go(self, held: Held) -> None:
         """More was said after the buffered text, so it isn't the answer. Said
         before a tool or another part of the answer, it's a step of the work;
-        otherwise (or long, or with files) a message of its own."""
-        if held.pending is not None and not self._into_step(held):
+        otherwise (or long, or with files, or what opens the thread) a message
+        of its own."""
+        if held.pending is None or self._into_step(held):
+            return
+        try:
             await self._flush(held, final=False)
+        except OthersWroteFirst:
+            # Hermes is told once it has its answer. Until then this is a step.
+            held.opens, held.pending_is_past = False, True
+            if not self._into_step(held):
+                held.looks = _reading().LOOKS
+                await self._flush(held, final=False)
 
     def _into_step(self, held: Held) -> bool:
         """Makes the buffered text a step when it was said mid-turn; whether
         it did."""
         text = held.pending
         if not (text and held.pending_is_past and self._steps) or held.pending_files or len(text) > MAX_STEP_TEXT:
+            return False
+        if held.opens and self._place(held):
             return False
         held.sent_ids[held.pending_id or ""] = STEP
         held.pending = held.pending_id = None
@@ -928,19 +1033,28 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.pending is not None and not held.pending_is_past:
             held.pending_is_past = True
             self._report_steps(held)
+        if not await self._show(held, content):
+            return SendResult(success=False, error="This server doesn't show answers as they're written")
+        return SendResult(success=True)
+
+    async def _show(self, held: Held, text: str) -> bool:
+        """Shows the answer as far as it is written; whether this server can."""
         try:
-            await self._draft(held, content)
+            await self._draft(held, text)
         except Exception as error:  # noqa: BLE001
             if _refused_argument(error, "reply_stream"):
                 self._streams = False
-                return SendResult(success=False, error="This server doesn't show answers as they're written")
+                return False
             # Lost or refused: the next has all the words, and the answer comes.
             logger.debug("Agent Workspace: reply_stream failed: %r", error)
-        return SendResult(success=True)
+        return True
 
     async def _draft(self, held: Held, text: str) -> None:
         # Hermes ends a draft with its cursor.
-        text = text.rstrip().rstrip("▉▌█").rstrip()[:MAX_MESSAGE_LENGTH]
+        written = text.rstrip().rstrip("▉▌█").rstrip()
+        text = _reading().being_written(written)[1][:MAX_MESSAGE_LENGTH]
+        if written and not text:
+            return  # so far only the word that chooses the thread
         held.drafted, held.undraft = text, False
         await asyncio.to_thread(
             self._call,
@@ -1408,15 +1522,24 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def edit_message(self, chat_id: str, message_id: str, content: str, *, finalize: bool = False) -> SendResult:
         """Changes something Hermes sent: still buffered, it is simply replaced;
-        sent, the message is edited."""
+        sent, the message is edited. With ``streaming.transport: edit`` in its
+        config, Hermes writes an answer by editing it, so the buffered words
+        show as they come here too."""
         held = self._answering_for(chat_id)
         try:
             if held is not None:
                 async with held.lock:
-                    if held.pending is not None and held.pending_id == message_id:
-                        held.pending = content
-                        return SendResult(success=True, message_id=message_id)
-                    message_id = held.sent_ids.get(message_id, message_id)
+                    buffered = held.pending is not None and held.pending_id == message_id
+                    if buffered:
+                        opens, held.pending = _reading().in_thread(content)
+                        held.in_thread, held.opens = held.in_thread or opens, held.opens or opens
+                        writing = not (finalize or held.pending_is_past or held.stopped or held.finished)
+                    else:
+                        message_id = held.sent_ids.get(message_id, message_id)
+                if buffered:
+                    if writing and self._streams:
+                        await self._show(held, content)
+                    return SendResult(success=True, message_id=message_id)
             if message_id.startswith((EATEN, STEP, CARD)):
                 return SendResult(success=True, message_id=message_id)  # never a message
             loop = asyncio.get_running_loop()
@@ -1520,11 +1643,15 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         await self._tell(held, [])
 
+    def _held_of(self, event: MessageEvent) -> Optional[Held]:
+        """The request a turn of Hermes's is for."""
+        return self._held.get((event.message_id or "").split(AGAIN)[0])
+
     async def on_processing_start(self, event: MessageEvent) -> None:
         """Hermes starts a turn for a request: the conversation's answers go to
         it now. For a follow-up Hermes queued, this is when its turn comes,
         possibly inside the turn before it, which is still open."""
-        held = self._held.get(event.message_id or "")
+        held = self._held_of(event)
         if held is None or held.finished:
             return
         # A stopped one that Hermes runs anyway takes over too, so its output
@@ -1538,7 +1665,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         await self._catch_up(held, event)
 
     async def on_processing_complete(self, event: MessageEvent, outcome) -> None:
-        held = self._held.get(event.message_id or "")
+        held = self._held_of(event)
         if held is None:
             return
         self._took_the_offer(held, event)
@@ -1552,14 +1679,18 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             # ends, so it is closed then.
             held.outcome = outcome_name
             return
-        await self._close(held, outcome_name)
+        await self._close(held, outcome_name, event)
 
-    async def _close(self, held: Held, outcome_name: str) -> None:
+    async def _close(self, held: Held, outcome_name: str, event: Optional[MessageEvent] = None) -> None:
         """A turn is over: its answer closes its request and the follow-ups
         steered into it; then the turns that ran inside it are closed."""
+        # Asked first: a turn that ended before the restart began has its answer.
+        cut_off = _gateway_is_stopping(self)
         if held.reporting is not None and not held.reporting.done():
             # The last steps go before the answer they fold into.
             await asyncio.wait([held.reporting], timeout=5)
+        if cut_off and outcome_name == "success" and held.pending is not None and _asks_restart(held, event):
+            cut_off = False  # asking again would restart again
         if held.pending is None and held.last_said:
             # Nothing came after the last thing said: that was the answer.
             held.pending, held.pending_id = held.last_said, _client_id()
@@ -1575,8 +1706,33 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 # Hermes answers with these words when a turn broke.
                 await self._finish(held, release=_failure(held.pending))
                 await self._release_all(joined, _failure(held.pending))
+            elif outcome_name == "success" and _reading().optional(held.claim) and not held.sent and (
+                held.pending is None or _reading().says_nothing(held.pending)
+            ):
+                await self._pass(held)
+                await self._release_all(joined, "Read together with the message before it.")
+            elif cut_off:
+                # Hermes ends an interrupted turn as a success, with as much as
+                # it had written. That may be half an answer, so it never
+                # closes the request.
+                await self._flush_retrying(held, final=False)
+                await self._finish(held, release=_RESTARTED)
+                await self._release_all(joined, _RESTARTED)
             elif outcome_name == "success" and held.pending is not None:
-                answered = await self._flush_final(held, joined)
+                if event is None:
+                    held.looks = _reading().LOOKS  # no turn of its own to decide again in
+                try:
+                    answered = await self._flush_final(held, joined)
+                except OthersWroteFirst as first:
+                    held.looks += 1
+                    held.pending = held.pending_id = None
+                    held.pending_files = []
+                    held.last_said = held.drafted = ""
+                    held.pending_is_past = held.undraft = held.started = False
+                    # What was missed came with the first turn; this brings the rest.
+                    held.caught_up = True
+                    self._again = asyncio.ensure_future(self._decide_again(held, event, first.words))
+                    return
                 if answered is None:
                     await self._finish(held, release="The agent's answer couldn't be sent.")
                     await self._release_all(joined, "The agent's answer couldn't be sent.")
@@ -1642,6 +1798,20 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if held.session_key and self._answering.get(held.session_key) == held.request_id:
             self._answering.pop(held.session_key, None)
 
+    async def create_handoff_thread(self, parent_chat_id: str, name: str) -> Optional[str]:
+        """A new thread for a session handed over from the command line, or None
+        where one can't be made (Hermes then goes on in the chat itself)."""
+        arguments = {"conversationId": parent_chat_id}
+        named = _one_line(name)[:THREAD_NAME]
+        if named:
+            arguments["name"] = named
+        try:
+            thread = await asyncio.to_thread(self._call, "thread_start", arguments)
+        except Exception as error:  # noqa: BLE001  (a thread has no threads of its own)
+            logger.info("Agent Workspace: thread_start failed: %r", error)
+            return None
+        return (thread or {}).get("id") or None
+
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
         try:
             value = await asyncio.to_thread(self._call, "conversation_get", {"conversationId": chat_id})
@@ -1667,6 +1837,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             "final": final,
             "clientRequestId": held.pending_id,
         }
+        if (final or held.opens) and self._gives_way(held) and not also_answers:
+            arguments["checkFirst"] = True
+        if self._place(held):
+            arguments["place"] = self._place(held)
         if held.pending_files:
             arguments["attachmentIds"] = list(held.pending_files)
         if final and also_answers and self._also_answers:
@@ -1681,6 +1855,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             arguments.pop("alsoAnswers")
             value = await asyncio.to_thread(self._call, "reply_send", arguments)
             self._also_answers = False
+        if (value or {}).get("status") == "not_sent":
+            raise OthersWroteFirst(_reading().said_meanwhile(value))
         sent_id = _message_id(value)
         if sent_id and held.pending_id:
             held.sent_ids[held.pending_id] = sent_id
@@ -1698,6 +1874,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         for attempt in range(3):
             try:
                 return await self._flush(held, final=True, also_answers=ids)
+            except OthersWroteFirst:
+                raise
             except Exception as error:  # noqa: BLE001  (a network or server failure)
                 logger.warning("Agent Workspace: reply_send failed (try %d): %r", attempt + 1, error)
                 if attempt < 2:
@@ -1715,6 +1893,56 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 if attempt + 1 < attempts:
                     await asyncio.sleep(0.5 * (attempt + 1))
         return False
+
+    @staticmethod
+    def _place(held: Held) -> Optional[str]:
+        """Where it chose to have what it says, when it did."""
+        return _reading().place(held.claim, held.in_thread)
+
+    def _gives_way(self, held: Held) -> bool:
+        """Whether its answer gives way to somebody who wrote first: nobody
+        asked this agent by name, and it said nothing here yet."""
+        return _reading().optional(held.claim) and not held.command and not held.sent and held.looks < _reading().LOOKS
+
+    async def _pass(self, held: Held) -> None:
+        """It read what asked nobody by name, and stays quiet."""
+        held.finished = True
+        try:
+            await asyncio.to_thread(self._call, "reply_pass", {"requestId": held.request_id, "generation": held.generation})
+        except Exception as error:  # noqa: BLE001
+            logger.debug("Agent Workspace: reply_pass failed: %r", error)
+
+    async def _decide_again(self, held: Held, event: MessageEvent, words: str) -> None:
+        """Its answer wasn't posted, because others wrote first: Hermes gets
+        what they said as another turn of the same session, for the same
+        request, once this one is over there."""
+        try:
+            for _ in range(50):
+                if held.session_key not in (getattr(self, "_active_sessions", None) or {}):
+                    break
+                await asyncio.sleep(0.1)
+            if held.stopped:
+                self._forget(held)
+                return
+            token = _HANDING_OVER.set(held)
+            try:
+                await self.handle_message(
+                    MessageEvent(
+                        text=words,
+                        message_type=MessageType.TEXT,
+                        source=event.source,
+                        raw_message=event.raw_message,
+                        # Newer Hermes takes one text per id, for good.
+                        message_id=f"{held.request_id}{AGAIN}{held.looks}",
+                        timestamp=datetime.datetime.now(datetime.timezone.utc),
+                    )
+                )
+            finally:
+                _HANDING_OVER.reset(token)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Agent Workspace: couldn't ask again about %s: %r", held.request_id, error)
+            await self._finish(held, release="The agent hit an error and stopped.")
+            self._forget(held)
 
     async def _finish(self, held: Held, release: str) -> None:
         held.finished = True
@@ -1849,6 +2077,39 @@ def _failure(text: Optional[str]) -> str:
     return f"Hermes hit an error. {hint or 'What went wrong is in its log, on the computer it runs on.'}"
 
 
+def _interrupted(text: str) -> bool:
+    """Whether Hermes's text only says that a turn was interrupted."""
+    if _INTERRUPTED.fullmatch(text):
+        return True
+    try:
+        from agent.i18n import t
+
+        return text.strip() == t(_INTERRUPTED_BEFORE).strip()
+    except Exception:  # noqa: BLE001  (an older Hermes: it has no such words)
+        return False
+
+
+def _asks_restart(held: Held, event: Optional[MessageEvent]) -> bool:
+    """Whether the turn is /restart itself. No other command counts: /retry,
+    for one, runs the model and still reads /retry when it ends."""
+    words = ((event.text if event is not None else "") or "").split(None, 1)
+    return held.command and bool(words) and words[0].lower() == "/restart"
+
+
+def _gateway_is_stopping(adapter: Any) -> bool:
+    """Whether Hermes is shutting down or restarting: it says so on its
+    runner, before it interrupts the turns still running."""
+    runner = getattr(adapter, "gateway_runner", None)
+    if runner is None:
+        try:
+            from gateway.run import _gateway_runner_ref
+
+            runner = _gateway_runner_ref()
+        except Exception:  # noqa: BLE001  (another Hermes: then it reads as an error)
+            return False
+    return getattr(runner, "_draining", False) is True
+
+
 def _message_id(value: Any) -> Optional[str]:
     value = value or {}
     return value.get("messageId") or (value.get("message") or {}).get("id")
@@ -1958,9 +2219,51 @@ def _set_display_defaults() -> None:
         logger.info("Agent Workspace: Hermes's display defaults stay as they are: %r", error)
 
 
+def _stream_answers_here() -> None:
+    """Newer Hermes streams nowhere until ``streaming.enabled`` is set, and a
+    platform's own setting can then only turn it off. That switch is off for
+    chats where each edit costs a call; here it only hides the words. So it is
+    on for this platform alone, unless Hermes's config sets it either way."""
+    try:
+        from gateway import run_config_loaders as loaders
+
+        hermes_streaming = loaders.streaming_config_for_source
+    except Exception:  # noqa: BLE001  (a Hermes without that switch)
+        return
+    if getattr(hermes_streaming, "_agent_workspace", False):
+        return
+
+    def streaming_config_for_source(runner, source):
+        config = hermes_streaming(runner, source)
+        try:
+            platform = getattr(source, "platform", None)
+            here = getattr(platform, "value", platform) == PLATFORM
+            if here and not config.enabled and not _streaming_is_configured():
+                return dataclasses.replace(config, enabled=True)
+        except Exception as error:  # noqa: BLE001
+            logger.info("Agent Workspace: answers show only once finished: %r", error)
+        return config
+
+    streaming_config_for_source._agent_workspace = True
+    loaders.streaming_config_for_source = streaming_config_for_source
+
+
+def _streaming_is_configured() -> bool:
+    """Whether Hermes's own config turns streaming on or off."""
+    from gateway.run import _load_gateway_config
+
+    config = _load_gateway_config() or {}
+    blocks = (config.get("streaming"), (config.get("gateway") or {}).get("streaming"))
+    return any(
+        isinstance(block, dict) and (block.get("enabled") is not None or block.get("mode") is not None)
+        for block in blocks
+    )
+
+
 def register(ctx):
     """Called by Hermes's plugin loader."""
     _set_display_defaults()
+    _stream_answers_here()
     ctx.register_platform(
         name=PLATFORM,
         label="Agent Workspace",
@@ -1977,8 +2280,8 @@ def register(ctx):
         pii_safe=False,
         platform_hint=(
             "You are answering in Agent Workspace, a chat and task app shared by people and "
-            "agents. Markdown renders. Each message you get is one person's request in a "
-            "conversation; your last message of the turn is your answer. What was said "
+            "agents. Markdown renders. Each message you get was written in a conversation you "
+            "take part in; your last message of the turn is your answer. What was said "
             "there since your last turn comes above it as background, your own messages "
             "from other sessions included. People see your answer as you write it, and each "
             "tool you use as a step, so there's no need to announce them. When you need a "

@@ -22,6 +22,8 @@ use super::{
     Retention, RevisionView, SourceRevision, WriteError,
     host::{self, BindingState, BindingValue, PollView, ResponseView},
     manifest::{Manifest, Problem},
+    pull_requests::{self, OnPullRequest, Placed},
+    single_file,
     templates::{self, TemplateInfo},
 };
 use crate::{
@@ -45,6 +47,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ArtifactRestore>()
         .add::<ArtifactDuplicate>()
         .add::<ArtifactMove>()
+        .add::<ArtifactPublish>()
         .add::<ArtifactViewStart>()
         .add::<ArtifactDataGet>()
         .add::<ArtifactStateSet>()
@@ -105,6 +108,9 @@ pub struct ArtifactDetail {
     /// What the current design reads, each as it stands for you.
     pub dependencies: Vec<Dependency>,
     pub can: Can,
+    /// The pull requests it is on (artifact_publish), last put there first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pull_requests: Vec<OnPullRequest>,
     /// The design's files, when asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<FileView>>,
@@ -173,8 +179,11 @@ async fn detail(
         }
         None => None,
     };
+    let viewer = call.account_id();
+    let pull_requests = pull_requests::of(call.tx().await?, artifact_id, viewer).await?;
     Ok(ArtifactDetail {
         can: can(call).await?,
+        pull_requests,
         artifact,
         audience,
         dependencies,
@@ -385,13 +394,13 @@ pub struct ArtifactCreateInput {
     /// Make it from a built-in template instead of your own files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<TemplateInput>,
-    /// scratch (the default) expires and is then archived; kept stays;
-    /// pinned stays and shows first. Only a kept or pinned artifact
-    /// collects responses and votes.
+    /// kept (the default) stays; pinned stays and shows first; scratch is
+    /// temporary: it expires and is then archived, and can't be shared by
+    /// link or collect responses and votes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
-    /// For a scratch artifact: how many days it lasts (1 to 365). Left
-    /// out, the space's setting.
+    /// Makes it temporary (scratch), lasting this many days (1 to 365).
+    /// Left out, a scratch one lasts as long as the space's setting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_in_days: Option<i64>,
     /// For a preview of code: the repository and the exact commit it was
@@ -418,17 +427,18 @@ impl Operation for ArtifactCreate {
     const PREVIEW: bool = true;
     const MAX_BODY_BYTES: usize = BUNDLE_BODY_BYTES;
     const TITLE: &'static str = "Create an artifact";
-    const DESCRIPTION: &'static str = "Make an artifact: a small interactive page (a design \
-        alternative, a calculator over a sheet's numbers, a poll, a form, a report, a game) \
-        that opens inside the workspace. Send its files (static HTML, CSS and browser \
+    const DESCRIPTION: &'static str = "Make an artifact: a small interactive HTML page (a \
+        demo, a design alternative, a calculator over a sheet's numbers, a poll, a form, a \
+        report, a chart, a game) that opens inside the workspace, where you can share it or \
+        publish it by link. Send its files (static HTML, CSS and browser \
         JavaScript; index.html opens first) or fill a built-in template \
         (artifact_template_list). It runs only in the browser of whoever opens it, in an \
         isolated frame with no network; to read workspace data or collect anything it \
         declares that in its manifest and uses the host interface (load _aw/host.js, then \
         window.workspace). The answer has its id, revision, address, who can open it, what \
-        it depends on and when it expires. Every problem with the bundle is reported in one \
-        refusal, and preview: true checks a bundle without saving it. It starts as scratch \
-        unless retention says kept; put it in your own space (spaceId \"me\") to keep it \
+        it depends on. Every problem with the bundle is reported in one \
+        refusal, and preview: true checks a bundle without saving it. It is kept unless you \
+        ask for a temporary one (retention scratch); put it in your own space (spaceId \"me\") to keep it \
         private, and move or copy it into a shared space when it is ready.";
     const EMITS: &'static [&'static str] = &["artifact.created"];
 
@@ -461,7 +471,14 @@ impl Operation for ArtifactCreate {
                 summary: input.summary,
                 created_by: actor,
                 owner: actor,
-                retention: input.retention.unwrap_or_default(),
+                // Days to last and nothing else said is a temporary one.
+                retention: input
+                    .retention
+                    .unwrap_or(if input.expires_in_days.is_some() {
+                        Retention::Scratch
+                    } else {
+                        Retention::default()
+                    }),
                 scratch_days: input.expires_in_days,
                 design,
             },
@@ -836,8 +853,8 @@ impl Operation for ArtifactUpdate {
         the current revision, and you read that, carry your change over and save again. \
         Files are added or replaced by path and the rest stay, so send only what changed. \
         Each save is a new revision; earlier ones stay in the history, and responses, votes \
-        and viewers' state carry on. Set retention to kept before collecting responses or \
-        votes. preview: true checks the change without saving it.";
+        and viewers' state carry on. A scratch artifact collects no responses or votes until \
+        retention is kept. preview: true checks the change without saving it.";
     const EMITS: &'static [&'static str] = &["artifact.revised", "artifact.updated"];
 
     type Input = ArtifactUpdateInput;
@@ -1183,7 +1200,7 @@ pub struct ArtifactDuplicateInput {
     /// The copy's title. Left out, the original's with "(copy)".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Left out, scratch.
+    /// Left out, kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
 }
@@ -1266,7 +1283,210 @@ impl Operation for ArtifactDuplicate {
                 responses: false,
                 publish: false,
             },
+            pull_requests: Vec::new(),
             files: None,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// artifact_publish
+
+pub struct ArtifactPublish;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactPublishInput {
+    pub artifact_id: IdRef,
+    /// The pull request: its address on its code host, or its id here
+    /// (pull_request_list). Its repository must be connected to a space of
+    /// this workspace.
+    pub pull_request: String,
+    /// The design to put there. Left out, the current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i32>,
+}
+
+impl Targeted for ArtifactPublishInput {
+    fn target(&self) -> Target {
+        Target::thing("artifact", self.artifact_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactPublished {
+    /// Where the artifact opens on the pull request.
+    pub url: String,
+    /// The design it shows there.
+    pub revision: i32,
+    /// The commit it is tied to there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// What won't work or show in the copy there. Empty when all of it
+    /// should.
+    pub warnings: Vec<String>,
+}
+
+impl Operation for ArtifactPublish {
+    const NAME: &'static str = "artifact_publish";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "artifacts";
+    // Not what a public link takes: only the repository's readers see it,
+    // and whoever may send code there (checked in `run`) can put anything
+    // they read on a pull request already.
+    const PERMISSION: Option<Perm> = Some(Perm::ArtifactsEdit);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    // It asks the code host, with no transaction open. Made again after a
+    // lost answer, it puts the same design under the same name.
+    const OWN_TRANSACTION: bool = true;
+    const TITLE: &'static str = "Put an artifact on a pull request";
+    const DESCRIPTION: &'static str = "Put an artifact on a pull request, where reviewers open \
+        it without an account here: a before and after of a visible change, a demo, a diagram, \
+        a report of measurements. Everyone who can read the repository can read it. It is a \
+        copy of one design, tied to the commit the design was made from (source) or else the \
+        pull request's head; publish again after a change and it becomes a new version of the \
+        same one. The copy can't reach the workspace, so a design that uses the host \
+        interface (sheets, polls, responses, most templates) is refused. A code host may not \
+        run scripts in it: make what matters readable as plain HTML and CSS. The answer has \
+        its address and warnings. Not every pull request needs one: use it when seeing the \
+        change says more than reading about it.";
+    const EMITS: &'static [&'static str] = &["artifact.updated"];
+
+    type Input = ArtifactPublishInput;
+    type Output = ArtifactPublished;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: ArtifactPublishInput,
+    ) -> Result<ArtifactPublished, OpError> {
+        let id = input.artifact_id.id();
+        let actor = call.account_id();
+        let workspace_id = call.ctx.workspace_id;
+        // Read in a transaction of its own: none is held while the code
+        // host is asked.
+        let mut tx = crate::db::scoped_tx(&call.state.pool)
+            .await
+            .map_err(AppError::from)?;
+        let (space_id, title, current, archived) = sqlx::query_as::<_, (Uuid, String, i32, bool)>(
+            "SELECT space_id, title, revision, archived_at IS NOT NULL \
+                 FROM artifacts WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::from)?
+        .ok_or(OpError::not_found("That artifact"))?;
+        if archived {
+            return Err(AppError::Conflict(
+                "artifact_archived",
+                "This artifact is archived. Restore it first.",
+            )
+            .into());
+        }
+        let revision = input.revision.unwrap_or(current);
+        let design = super::design_of(&mut tx, id, revision)
+            .await?
+            .ok_or(OpError::invalid(
+                "revision",
+                "This artifact has no such revision. artifact_history lists them.",
+            ))?;
+        let at = pull_requests::find(&mut tx, workspace_id, space_id, actor, &input.pull_request)
+            .await?;
+        // Sending it out of the workspace through the repository's space
+        // takes what sending code from there takes.
+        crate::ops::also_needs(
+            &mut tx,
+            &call.ctx.caller,
+            crate::access::Target::Space(at.space_id),
+            Perm::CodePublish,
+            Self::NAME,
+        )
+        .await?;
+        let name = pull_requests::name_on(&mut tx, id, &title, &at).await?;
+        tx.commit().await.map_err(AppError::from)?;
+
+        let page = single_file::write(&design.manifest.entry, &design.files).map_err(|why| {
+            OpError::invalid(
+                "artifactId",
+                match why {
+                    single_file::Refused::NeedsWorkspace => {
+                        "This design uses the host interface (_aw/host.js), which only answers \
+                         inside the workspace. Make one for the pull request that shows what \
+                         matters as plain HTML and CSS, with the values written in."
+                    }
+                    single_file::Refused::TooLarge => {
+                        "This design comes to more than 16 MiB as one file. A picture or a \
+                         stylesheet counts each time it is used: make them smaller, or use \
+                         them less often."
+                    }
+                    single_file::Refused::NoPage => {
+                        "This design doesn't open with an HTML page, so it can't be shown there."
+                    }
+                },
+            )
+        })?;
+        let source = design.source.commit.as_deref();
+        let put = crate::github::put_artifact(
+            call.state,
+            at.space_id,
+            at.repository_id,
+            at.number,
+            &name,
+            &page.html,
+            source,
+        )
+        .await?;
+
+        let mut warnings = page.left_out;
+        if page.scripts {
+            warnings.insert(
+                0,
+                "It has scripts, and the code host may not run them: what only a script draws \
+                 or does won't show there. Open it and look."
+                    .to_owned(),
+            );
+        }
+        if put.commit != put.head_sha {
+            warnings.push(format!(
+                "It was made from {}, and the pull request is at {} now.",
+                put.commit, put.head_sha
+            ));
+        }
+        let tx = call.tx().await?;
+        pull_requests::keep(
+            tx,
+            Placed {
+                workspace_id,
+                artifact_id: id,
+                at: &at,
+                name: &name,
+                revision,
+                commit: Some(&put.commit),
+                external_number: put.number,
+                url: &put.url,
+                actor,
+            },
+        )
+        .await?;
+        emit(
+            call,
+            &catalog::ARTIFACT_UPDATED,
+            space_id,
+            id,
+            json!({ "artifactId": id, "change": "published" }),
+        )
+        .await?;
+        call.audit_target(
+            "artifact",
+            id,
+            json!({ "revision": revision, "repositoryId": at.repository_id, "pullRequest": at.number }),
+        );
+        Ok(ArtifactPublished {
+            url: put.url,
+            revision,
+            commit: Some(put.commit),
+            warnings,
         })
     }
 }

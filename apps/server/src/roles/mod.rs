@@ -343,9 +343,9 @@ pub(crate) async fn issuer_still_grants(
 
 /// SQL that is true when `actor`'s role in `project` (both SQL expressions,
 /// written by us, never user input) keeps `permission`, a catalogue key such
-/// as `tasks.view`: an enabled membership whose role holds it, as the SQL
-/// `role_allows` (K1.3) answers from `permission_catalogue`: the base role
-/// holds it and its custom role, if it has one, keeps it. An app's agent limit is applied separately, in Rust
+/// as `tasks.view`: an enabled membership whose role holds it, or whose
+/// groups' roles in the space do, as the SQL `space_seat_allows` answers. An
+/// app's agent limit is applied separately, in Rust
 /// (`policy::agent_limit_hides`) or as a bound project list
 /// (`policy::agent_limit_projects_allowing`).
 pub(crate) fn role_allows_sql(actor: &str, project: &str, permission: &str) -> String {
@@ -353,12 +353,7 @@ pub(crate) fn role_allows_sql(actor: &str, project: &str, permission: &str) -> S
         PERMISSIONS.iter().any(|info| info.key == permission),
         "unknown permission {permission}"
     );
-    format!(
-        "EXISTS (SELECT 1 FROM project_memberships role_check \
-         WHERE role_check.project_id = {project} AND role_check.actor_id = {actor} \
-         AND role_check.enabled \
-         AND role_allows(role_check.role, role_check.role_id, '{permission}'))"
-    )
+    format!("space_seat_allows({actor}, {project}, '{permission}')")
 }
 
 // ---------------------------------------------------------------------------
@@ -904,6 +899,12 @@ pub(crate) enum Auditor<'a> {
         principal: &'a AuthenticatedActor,
     },
     App(&'a McpPrincipal),
+    /// The server itself, making a workspace for an account that has no
+    /// session yet: `bootstrap-admin` and a sign-up.
+    Server {
+        account: Uuid,
+        authentication_class: &'static str,
+    },
     /// An operation (K2.17): the row names the role action, with the
     /// columns of the edge the call came by; the operation then says it
     /// wrote its own audit row.
@@ -943,6 +944,28 @@ impl Auditor<'_> {
                     target_id,
                     metadata,
                 )
+                .await?;
+                Ok(())
+            }
+            Self::Server {
+                account,
+                authentication_class,
+            } => {
+                sqlx::query(
+                    "INSERT INTO audit_events \
+                         (id, actor_id, organization_id, authentication_class, action, \
+                          target_kind, target_id, outcome, metadata) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'succeeded', $8)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(account)
+                .bind(organization_id)
+                .bind(authentication_class)
+                .bind(action)
+                .bind(target_kind)
+                .bind(target_id)
+                .bind(metadata)
+                .execute(&mut **transaction)
                 .await?;
                 Ok(())
             }
@@ -2486,11 +2509,7 @@ mod tests {
     #[test]
     fn role_allows_sql_asks_the_catalogue() {
         let edit = role_allows_sql("$1", "item.project_id", "tasks.edit");
-        assert!(
-            edit.contains("role_allows(role_check.role, role_check.role_id, 'tasks.edit')"),
-            "{edit}"
-        );
-        assert!(!edit.contains("custom_role_allows"), "{edit}");
+        assert_eq!(edit, "space_seat_allows($1, item.project_id, 'tasks.edit')");
     }
 
     /// A limit allowing a writing level allows the writing levels below

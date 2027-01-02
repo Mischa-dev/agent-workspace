@@ -20,9 +20,16 @@ export function AgentIdentity({ accountId }: { accountId: string }) {
   if (!profile.data.canEdit) return null
   return (
     <Section title="Name and face">
-      <IdentityForm key={`${profile.data.name}:${profile.data.handle}`} profile={profile.data} />
+      <IdentityForm key={`${profile.data.name}:${profile.data.handle}:${profile.data.title ?? ''}`} profile={profile.data} />
     </Section>
   )
+}
+
+/** What a save changed, the most noticeable part of it. */
+function savedWords(before: Profile, saved: Profile) {
+  if (saved.name !== before.name) return `It’s called ${saved.name} now`
+  if (saved.handle !== before.handle) return `It’s @${saved.handle} now`
+  return 'What it’s for is saved'
 }
 
 function IdentityForm({ profile }: { profile: Profile }) {
@@ -32,11 +39,12 @@ function IdentityForm({ profile }: { profile: Profile }) {
   const file = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(profile.name)
   const [handle, setHandle] = useState(profile.handle)
+  const [about, setAbout] = useState(profile.title ?? '')
   const [busy, setBusy] = useState<'names' | 'face' | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [tooBig, setTooBig] = useState(false)
   const account = profile.accountId
-  const changed = name.trim() !== profile.name || handle.trim() !== profile.handle
+  const changed = name.trim() !== profile.name || handle.trim() !== profile.handle || about.trim() !== (profile.title ?? '')
   const save = (event: FormEvent) => {
     event.preventDefault()
     if (!changed || busy) return
@@ -46,10 +54,11 @@ function IdentityForm({ profile }: { profile: Profile }) {
       account,
       ...(name.trim() !== profile.name ? { name: name.trim() } : {}),
       ...(handle.trim() !== profile.handle ? { handle: handle.trim() } : {}),
+      ...(about.trim() !== (profile.title ?? '') ? { title: about.trim() } : {}),
     })
       .then(async (saved) => {
         await invalidateOps(queryClient, ['agent_settings_get', 'agent_history_list'], workspaceId)
-        showToast({ tone: 'success', title: saved.name === profile.name ? `It’s @${saved.handle} now` : `It’s called ${saved.name} now` })
+        showToast({ tone: 'success', title: savedWords(profile, saved) })
       })
       .catch(setError)
       .finally(() => setBusy(null))
@@ -101,6 +110,17 @@ function IdentityForm({ profile }: { profile: Profile }) {
           spellCheck={false}
           value={handle}
         />
+        <TextField
+          className="aw-identity__wide"
+          disabled={busy === 'names'}
+          hint="A few words. People see them when they type @, so they know whom to ask."
+          id="agent-about"
+          label="What it’s for"
+          maxLength={80}
+          onChange={(event) => setAbout(event.target.value)}
+          placeholder="Reviews pull requests and answers questions about the code"
+          value={about}
+        />
         {tooBig ? (
           <Banner className="aw-identity__wide" tone="danger">
             Pick a picture of at most 256 KB.
@@ -108,7 +128,7 @@ function IdentityForm({ profile }: { profile: Profile }) {
         ) : null}
         {error && !handleError ? (
           <Banner className="aw-identity__wide" tone="danger">
-            {`It kept its old name. ${describeError(error).message}`}
+            {`Nothing changed. ${describeError(error).message}`}
           </Banner>
         ) : null}
         {changed ? (
@@ -121,6 +141,7 @@ function IdentityForm({ profile }: { profile: Profile }) {
               onClick={() => {
                 setName(profile.name)
                 setHandle(profile.handle)
+                setAbout(profile.title ?? '')
                 setError(null)
               }}
               variant="ghost"

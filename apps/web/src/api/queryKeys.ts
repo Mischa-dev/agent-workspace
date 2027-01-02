@@ -37,15 +37,10 @@ export const queryKeys = {
   search: (query: string, projectId: string | undefined, workspaceId?: string) => ['search', query, projectId, workspaceId] as const,
   /** Everything cached about one workspace (its settings, members, agents' managers). */
   organization: (organizationId: string) => ['organization', organizationId] as const,
-  /** A workspace's module switches (Settings › Modules). */
+  /** A workspace's module switches (Settings › Features). */
   workspaceModules: (organizationId: string) => ['organization', organizationId, 'modules'] as const,
   /** Which project a task key opens. */
   taskKey: (projectId: string, key: string) => ['project', projectId, 'task-key', key] as const,
-  /** Everything the command menu cached for one project. */
-  commandMenu: (projectId: string) => ['project', projectId, 'command-menu'] as const,
-  /** The command menu's task results for one project. */
-  commandMenuTasks: (projectId: string, query: string) =>
-    ['project', projectId, 'command-menu', 'tasks', query] as const,
   navigation: (projectId: string) =>
     ['project', projectId, 'navigation'] as const,
   executionProfiles: (projectId: string) =>

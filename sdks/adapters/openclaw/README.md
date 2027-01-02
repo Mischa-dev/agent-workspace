@@ -52,6 +52,15 @@ turn's answer goes back as the reply in that thread.
   answer in one's own words, for whoever asked. Only someone who manages the
   agent can approve: when someone else asked, the card goes to the agent's DM
   with a manager, and without one the answer is no. OpenClaw is told who did. `/approve` typed in a message does nothing.
+- **Channel or thread.** Something asked in a channel is answered in the
+  channel. For real work, or when someone asks for a thread, the agent begins
+  what it says with the word `IN_THREAD`, which is never shown, and what it
+  says from then on goes in the thread under the message.
+- **Messages that name nobody.** Every agent there hears them, and OpenClaw
+  decides whether to speak: it gets Workspace's words on how to judge, who
+  else is there and what each is doing. Answering only `NOTHING_TO_ADD`, or
+  nothing, stays quiet. If somebody writes while it works, its answer isn't
+  posted; it gets what they said as another turn and decides again.
 - **A message sent while it works.** "Tell it now" goes to OpenClaw at once,
   which steers it into the run (`messages.queue` decides), and the run's answer
   covers it. "Do next" waits until the work before it is done.

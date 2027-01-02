@@ -126,21 +126,32 @@ async fn links_go_out_with_a_message_once_and_as_written() {
     .expect("count");
     assert_eq!(stored, 2);
 
-    // Readers see the links on the message, in both reads.
-    let read = agent(
-        &world,
-        "rook",
-        "message_list",
-        json!({"spaceId": world.project("WORK"), "conversationId": general}),
-    )
-    .await;
-    assert_eq!(read["outcome"], "ok", "{read}");
-    let mine = read["value"]["messages"]
-        .as_array()
-        .expect("messages")
-        .iter()
-        .find(|item| item["id"] == json!(message_id))
-        .unwrap_or_else(|| panic!("the message in {read}"));
+    // Readers see the links on the message, in both reads. message_list
+    // shows a message once every write here that began before it has
+    // finished: the one refused above ends a moment after its answer.
+    let mut read = json!({});
+    let mut mine = None;
+    for _ in 0..200 {
+        read = agent(
+            &world,
+            "rook",
+            "message_list",
+            json!({"spaceId": world.project("WORK"), "conversationId": general}),
+        )
+        .await;
+        assert_eq!(read["outcome"], "ok", "{read}");
+        mine = read["value"]["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .find(|item| item["id"] == json!(message_id))
+            .cloned();
+        if mine.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let mine = mine.unwrap_or_else(|| panic!("the message in {read}"));
     assert_eq!(urls(&mine["links"]).len(), 2, "{mine}");
     let opened = agent(
         &world,

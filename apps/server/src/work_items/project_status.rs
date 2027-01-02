@@ -107,6 +107,9 @@ pub struct SpaceStatus {
     pub target_date: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead: Option<Person>,
+    /// The lead is an agent that manages the space.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub managed: bool,
     /// The latest update you can read; none when there is none, or its
     /// channel is closed to you.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,6 +137,7 @@ impl SpaceStatus {
             old: false,
             target_date: None,
             lead: None,
+            managed: false,
             latest_update: None,
             version: 0,
             can_update: None,
@@ -150,6 +154,7 @@ struct StatusRow {
     target_date: Option<NaiveDate>,
     lead_id: Option<Uuid>,
     lead_name: Option<String>,
+    managed: bool,
     version: i64,
     thread_id: Option<Uuid>,
     channel_id: Option<Uuid>,
@@ -175,6 +180,7 @@ pub async fn statuses_of(
         r#"
         SELECT status.space_id, status.health, status.health_at, status.target_date,
                status.lead_actor_id AS lead_id, lead.display_name AS lead_name,
+               COALESCE(leader.accepts_reply_requests, false) AS managed,
                status.version,
                thread.id AS thread_id, thread.parent_channel_id AS channel_id,
                thread.name AS thread_name, thread.thread_outcome,
@@ -183,6 +189,7 @@ pub async fn statuses_of(
         FROM space_statuses status
         LEFT JOIN project_memberships lead
           ON lead.project_id = status.space_id AND lead.actor_id = status.lead_actor_id
+        LEFT JOIN actors leader ON leader.id = lead.actor_id
         LEFT JOIN conversations thread
           ON thread.id = status.latest_update_id
          AND thread.archived_at IS NULL
@@ -236,6 +243,7 @@ pub async fn statuses_of(
                     id: id.to_string(),
                     name,
                 }),
+                managed: row.managed,
                 latest_update,
                 version: row.version,
                 can_update: None,

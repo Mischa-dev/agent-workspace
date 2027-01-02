@@ -28,8 +28,9 @@ import { usePanelOverlay } from '../shell/mobileNavigation'
 import { blankDocument, readDocument } from './contract'
 import type { EditorStart } from './ThemeEditor'
 import { THEME_PRESETS, isDarkScheme, loadThemeSheets } from './slots'
+import { chooseTheme } from './lookChoice'
 import { LookPicker, MakeItYours } from './LookPicker'
-import { isLook, type AppearancePreferences, type ThemeChoice } from './preferences'
+import { isLook, normalizeAppearancePreferences, type ThemeChoice } from './preferences'
 import { PresetMini, ThemePreview } from './ThemePreview'
 import { useTheme } from './themeContext'
 import '../styles/conversation.css'
@@ -93,32 +94,11 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
   const canOffer = themes.data?.canOffer === true
   const using = theme.customTheme?.id ?? null
 
-  const current = (): AppearancePreferences => ({
-    theme: theme.theme,
-    customTheme: theme.customTheme,
-    mode: theme.mode,
-    overrides: theme.overrides,
-    choices: theme.choices,
-    density: theme.density,
-    textSize: theme.textSize,
-    sidebarWidth: theme.sidebarWidth,
-    panelWidth: theme.panelWidth,
-  })
   const refresh = () => invalidateOps(queryClient, ['theme_list', 'theme_get'], workspaceId)
   const read = async (id: string) => callOp('theme_get', { id }, { workspaceId })
   const failed = (title: string) => (reason: unknown) => showToast({ title, description: describeError(reason).message, tone: 'danger' })
 
-  const choose = (next: ThemeChoice) => {
-    if (next === theme.theme && !using) return
-    const previous = current()
-    theme.setTheme(next)
-    // Leaving a theme of your own, or a look you had changed, can be taken back.
-    if (previous.customTheme || (isLook(next) && Object.keys(previous.choices).length))
-      showToast({
-        title: previous.customTheme ? 'Back to a built-in theme' : 'Your changes to the look were put back',
-        onUndo: () => theme.replaceAppearance(previous),
-      })
-  }
+  const choose = (next: ThemeChoice) => chooseTheme(theme, next)
   const use = async (entry: ThemeSummary) => {
     if (!workspaceId) return
     try {
@@ -237,7 +217,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
     }
   }
   const reset = () => {
-    const previous = current()
+    const previous = normalizeAppearancePreferences(theme)
     theme.resetAppearance()
     showToast({
       title: 'Appearance reset',

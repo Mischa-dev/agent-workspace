@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery } from '../api/ops'
-import { Button, Dots, Icon, describeError, formatRelative } from '../ui'
-import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, summarizeReplyRequests } from './replyStatusModel'
-import type { ReplyRequest } from './types'
+import { Avatar, Button, Dots, Icon, describeError, formatRelative } from '../ui'
+import { describeReplyRequest, quietReplyRequest, REPLY_ICONS, stuck, summarizeHeard, summarizeReplyRequests } from './replyStatusModel'
+import type { HeardAgent, ReplyRequest } from './types'
 import '../styles/conversation.css'
+import './heardBy.css'
 
-const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled'])
+const SHOWS_REASON = new Set<ReplyRequest['status']>(['passed', 'released', 'cancelled', 'not_started'])
+/** The reason is the agent's own words. */
+const SAID_BY_IT = new Set<ReplyRequest['status']>(['passed', 'released'])
 const CAN_RETRY = new Set<ReplyRequest['status']>(['expired', 'released', 'cancelled'])
 const CAN_STOP = new Set<ReplyRequest['status']>(['pending', 'claimed'])
 
@@ -17,8 +20,9 @@ const CAN_STOP = new Set<ReplyRequest['status']>(['pending', 'claimed'])
  * One agent gets one line; several fold into one summary that opens to a
  * line each. An optional ask an agent passed on or let lapse says nothing.
  * A working or waiting agent can be stopped; one that stopped, gave up, or
- * timed out can be asked again; "Why?" says why it was asked and what
- * happened to the call.
+ * timed out can be asked again. When no answer is coming, "Why?" says why
+ * it was asked and what happened to the call; an ordinary wait has nothing to
+ * explain.
  */
 export function ReplyStatusList({
   conversationId,
@@ -89,6 +93,66 @@ export function ReplyStatusList({
   )
 }
 
+/**
+ * Under a message that names nobody: everyone who heard it, on one line that
+ * stays while they make up their minds. It opens to a line for each, with a
+ * Stop for one at work and, for one that stayed quiet, why in its own words,
+ * so silence is never a mystery and never a message.
+ */
+export function HeardBy({
+  conversationId,
+  heard,
+  onRetry,
+  onStop,
+  requests,
+}: {
+  conversationId?: string
+  heard: HeardAgent[]
+  onRetry: (requestId: string) => unknown
+  onStop?: (requestId: string) => Promise<unknown>
+  requests: ReplyRequest[]
+}) {
+  const [open, setOpen] = useState(false)
+  const working = requests.filter((request) => request.status === 'claimed')
+  const others = requests.filter((request) => request.status !== 'claimed')
+  const silent = heard.filter((agent) => !requests.some((request) => request.agent.id === agent.agentId))
+  // Nobody to list beside it: the usual line says more about one at work.
+  if (!silent.length) return <ReplyStatusList conversationId={conversationId} onRetry={onRetry} onStop={onStop} requests={requests} />
+  const busy = working.length > 0 || silent.some((agent) => agent.state === 'reading')
+  const faces = [
+    ...working.map((request) => ({ id: request.agent.id, name: request.agent.displayName })),
+    ...silent.map((agent) => ({ id: agent.agentId, name: agent.name })),
+  ].sort((left, right) => left.name.localeCompare(right.name))
+  return (
+    <div className="aw-heard" data-part="seen-by">
+      <button aria-expanded={open} className="aw-heard__toggle" onClick={() => setOpen(!open)} type="button">
+        <span aria-hidden="true" className="aw-heard__faces">
+          {faces.slice(0, 3).map((agent) => (
+            <Avatar key={agent.id} kind="agent" name={agent.name} seed={agent.id} size={16} />
+          ))}
+        </span>
+        <span role="status">{summarizeHeard(working.map((request) => request.agent.displayName), silent)}</span>
+        {busy ? <Dots /> : null}
+      </button>
+      {open ? (
+        <>
+          {working.map((request) => (
+            <ReplyStatusList conversationId={conversationId} key={request.id} onRetry={onRetry} onStop={onStop} requests={[request]} />
+          ))}
+          <ul className="aw-heard__why">
+            {silent.map((agent) => (
+              <li key={agent.agentId}>
+                <strong>{agent.name}</strong> {agent.state === 'reading' ? 'is reading this' : agent.reason ? `had nothing to add: “${agent.reason}”` : 'had nothing to add'}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {others.length ? <ReplyStatusList conversationId={conversationId} onRetry={onRetry} onStop={onStop} requests={others} /> : null}
+    </div>
+  )
+}
+
 function ReplyLine({
   busy,
   conversationId,
@@ -116,7 +180,7 @@ function ReplyLine({
         {describeReplyRequest(request)}
       </span>
       {request.reason && SHOWS_REASON.has(request.status) ? (
-        <span className="aw-reply__reason">{request.status === 'cancelled' ? request.reason : `“${request.reason}”`}</span>
+        <span className="aw-reply__reason">{SAID_BY_IT.has(request.status) ? `“${request.reason}”` : request.reason}</span>
       ) : null}
       {onStop && CAN_STOP.has(request.status) && !passedOn ? (
         <Button
@@ -143,7 +207,8 @@ function ReplyLine({
           Ask again
         </Button>
       ) : null}
-      {conversationId && !queued && !passedOn ? (
+      {/* A run that didn’t start has its whole reason on the line already. */}
+      {conversationId && !queued && !passedOn && (stuck(request) || !['pending', 'claimed', 'not_started'].includes(request.status)) ? (
         <button aria-expanded={why} className="aw-reply__why" onClick={() => setWhy(!why)} type="button">
           Why?
         </button>

@@ -9,7 +9,6 @@ import {
   Button,
   ButtonLink,
   Dots,
-  EmptyState,
   ErrorState,
   IconButton,
   ListSkeleton,
@@ -179,14 +178,8 @@ function PlanStart({ archived, projectId }: { archived: boolean; projectId: stri
           {archived ? 'This project is archived.' : 'Only people who can create tasks here can import a plan.'}
         </Banner>
       ) : null}
-      <h2 className="aw-worksection__title">Earlier imports</h2>
-      {plans.isPending ? <ListSkeleton label="Loading imports" rows={2} /> : null}
       {plans.isError ? <ErrorState error={plans.error} onRetry={() => void plans.refetch()} title="Imports didn’t load" /> : null}
-      {plans.isSuccess && !plans.data.plans.length ? (
-        <EmptyState icon="list" title="No imports yet">
-          Imports you start show up here, so you can come back to a draft.
-        </EmptyState>
-      ) : null}
+      {plans.data?.plans.length ? <h2 className="aw-worksection__title">Earlier imports</h2> : null}
       {plans.data?.plans.length ? (
         <ul className="aw-ai-plans">
           {plans.data.plans.map((plan) => (

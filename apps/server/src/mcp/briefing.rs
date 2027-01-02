@@ -57,7 +57,8 @@ pub(crate) struct Briefing {
     pub next: Vec<Step>,
     /// Agents: people waiting for your answer. reply_claim one to answer
     /// it (it brings the conversation); a claimed one is yours to finish
-    /// with reply_send.
+    /// with reply_send. What doesn't name you is only counted in `more`:
+    /// inbox_list has it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requests: Vec<ReplyRequestLine>,
     /// Messages that @mention you that you haven't read.
@@ -333,14 +334,20 @@ pub(crate) async fn briefing(
         let answers_requests = principal.actor_kind == ActorKind::ExternalAgent; // kind-check: mechanical (reply requests are addressed to an agent's connection)
         let mut more = Map::new();
 
-        let requests: Vec<ReplyRequestLine> = if answers_requests {
+        let requests = if answers_requests {
             match inbox_list(state, principal, InboxListArguments { limit: Some(50), cursor: None }).await {
-                ReplyToolResult::Ok { value } => value.requests.into_iter().map(request_line).collect(),
+                ReplyToolResult::Ok { value } => value.requests,
                 _ => Vec::new(),
             }
         } else {
             Vec::new()
         };
+        let requests_total = requests.len();
+        // Nobody waits for this agent in particular on what doesn't name it.
+        let (requests, heard): (Vec<_>, Vec<_>) = requests
+            .into_iter()
+            .partition(|item| item.required || item.mentioned || item.status == "claimed");
+        let requests: Vec<ReplyRequestLine> = requests.into_iter().map(request_line).collect();
         let mentions = sqlx::query_as::<_, Mention>(
             r#"
             SELECT conversation.id::text AS conversation_id,
@@ -467,6 +474,7 @@ pub(crate) async fn briefing(
 
         let next = next_steps(
             &requests,
+            heard.len(),
             &mentions,
             &working,
             &assigned,
@@ -476,8 +484,8 @@ pub(crate) async fn briefing(
             &notifications,
             principal.can_write(),
         );
-        let (requests_total, mentions_total, unread_total, notifications_total) =
-            (requests.len(), mentions.len(), unread.len(), notifications.len());
+        let (mentions_total, unread_total, notifications_total) =
+            (mentions.len(), unread.len(), notifications.len());
         Ok::<_, AppError>(ToolResult::ok(Briefing {
             you: You {
                 account_id: principal.actor_id.to_string(),
@@ -541,6 +549,7 @@ fn unread_line(summary: ConversationSummary) -> UnreadLine {
 #[allow(clippy::too_many_arguments)]
 fn next_steps(
     requests: &[ReplyRequestLine],
+    heard: usize,
     mentions: &[Mention],
     working: &[TaskLine],
     assigned: &[TaskLine],
@@ -642,6 +651,17 @@ fn next_steps(
             ),
             "task_get",
             json!({"taskId": task.key}),
+        ));
+    }
+    // What was said to everyone here, which may need nothing.
+    if heard > 0 {
+        steps.push(step(
+            format!(
+                "{heard} message{} you heard without being named: read the latest first, and speak only where it helps.",
+                if heard == 1 { "" } else { "s" }
+            ),
+            "inbox_list",
+            json!({}),
         ));
     }
     // Nothing in hand: the queue.

@@ -18,6 +18,7 @@ import {
   type WorkspaceEvent,
 } from './channel.ts'
 import { LiveAnswer, permissionPlace, stepIdOf, type AskOptions, type StepOptions } from './live.ts'
+import { saidMeanwhile } from './reading.ts'
 
 export * from './channel.ts'
 export * from './reading.ts'
@@ -153,6 +154,9 @@ function toolPayload(result: unknown): unknown {
 // ---------------------------------------------------------------------------
 // The reply tools
 
+/** For something said in a channel: in the channel itself, or in the thread under the message. */
+export type AnswerPlace = 'channel' | 'thread'
+
 export type InboxItem = {
   requestId: string
   spaceId: string
@@ -197,14 +201,27 @@ export type ContextMessage = {
   forwarded?: { author?: string | null; place?: string | null; text?: string | null; removed?: boolean } | null
   /** A line an agent posted while it worked. */
   interim?: boolean
+  /** For what was said in a channel: the latest answers in its thread, oldest first. */
+  answers?: { author: string; text: string }[]
 }
+
+/** Another agent here, and what it is doing about what was asked. */
+export type Teammate = { name: string; handle: string; about?: string; manages?: boolean; now?: string }
 
 export type Claim = {
   request: InboxItem
   recentMessages: ContextMessage[]
   /** For a tag in a channel, what was said there just before it, oldest first. */
   channelMessages?: ContextMessage[]
+  /** For something in a channel that names nobody, what was said there since, oldest first. */
+  laterMessages?: ContextMessage[]
   instructions: string
+  /** For something said in a channel, where the answer goes unless you say (`place`). */
+  answerGoesIn?: AnswerPlace | null
+  /** Why you were asked, such as `named`, `direct`, or `joins_in` (it names nobody and everyone here heard it). */
+  askedBecause?: string
+  /** The other agents here, when it asks nobody by name. */
+  teammates?: Teammate[]
   /** Whether whoever asked manages the agent (its owner, or someone who runs it). */
   askedByManager?: boolean
   /** A DM the agent has with someone who manages it. */
@@ -212,6 +229,23 @@ export type Claim = {
   session: { externalRef: string; harness: string; url: string | null; state: string } | null
   /** The run a launch opened for this request; the reply calls move it. */
   run?: { runId: string; state: string }
+}
+
+export type ReplyOutcome = { requestId: string; status: string; messageId: string | null; saidSince?: ContextMessage[]; teammates?: Teammate[] }
+
+/**
+ * An answer sent with `checkFirst` wasn't posted: others wrote first. The
+ * request is still yours. `words` tells your agent what they said; ask it
+ * again, then `reply` with what it says now, or `pass`.
+ */
+export class NotSent extends Error {
+  readonly outcome: ReplyOutcome
+  readonly words: string
+  constructor(outcome: ReplyOutcome) {
+    super('others wrote first')
+    this.outcome = outcome
+    this.words = saidMeanwhile(outcome)
+  }
 }
 
 /** Work handed in with an answer: what it is, and a line for each thing that changed (up to 20). */
@@ -280,18 +314,28 @@ export class ReplyTools {
     )
   }
 
-  /** `final: false` posts an interim message and keeps the claim. */
-  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string; review?: Review } = {}) {
+  /**
+   * `final: false` posts an interim message and keeps the claim. With
+   * `checkFirst`, nothing is posted when others wrote since you last read:
+   * the claim stays yours and you get their words (status `not_sent`).
+   * `place`: where it goes, for something said in a channel; left out, an
+   * answer goes in the channel until the thread is in use, and an interim
+   * message in the thread.
+   */
+  async send(requestId: string, generation: number, text: string, options: { final?: boolean; clientRequestId?: string; review?: Review; checkFirst?: boolean; place?: AnswerPlace } = {}) {
     const args: Record<string, unknown> = { requestId, generation, text }
     if (options.final !== undefined) args.final = options.final
     if (options.clientRequestId) args.clientRequestId = options.clientRequestId
     if (options.review) args.review = options.review
-    return unwrap<{ requestId: string; status: string; messageId: string | null }>(await this.mcp.callTool('reply_send', args))
+    if (options.checkFirst) args.checkFirst = true
+    if (options.place) args.place = options.place
+    return unwrap<ReplyOutcome>(await this.mcp.callTool('reply_send', args))
   }
 
-  async pass(requestId: string, generation?: number, reason?: string) {
+  /** Stays quiet. `stepOut`: hear no more of this thread until someone names you there. */
+  async pass(requestId: string, generation?: number, reason?: string, stepOut?: boolean) {
     return unwrap<{ requestId: string; status: string }>(
-      await this.mcp.callTool('reply_pass', { requestId, ...(generation !== undefined && { generation }), ...(reason && { reason }) }),
+      await this.mcp.callTool('reply_pass', { requestId, ...(generation !== undefined && { generation }), ...(reason && { reason }), ...(stepOut && { stepOut }) }),
     )
   }
 
@@ -374,14 +418,20 @@ export type RequestContext = {
    * picked option, or `null` for no answer (Stop, or too late): take it as no.
    */
   ask(title: string, options?: AskOptions): Promise<string | null>
+  /** A message that keeps the claim. It opens the thread of something said in a channel. */
   interim(text: string): Promise<void>
   /**
    * The final answer. With `review` it hands work in: whoever asked gets a
    * card with what changed, Approve and Send back, and what they say comes
-   * to you as their next message.
+   * to you as their next message. With `checkFirst` it throws `NotSent`
+   * instead of posting when others wrote since you last read: use it when
+   * nobody asked you by name (`isOptional(claim)`), with `teamWords(claim)`
+   * above the message. `place` is where the answer to something said in a
+   * channel goes.
    */
-  reply(text: string, options?: { review?: Review }): Promise<void>
-  pass(reason?: string): Promise<void>
+  reply(text: string, options?: { review?: Review; checkFirst?: boolean; place?: AnswerPlace }): Promise<void>
+  /** Stays quiet. `stepOut`: hear no more of this thread until someone names you there. */
+  pass(reason?: string, options?: { stepOut?: boolean }): Promise<void>
   release(reason: string): Promise<void>
   bindSession(externalRef: string, options?: { url?: string; state?: 'active' | 'idle' }): Promise<void>
   /** The run a launch opened for this request, or null. */
@@ -615,12 +665,17 @@ export class Runner {
           await live.clear()
         },
         async reply(text, options = {}) {
+          await (options.checkFirst ? live.settle() : live.end())
+          const answer = await tools.send(request.requestId, request.generation, text, options)
+          if (answer?.status === 'not_sent') {
+            await live.clear()
+            throw new NotSent(answer)
+          }
           await live.end()
-          await tools.send(request.requestId, request.generation, text, options)
         },
-        async pass(reason) {
+        async pass(reason, options = {}) {
           await live.end()
-          await tools.pass(request.requestId, request.generation, reason)
+          await tools.pass(request.requestId, request.generation, reason, options.stepOut)
         },
         async release(reason) {
           await live.end()

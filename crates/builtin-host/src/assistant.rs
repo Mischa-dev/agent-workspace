@@ -233,7 +233,12 @@ impl<'a> Tools<'a> {
             return Ok((message.to_owned(), true));
         }
         let result = answer.get("result").cloned().unwrap_or(Value::Null);
-        let failed = result.get("isError").and_then(Value::as_bool) == Some(true);
+        // A refusal comes back as an ordinary answer whose outcome says so.
+        let refused = result
+            .pointer("/structuredContent/outcome")
+            .and_then(Value::as_str)
+            .is_some_and(|outcome| !matches!(outcome, "ok" | "started"));
+        let failed = refused || result.get("isError").and_then(Value::as_bool) == Some(true);
         let text = match result.get("structuredContent") {
             Some(structured) => structured.to_string(),
             None => result

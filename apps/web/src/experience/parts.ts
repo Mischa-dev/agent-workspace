@@ -52,8 +52,10 @@ export const PART_IDS = [
   'talk.agent_work',
   'talk.live_answers',
   'talk.while_working',
+  'talk.seen_by',
   'talk.casual_groups',
   'talk.threads',
+  'talk.thread_tasks',
   'channel.browse',
   'channel.tabs',
   'channel.details',
@@ -114,6 +116,7 @@ export const PART_IDS = [
   'workspace.start_calls',
   'workspace.agent_connection',
   'workspace.spend_limits',
+  'workspace.usual_members',
 ] as const
 
 export type PartId = (typeof PART_IDS)[number]

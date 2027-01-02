@@ -51,6 +51,9 @@ pub struct FileSummary {
     pub width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<i32>,
+    /// `video` or `audio` when it plays in place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<files::MediaKind>,
     /// The task comment it was posted with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment_id: Option<String>,
@@ -69,6 +72,7 @@ impl From<&FileRow> for FileSummary {
             size: row.byte_size,
             width: row.image_width,
             height: row.image_height,
+            media: files::media_kind(&row.content_type),
             comment_id: row.comment_id.map(|id| id.to_string()),
             idempotent_replay: false,
         }
@@ -141,6 +145,7 @@ fn summaries(rows: Vec<AttachmentRow>) -> HashMap<Uuid, Vec<FileSummary>> {
         found.entry(row.message_id).or_default().push(FileSummary {
             file_id: row.id.to_string(),
             name: row.name,
+            media: files::media_kind(&row.content_type),
             content_type: row.content_type,
             size: row.byte_size,
             width: row.image_width,

@@ -4,7 +4,7 @@ import { spaceHref } from '../src/app/href'
 import { ports, storageStatePath, webOrigin } from './environment'
 import { look, reviewSpace } from './support/review'
 
-// AWD-340: artifacts. A person starts one from a template, keeps it and
+// AWD-340: artifacts. A person starts a temporary one from a template, keeps it and
 // uses it; an agent's pick arrives while it is open; an agent makes one
 // over a sheet's numbers in one call and revises it; then its designs,
 // source, responses, a move and an embed in a page, at a desk and on a
@@ -66,18 +66,21 @@ for (const width of [1440, 390] as const) {
     await dialog.getByRole('button', { name: 'Create artifact' }).click()
     await expect(dialog.getByText('Give the accent colour as a hex colour, such as #1d4ed8.')).toBeVisible()
     await dialog.getByLabel('Accent colour (optional)').fill('#0f766e')
+    // Artifacts are kept; a temporary one is a choice.
+    await expect(dialog.getByLabel('Temporary')).not.toBeChecked()
+    await dialog.getByLabel('Temporary').check()
     await look(page, 'artifacts-new')
     await dialog.getByRole('button', { name: 'Create artifact' }).click()
     await expect(page).toHaveURL(/\/artifacts\/[0-9a-f-]{36}$/)
     const artifactId = new URL(page.url()).pathname.split('/').pop() ?? ''
 
-    // It opens as a scratch: a working preview that doesn't collect yet.
+    // It opens as a temporary one: a working preview that doesn't collect yet.
     const frame = page.frameLocator(`iframe[title="${title}"]`)
     await expect(frame.getByRole('heading', { name: title })).toBeVisible()
     await expect(frame.getByText('Quokka Works')).toBeVisible()
     await expect(frame.getByText('Picks and notes open once this artifact is kept.')).toBeVisible()
     await expect(frame.getByRole('button', { name: 'Pick this one' }).first()).toBeDisabled()
-    await expect(page.getByText(/^Scratch, archived/)).toBeVisible()
+    await expect(page.getByText(/^Temporary, archived/)).toBeVisible()
     await look(page, 'artifact-scratch')
 
     // The bundle runs on the content site, in a frame that can only run its

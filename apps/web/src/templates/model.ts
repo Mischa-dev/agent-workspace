@@ -80,6 +80,22 @@ export function templateSummary(summary: string): string {
     .trim()
 }
 
+/**
+ * What a template is about. A built-in page is headings with blanks under
+ * them, so its card names the headings: "Attendees, Agenda, Notes". The
+ * text arrives as one line, so a heading ends at its first list, table,
+ * number or blank, or where a new sentence starts.
+ */
+export function templateAbout({ kind, library, summary }: Pick<TemplateEntry, 'kind' | 'library' | 'summary'>): string {
+  if (kind !== 'page' || library !== 'built_in') return templateSummary(summary)
+  const headings = summary
+    .split(/(?:^|\s)##+\s+/)
+    .slice(1)
+    .map((part) => part.split(/\s(?=[-|…\d[\p{Lu}]|\{\{)/u)[0].trim())
+    .filter((heading) => heading && !heading.endsWith('…'))
+  return headings.length > 1 ? headings.join(', ') : templateSummary(summary)
+}
+
 function count(n: number, one: string, many: string): string {
   return n === 1 ? `1 ${one}` : `${n} ${many}`
 }

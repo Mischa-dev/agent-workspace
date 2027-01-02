@@ -270,6 +270,16 @@ pub(super) async fn scope_projects(
     }
 }
 
+/// Where a search as this caller looks: the spaces it reaches, and whether
+/// its credential is kept to one, which leaves out everything in no space.
+pub(crate) async fn search_reach(
+    state: &AppState,
+    principal: &McpPrincipal,
+) -> Result<(Vec<Uuid>, bool), AppError> {
+    let confined = principal.project_explicit || confined_project(principal).is_some();
+    Ok((scope_projects(state, principal).await?, confined))
+}
+
 /// Whether a call has a project to act in. Account-wide connections reach
 /// every project, so they must name one; agents and older project-scoped
 /// credentials act in their own project by default.

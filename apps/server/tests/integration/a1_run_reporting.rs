@@ -1394,6 +1394,16 @@ async fn a_run_in_a_private_channel_stays_with_who_reads_the_channel() {
         reads(rook_token.clone(), rook.clone(), Some(for_peer.clone())).await,
         nothing
     );
+    let listed = tool(
+        app,
+        &rook_token,
+        &rook,
+        "run_list",
+        json!({"spaceId": "WORK", "state": "all", "context": for_peer}),
+    )
+    .await;
+    assert_eq!(listed["outcome"], "ok", "{listed}");
+    assert!(!listed.to_string().contains(run_id), "{listed}");
     // Its own run, which Peer sees, it still opens for them; and with
     // nobody asking it reads the channel's run as before.
     let mine = tool(

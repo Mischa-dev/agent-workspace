@@ -145,9 +145,10 @@ pub fn chat(request: &ChatRequest<'_>) -> Result<Chat, ProviderError> {
     })
 }
 
-/// `[[call NAME {json}]]`: the tool and its input.
+/// The last `[[call NAME {json}]]`, the tool and its input: what was asked
+/// comes after the conversation it was asked in.
 fn directive(text: &str) -> Option<(String, Value)> {
-    let start = text.find("[[call ")? + "[[call ".len();
+    let start = text.rfind("[[call ")? + "[[call ".len();
     let rest = &text[start..];
     let end = rest.find("]]")?;
     let inner = rest[..end].trim();
@@ -168,6 +169,7 @@ fn answer(prompt_id: &str, input: &Value) -> Result<Value, ProviderError> {
         "criteria" => criteria(input),
         "summary" => summary(input),
         "search_answer" => search_answer(input),
+        "search_words" => search_words(input),
         "task_draft" => task_draft(input),
         _ => return Err(ProviderError::BadRequest("unknown prompt".to_owned())),
     })
@@ -524,6 +526,33 @@ fn summary(input: &Value) -> Value {
         "outcome": outcome,
         "status": if thread { json!("Open") } else { Value::Null },
     })
+}
+
+/// AWD-348 by rules: the question's longer words one by one, and the few this
+/// knows other words for.
+fn search_words(input: &Value) -> Value {
+    let question = text(input, "question").to_lowercase();
+    let mut searches = Vec::new();
+    for word in question
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.len() > 3)
+    {
+        let other = match word {
+            "colour" | "colours" | "color" | "colors" => "palette",
+            "release" | "released" | "releasing" => "ship",
+            word => word,
+        };
+        searches.push(other.to_owned());
+    }
+    searches.truncate(6);
+    if searches.is_empty() {
+        searches.push(if question.is_empty() {
+            "nothing".to_owned()
+        } else {
+            question
+        });
+    }
+    json!({ "searches": searches })
 }
 
 /// C2.27 by rules: each result's words, cited, so a test sees exactly what

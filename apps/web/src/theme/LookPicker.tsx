@@ -3,38 +3,18 @@ import type { ReactNode } from 'react'
 import { Button, Section, SegmentedControl } from '../ui'
 import { useRovingButtons } from '../ui/useRovingButtons'
 import { CHOICE_LIST } from './contract'
+import { lookInUse, LOOKS, themeFor } from './lookChoice'
 import type { ChoiceId, Look } from './looks'
-import { followsDevice, isLook, resolvePreset, type ThemeChoice } from './preferences'
-import { isDarkScheme, presetChoices, type ThemePreset } from './slots'
+import { resolvePreset, type ThemeChoice } from './preferences'
+import { presetChoices } from './slots'
 import { PresetMini } from './ThemePreview'
 import { useTheme } from './themeContext'
-
-const LOOKS = [
-  { id: 'quiet', name: 'Quiet', note: 'Calm and professional' },
-  { id: 'desk', name: 'Desk', note: 'Everything on one screen' },
-  { id: 'studio', name: 'Studio', note: 'Playful, agents as characters' },
-  { id: 'paper', name: 'Paper', note: 'Warm, for reading' },
-  { id: 'arcade', name: 'Arcade', note: 'Loud and colorful' },
-  { id: 'terminal', name: 'Terminal', note: 'One typeface, no corners' },
-] as const satisfies readonly { id: ThemePreset; name: string; note: string }[]
-
-type LookId = (typeof LOOKS)[number]['id']
-type Light = 'device' | 'light' | 'dark'
-
-/** The choice that shows a look light, dark, or as the device is. */
-function themeFor(look: LookId, light: Light): ThemeChoice {
-  if (light === 'light') return look
-  if (light === 'dark') return `${look}-dark`
-  return look === 'quiet' ? 'system' : `system-${look}`
-}
 
 /** Whole looks: one click changes colours, shapes and how the app is arranged. */
 export function LookPicker({ onChoose }: { onChoose: (theme: ThemeChoice) => void }) {
   const theme = useTheme()
   const roving = useRovingButtons('choices')
-  const light: Light = followsDevice(theme.theme) ? 'device' : isDarkScheme(theme.theme) ? 'dark' : 'light'
-  const base = theme.preset.replace(/-dark$/, '')
-  const picked = theme.customTheme || !isLook(theme.theme) ? undefined : LOOKS.find((look) => look.id === base)?.id
+  const { light, look: picked } = lookInUse(theme)
   return (
     <Section title="Look">
       <div {...roving} aria-description="Browse with the arrow keys. Press Space to apply a look." aria-label="Look" className="aw-looks" role="radiogroup">

@@ -1,5 +1,5 @@
 import { formatRelative, type IconName } from '../ui'
-import type { ReplyRequest } from './types'
+import type { HeardAgent, ReplyRequest } from './types'
 
 /** An agent seen this recently is online; its wait needs no time stamp. */
 const RECENTLY_SEEN_MS = 5 * 60 * 1000
@@ -10,6 +10,7 @@ export const REPLY_ICONS: Partial<Record<ReplyRequest['status'], IconName>> = {
   released: 'undo',
   expired: 'clock',
   cancelled: 'stop',
+  not_started: 'circle-alert',
 }
 
 /** What a status line says about one agent and one request. */
@@ -24,11 +25,15 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
     case 'pending': {
       if (request.queued) return `${name} will do this next`
       if (request.followsRequestId) return `Passed on to ${name} while it works`
-      if (request.unresponsiveAt) return `${name} hasn’t picked this up`
-      if (!request.agentLastSeenAt) return `Waiting for ${name} to connect`
-      const seen = Date.parse(request.agentLastSeenAt)
-      if (Number.isNaN(seen) || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`
-      return `Waiting for ${name} · last seen ${formatRelative(request.agentLastSeenAt)}`
+      const seen = request.agentLastSeenAt ? Date.parse(request.agentLastSeenAt) : NaN
+      const lastSeen = Number.isNaN(seen) ? '' : `last seen ${formatRelative(request.agentLastSeenAt!)}`
+      if (request.agentReach === 'off') return `${name} is turned off`
+      if (request.agentReach === 'never_connected') return `${name} has never connected`
+      if (request.agentReach === 'offline') return `${name} isn’t running${lastSeen ? ` · ${lastSeen}` : ''}`
+      if (request.unresponsiveAt) return request.agentReach === 'asleep' ? `${name} was called but didn’t pick this up` : `${name} hasn’t picked this up`
+      if (request.agentReach === 'asleep') return `Waking ${name}…`
+      if (!lastSeen || request.agentReach === 'online' || now - seen < RECENTLY_SEEN_MS) return `Waiting for ${name} to reply`
+      return `Waiting for ${name} · ${lastSeen}`
     }
     case 'passed':
       return `${name} passed`
@@ -38,12 +43,14 @@ export function describeReplyRequest(request: ReplyRequest, now = Date.now()) {
       return `${name} didn’t answer in time`
     case 'cancelled':
       return `${name} was stopped`
+    case 'not_started':
+      return `${name} didn’t start`
     default:
       return `${name} replied`
   }
 }
 
-const SETTLED = new Set<ReplyRequest['status']>(['passed', 'released', 'expired', 'cancelled'])
+const SETTLED = new Set<ReplyRequest['status']>(['passed', 'released', 'expired', 'cancelled', 'not_started'])
 
 /**
  * What still says something about each agent. One that ended without an
@@ -59,9 +66,18 @@ export function currentReplyRequests(requests: ReplyRequest[]) {
   return requests.filter((request) => !SETTLED.has(request.status) || newest.get(request.agent.id) === request.id)
 }
 
-/** An answer being written in `conversationId`: a tag in a channel is answered in its thread. */
+/** Whether everyone heard what this request is about: it names nobody. */
+const namesNobody = (request: ReplyRequest) => request.because === 'joins_in'
+
+/**
+ * An answer being written in `conversationId`. One to a channel message shows
+ * in the channel until its thread is in use. What names nobody keeps to the
+ * line under the message until there are words to show: several agents look at
+ * it at once, and most of them go again.
+ */
 export function answeringHere(request: ReplyRequest, conversationId: string) {
-  return request.status === 'claimed' && (request.threadId ?? conversationId) === conversationId
+  if (request.status !== 'claimed' || (request.answersIn ?? request.threadId ?? conversationId) !== conversationId) return false
+  return !namesNobody(request) || request.threadId === conversationId || Boolean(request.draft)
 }
 
 /** Current requests keyed by the message they're about. */
@@ -81,18 +97,43 @@ export function quietReplyRequest(request: ReplyRequest) {
   return !request.required && (request.status === 'passed' || request.status === 'expired')
 }
 
-/** One line for several agents: who is working, then how many wait or stopped. */
+/** Asked, but nothing will come of it until someone does something about the agent. */
+export function stuck(request: ReplyRequest) {
+  return request.status === 'pending' && (Boolean(request.unresponsiveAt) || ['off', 'never_connected', 'offline'].includes(request.agentReach ?? ''))
+}
+
+/** One line for several agents: who is working, then how many wait, can't answer or stopped. */
 export function summarizeReplyRequests(requests: ReplyRequest[]) {
   const names = (list: ReplyRequest[]) => {
     const shown = list.map((request) => request.agent.displayName)
     return shown.length <= 2 ? shown.join(' and ') : `${shown[0]}, ${shown[1]} and ${shown.length - 2} more`
   }
   const working = requests.filter((request) => request.status === 'claimed')
-  const waiting = requests.filter((request) => request.status === 'pending')
-  const stopped = requests.filter((request) => request.status !== 'claimed' && request.status !== 'pending')
+  const waiting = requests.filter((request) => request.status === 'pending' && !stuck(request))
+  const silent = requests.filter((request) => stuck(request) || request.status === 'not_started')
+  const stopped = requests.filter((request) => !['claimed', 'pending', 'not_started'].includes(request.status))
   const parts: string[] = []
   if (working.length) parts.push(`${names(working)} ${working.length === 1 ? 'is' : 'are'} working`)
   if (waiting.length) parts.push(working.length ? `${waiting.length} waiting` : `Waiting for ${names(waiting)}`)
+  if (silent.length) parts.push(`${silent.length} can’t answer now`)
   if (stopped.length) parts.push(`${stopped.length} didn’t answer`)
+  return parts.join(' · ')
+}
+
+const list = (names: string[]) =>
+  names.length <= 3 ? names.join(', ').replace(/, ([^,]*)$/, ' and $1') : `${names[0]}, ${names[1]} and ${names.length - 2} more`
+
+/**
+ * One line for everyone who heard a message that names nobody, by what each
+ * is doing, so nobody takes another's place in it: "Cosmo is working · Rook
+ * is reading · Comet had nothing to add".
+ */
+export function summarizeHeard(working: string[], heard: HeardAgent[]) {
+  const reading = heard.filter((agent) => agent.state === 'reading').map((agent) => agent.name)
+  const quiet = heard.filter((agent) => agent.state === 'quiet').map((agent) => agent.name)
+  const parts: string[] = []
+  if (working.length) parts.push(`${list(working)} ${working.length === 1 ? 'is' : 'are'} working`)
+  if (reading.length) parts.push(`${list(reading)} ${reading.length === 1 ? 'is' : 'are'} reading`)
+  if (quiet.length) parts.push(parts.length ? `${list(quiet)} had nothing to add` : `Read by ${list(quiet)}, nothing to add`)
   return parts.join(' · ')
 }

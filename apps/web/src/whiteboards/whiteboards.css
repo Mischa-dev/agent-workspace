@@ -22,6 +22,10 @@
   font: var(--t-small);
 }
 
+.aw-boardcard__meta > .aw-chip {
+  flex: 0 1 auto;
+}
+
 /* A board: a slim bar over a canvas that fills the rest of the window. */
 .aw-main--whiteboard {
   display: flex;
@@ -45,7 +49,7 @@
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-3);
+  gap: var(--space-2);
   min-height: 52px;
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--content-border);
@@ -72,6 +76,18 @@
   font: var(--t-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Where it lives gives way before the buttons wrap. */
+.aw-wb__place {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 24ch;
+}
+
+.aw-wb__place > .aw-chip {
+  min-width: 0;
 }
 
 .aw-wb__save {

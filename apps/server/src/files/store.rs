@@ -356,6 +356,23 @@ impl FileStore {
         }
     }
 
+    /// `length` bytes from `start`, which the caller has checked lie inside
+    /// what is stored: one byte range of a file a browser plays in place.
+    pub async fn get_range(
+        &self,
+        key: &str,
+        start: u64,
+        length: u64,
+    ) -> Result<StoredBytes, AppError> {
+        match self {
+            Self::Local(disk) => disk.get_range(key, start, length).await,
+            Self::Object(bucket) => {
+                valid(key)?;
+                bucket.get_range(key, start, length).await
+            }
+        }
+    }
+
     pub async fn read_all(&self, key: &str, maximum: u64) -> Result<Vec<u8>, AppError> {
         match self {
             Self::Local(disk) => disk.read_all(key, maximum).await,
@@ -592,6 +609,19 @@ impl LocalDisk {
             .len();
         Ok(StoredBytes {
             body: Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+            length,
+        })
+    }
+
+    async fn get_range(&self, key: &str, start: u64, length: u64) -> Result<StoredBytes, AppError> {
+        use tokio::io::{AsyncReadExt, AsyncSeekExt};
+        let path = self.path(key)?;
+        let mut file = tokio::fs::File::open(&path).await.map_err(not_found)?;
+        file.seek(std::io::SeekFrom::Start(start))
+            .await
+            .map_err(|_| AppError::Internal("read file from the file store"))?;
+        Ok(StoredBytes {
+            body: Body::from_stream(tokio_util::io::ReaderStream::new(file.take(length))),
             length,
         })
     }

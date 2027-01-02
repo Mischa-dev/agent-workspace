@@ -5,6 +5,8 @@ export {
   Code,
   Download,
   File as FileGlyph,
+  FileMusic,
+  FilePlay,
   FileText,
   Globe,
   Image as ImageGlyph,

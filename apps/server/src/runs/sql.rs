@@ -107,6 +107,15 @@ macro_rules! newest_state_in_thread {
 }
 pub(crate) use newest_state_in_thread;
 
+/// Whether a run belongs to the conversation `thread`: a boolean
+/// expression, as a literal for queries built with `concat!`.
+macro_rules! run_in_thread {
+    () => {
+        "EXISTS (SELECT 1 FROM runs working WHERE working.conversation_id = thread.id)"
+    };
+}
+pub(crate) use run_in_thread;
+
 /// The sequence of the last conversation entry the run `run` (a column)
 /// wrote: a scalar expression.
 pub fn last_entry_sequence(run: &str) -> String {

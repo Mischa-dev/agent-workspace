@@ -120,6 +120,13 @@ SELECT format('CREATE ROLE %I LOGIN CREATEDB PASSWORD %L', '${db_user}', '${db_p
 SELECT format('CREATE DATABASE %I OWNER %I', '${db_name}', '${db_user}')
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${db_name}') \gexec
 SQL
+  # As CI's databases are (tools/ci/postgres-role.sh): nothing here has to
+  # survive a crash, and compiling queries makes the big sweeps take minutes.
+  local setting
+  for setting in fsync synchronous_commit full_page_writes jit; do
+    as_postgres "${psql[@]}" -c "ALTER SYSTEM SET ${setting} = off"
+  done
+  as_postgres "${psql[@]}" -c "SELECT pg_reload_conf()" >/dev/null
   # Search's full-text match, marked as deploy/redhat/app-role.sql marks it
   # on a host, in template1 (so every test database made later has it) and
   # in the test database.
@@ -206,22 +213,23 @@ prepend_path "${shims}"
 log "installing web dependencies"
 pnpm install --frozen-lockfile --reporter=silent
 
-# Warm the cargo build so the first check or test doesn't compile everything.
-# The server's library, its unit tests and its integration tests are built
-# one after the other: the library alone peaks near 12 GB, so two of them
-# side by side don't fit a 16 GB machine and one is killed. Each command
-# selects the whole workspace, so they agree on features and the next one
-# finds the last one's work.
+# Warm the cargo build so the first check or test doesn't compile everything:
+# start from main's prebuilt copy when there is one (tools/cloud/prebuilt.py),
+# then build what differs from it, or everything when there is none.
 warm_build() {
-  cargo build --workspace --locked --quiet &&
-    cargo test --workspace --lib --no-run --locked --quiet &&
-    cargo test --workspace --no-run --locked --quiet
+  tools/cloud/prebuilt.py fetch || true
+  tools/cloud/warm-build.sh
 }
 rustup toolchain install >/dev/null 2>&1 || true
 cargo fetch --locked --quiet
+if [ "${warm}" != skip ] && ! command -v zstd >/dev/null &&
+  [ "$(id -u)" -eq 0 ] && command -v apt-get >/dev/null; then
+  { apt-get install -y -qq zstd || { apt-get update -qq && apt-get install -y -qq zstd; }; } >/dev/null 2>&1 ||
+    log "couldn't install zstd, which the prebuilt copy needs"
+fi
 case "${warm}" in
   wait)
-    log "warming the cargo build (the library, its unit tests, then the rest)"
+    log "warming the cargo build"
     warm_build
     ;;
   background)

@@ -864,6 +864,12 @@ pub struct SpaceCreateInput {
     /// you to start, and whoever you add).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<People>,
+    /// For a project: which of the accounts new projects start with
+    /// (usual_member_list) join this one, by id or @handle. Leave it out
+    /// for all of them; an empty list adds nobody. A project with its
+    /// parent's people takes none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usual_members: Option<Vec<String>>,
 }
 
 impl Targeted for SpaceCreateInput {
@@ -878,13 +884,14 @@ impl Operation for SpaceCreate {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = Some(Perm::ProjectsCreate);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
-    const EMITS: &'static [&'static str] = &["space.created"];
+    const EMITS: &'static [&'static str] = &["space.created", "space.member.changed"];
     const TITLE: &'static str = "Make a space";
     const DESCRIPTION: &'static str = "Make a project or a team space in this workspace; you \
         become its owner. Give it a key for task numbers (it can't change later), a name, and \
         optionally a description, an icon, who may find it and a project template to start \
         from. With parentId it is made inside another project as a sub-project, with that \
-        project's people unless people is own. Returns the space.";
+        project's people unless people is own. Any other project starts with the accounts in \
+        usual_member_list, unless usualMembers says otherwise. Returns the space.";
 
     type Input = SpaceCreateInput;
     type Output = SpaceView;
@@ -936,6 +943,22 @@ impl Operation for SpaceCreate {
             }
             None => None,
         };
+        // Only a project that doesn't take another's people starts with the
+        // usual accounts.
+        let usual =
+            kind == SpaceKind::Project && !inside.is_some_and(|inside| inside.people_from_parent);
+        if !usual
+            && input
+                .usual_members
+                .as_ref()
+                .is_some_and(|named| !named.is_empty())
+        {
+            return Err(OpError::invalid(
+                "usualMembers",
+                "Only a project with people of its own starts with the usual accounts. Add \
+                 them with space_member_add once it is made.",
+            ));
+        }
         let mut actor = crate::work_item_commands::CommandActor::from(call.ctx);
         let tx = call.tx().await?;
         // The owner is named as they are in this workspace, whatever their
@@ -992,10 +1015,26 @@ impl Operation for SpaceCreate {
         super::shape::apply(tx, writer, space_id, &shape)
             .await
             .map_err(refused)?;
+        let added = if usual {
+            super::usual::welcome(
+                tx,
+                account,
+                workspace_id,
+                space_id,
+                input.usual_members.as_deref(),
+            )
+            .await?
+        } else {
+            Vec::new()
+        };
         call.audit_target(
             "space",
             space_id,
             json!({
+                "added": added
+                    .iter()
+                    .map(|member| json!({ "account": member.account_id, "role": member.role }))
+                    .collect::<Vec<_>>(),
                 "kind": kind,
                 "key": key,
                 "template": template,

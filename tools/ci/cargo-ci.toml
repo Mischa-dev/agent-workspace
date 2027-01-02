@@ -1,8 +1,15 @@
-# GitHub CI's build of the Rust tests (rust-build job): dependencies built
-# with light optimization, the workspace's own crates as they are. The tests
-# spend most of their time inside dependencies (the async runtime, sqlx,
-# serde, regex), which unoptimized run several times slower; the build cache
-# keeps the optimized dependencies between runs, so only a Cargo.lock change
-# pays to rebuild them. Local builds are unchanged.
+# GitHub CI's builds of the server and the Rust tests (the server-build,
+# rust-unit and rust-build jobs). Local builds are unchanged.
+
+# No debug info: compiling, archiving and unpacking it takes minutes over a
+# run, and nothing here reads it. A panic still names its file and line.
+[profile.dev]
+debug = false
+
+# Dependencies built with light optimization, the workspace's own crates as
+# they are. The tests spend much of their time inside dependencies (the async
+# runtime, sqlx, serde, regex), which unoptimized run several times slower;
+# the build cache keeps the optimized dependencies between runs, so only a
+# Cargo.lock change pays to rebuild them.
 [profile.dev.package."*"]
 opt-level = 1

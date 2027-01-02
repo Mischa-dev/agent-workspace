@@ -2,7 +2,7 @@
 
 Usage:
   rust_shard.py K/N TIMES < listing.json      prints a nextest filterset
-  rust_shard.py --times JUNIT... > TIMES      writes TIMES from CI's junit
+  rust_shard.py --times TIMES JUNIT... > NEW  writes TIMES again from CI's junit
 
 listing.json is what `cargo nextest list --message-format json` writes, and
 TIMES is tools/ci/rust-test-times.tsv: binary, test and seconds, for the
@@ -15,9 +15,14 @@ This deals the slowest tests first, each to the slice with the least so far
 (tests not in TIMES count as a typical test of their binary), so the slices
 finish together. Every test lands in exactly one slice, whatever TIMES says;
 a stale TIMES only balances less well.
+
+One runner can be twice as fast as the next, and each junit is one runner's.
+So --times first divides a junit's times by how fast its runner was: the
+middle of its tests' times over what TIMES says of the same tests.
 """
 
 import json
+import statistics
 import sys
 import xml.etree.ElementTree as ElementTree
 
@@ -84,23 +89,30 @@ def filterset(mine):
     )
 
 
-def refresh(paths):
+def refresh(times, paths):
     rows = []
     for path in paths:
-        for case in ElementTree.parse(path).iter("testcase"):
-            seconds = float(case.get("time", "0"))
-            if seconds >= KEEP_FROM:
-                rows.append((case.get("classname"), case.get("name"), seconds))
+        ran = {
+            (case.get("classname"), case.get("name")): float(case.get("time", "0"))
+            for case in ElementTree.parse(path).iter("testcase")
+        }
+        pace = statistics.median(
+            [seconds / times[test] for test, seconds in ran.items() if times.get(test)] or [1.0]
+        )
+        for test, seconds in ran.items():
+            if seconds / pace >= KEEP_FROM:
+                rows.append((*test, seconds / pace))
     print("# Rust tests that take a while, as CI timed them; tools/ci/rust_shard.py")
     print("# balances the rust-tests slices with these. Refresh from a run's")
-    print("# ci-reports-rust-* artifacts: rust_shard.py --times */junit.xml")
+    print("# ci-reports-rust-* artifacts: rust_shard.py --times")
+    print("# tools/ci/rust-test-times.tsv */junit.xml")
     for binary, test, seconds in sorted(rows):
         print(f"{binary}\t{test}\t{seconds:.1f}")
 
 
 def main():
-    if len(sys.argv) > 2 and sys.argv[1] == "--times":
-        refresh(sys.argv[2:])
+    if len(sys.argv) > 3 and sys.argv[1] == "--times":
+        refresh(weights(sys.argv[2]), sys.argv[3:])
         return
     try:
         index, count = (int(part) for part in sys.argv[1].split("/"))

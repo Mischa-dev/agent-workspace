@@ -51,6 +51,9 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("data_query.changed", &[]),
     ("data_connection.changed", &[]),
     ("agent_setup.changed", &[]),
+    // Filed for the workspace's own space, whose members may all read the
+    // list; it says only which workspace's.
+    ("usual_members.changed", &["workspaceId"]),
     // An artifact is read by everyone who reads its space, so its frames
     // name it to no one who couldn't already open it. What changed (a
     // vote, a response, a design) is read by each screen as itself.

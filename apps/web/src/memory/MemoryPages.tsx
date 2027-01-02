@@ -147,7 +147,10 @@ function ProjectFrame({ children, place }: { children: (project: Project) => Rea
 
 const pagesHref = (projectId: string) => spaceHref(projectId, `/pages`)
 
-/** The workspace's own pages, outside any project: they live in its hidden space. */
+/**
+ * The workspace's own pages, outside any project. They live in its hidden
+ * space, but show here under Docs, never as a project in the sidebar.
+ */
 function WorkspacePagesPage() {
   const organizationId = useWorkspaceId()
   const space = useQuery({
@@ -156,22 +159,23 @@ function WorkspacePagesPage() {
     enabled: Boolean(organizationId),
     staleTime: Infinity,
   })
-  if (space.data) return <Navigate replace to={pagesHref(space.data.projectId)} />
   return (
-    <>
-      {space.isError ? (
+    <div className="aw-page">
+      {space.data ? (
+        <PagesList projectId={space.data.projectId} space />
+      ) : space.isError ? (
         <ErrorState error={space.error} onRetry={() => void space.refetch()} title="Pages didn’t load" />
       ) : (
         <ListSkeleton label="Loading pages" rows={3} />
       )}
-    </>
+    </div>
   )
 }
 
 export function PagesPage() {
   // `/pages`: the workspace's own pages, not a project's.
   if (!useParams().projectId) return <WorkspacePagesPage />
-  return <ProjectFrame place={{ kind: 'pages' }}>{(project) => <PagesList projectId={project.id} space={project.kind === 'workspace'} />}</ProjectFrame>
+  return <ProjectFrame place={{ kind: 'pages' }}>{(project) => (project.kind === 'workspace' ? <Navigate replace to={here('/pages')} /> : <PagesList projectId={project.id} />)}</ProjectFrame>
 }
 
 /** A page as the pieces see it: its tags, when and by whom it was last edited, and how it starts. */
@@ -225,6 +229,11 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
       <PageHeader
         actions={
           <>
+            {space && experience.shows('area.decisions') ? (
+              <ButtonLink icon="check" to={spaceHref(projectId, '/decisions')} variant="ghost">
+                Decisions
+              </ButtonLink>
+            ) : null}
             {asCollection ? (
               <ButtonLink icon="table" to={collectionHref(projectId, asCollection.id)} variant="secondary">
                 Fields and views
@@ -240,10 +249,10 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
             ) : null}
           </>
         }
-        icon="page"
+        icon={space ? undefined : 'page'}
         title="Pages"
       />
-      <MemoryTabs current="pages" projectId={projectId} />
+      {space ? null : <MemoryTabs current="pages" projectId={projectId} />}
       {pages.isPending ? <ListSkeleton label="Loading pages" rows={3} /> : null}
       {pages.isError ? <ErrorState error={pages.error} onRetry={() => void pages.refetch()} title="Pages didn’t load" /> : null}
       {pages.data && pages.data.pages.length === 0 ? (

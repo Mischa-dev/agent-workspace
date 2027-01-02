@@ -77,6 +77,7 @@ export default function AnchoredThread({ acceptsComments, anchor, kind, onStarte
           searchActors={async (query) =>
             spaceId ? (await searchMentionableActors(spaceId, query)).actors.filter((actor) => actor.id !== viewerId) : []
           }
+          spaceId={spaceId || undefined}
           submitLabel={thread ? 'Reply' : 'Comment'}
         />
       ) : null}

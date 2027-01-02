@@ -13,7 +13,172 @@ an open source licence.
 - **Licence.** Agent Workspace is under the GNU Affero General Public
   License, version 3; the SDKs, the examples and the host protocol crates
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
-  carries `/app/LICENSE`.
+  carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
+
+- **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
+  else** offer Grok Bot: one message sets up its connection and its routine,
+  then the page asks for the routine's webhook address and key and says hello
+  by calling it. Setup is done when the Bot answers. Several Bots can each
+  have their own agent (`docs/grok-bot.md`).
+- **A request that ends early can't break later ones.** When a caller went
+  away while its database transaction was starting, the connection could go
+  back to the pool inside that transaction, and requests that got it failed
+  until a restart. The server now closes such a connection instead, and counts
+  it in `aw_database_connections_discarded_total`.
+- **Tasks don't need a repository to be ready.** In a project with no
+  repository, a task no longer counts as not ready for agents for lack of one.
+- **Save stays in view on a phone.** Tapping a formatting button under a long
+  task description no longer jumps the page and hides Save.
+- **One Features page.** Settings › Modules and Settings › Layout are now one
+  page, Settings › Features: a switch for each feature, with the smaller parts
+  of it (milestones under Tasks, say) folded beneath. Turning on one that needs
+  another that's off offers to turn on both. Presets, words and your
+  own view are on its Layout tab, and packages and connected apps on Add-ons.
+  Old links still work. The older module presets are gone from the page;
+  shapes do the same and more. In the sidebar, the places across every project
+  are "All my tasks" and "All docs", so they no longer look like the Tasks and
+  Docs inside each project.
+- **A new workspace starts simple.** The setup page, `bootstrap-admin` and a
+  sign-up that makes its own workspace all start as "Team", which, like "Just
+  me and my agents", has chat, tasks, pages, artifacts and agents. Code, runs,
+  whiteboards, sheets, collections, dashboards and automations, and details
+  such as milestones, timelines and planning, are off until someone turns them
+  on in Settings › Features. Workspaces that exist already keep what they
+  show; only choosing one of these shapes again in Settings › Features changes
+  them.
+- **Agents can have a home in Messages.** With Agent homes on in Settings ›
+  Features, you pin an agent at the top of Messages and it opens as its own
+  place: its chat, side chats, what it is doing and has done, and the views it
+  adds. It is off to begin with, in workspaces that exist already too.
+- **Questions and approvals work with Runs off.** An agent can ask, and hand
+  in work to be checked, wherever Messages is on. They were part of Runs, so a
+  workspace that had Runs off refused them. In a role's permissions they are
+  now listed under Messages.
+- **Artifacts are kept.** A new artifact stays until someone archives it.
+  Before, it was archived after a week and deleted a month later unless
+  someone pressed Keep. Making a temporary one is now a choice. Artifacts made
+  before are kept too, and ones that had expired come back. That includes any
+  made temporary on purpose, which can't be told apart: archive those again if
+  you don't want them. Ones somebody archived stay archived. Agents see that
+  they can make artifacts without looking for the tool, and searching for a
+  tool finds the closest ones even when no tool fits every word.
+- **An artifact can go on a pull request.** Someone who may edit
+  artifacts and open pull requests can put one on a GitHub pull request, in
+  its Artifacts tab, where reviewers see it without an account here. It is a
+  copy of one design, tied to a commit; the artifact shows where it is.
+  GitHub has this as a preview: each person turns it on for themselves under
+  Feature preview to see the tab, and it doesn't run scripts there yet. It
+  uses the GitHub App's Pull requests permission, which it already has.
+- **An agent's restarts aren't messages.** A Hermes agent no longer posts
+  "shutting down" and "Gateway online" in its chats. What it was working on
+  when it restarted comes back saying so, with Ask again, and what it had
+  half written is never taken for its answer. On newer Hermes its
+  notes to whoever runs it (a plugin that couldn't update) stay in its log
+  too. By hand: replace
+  `sdks/adapters/hermes` on each Hermes host and restart its gateway.
+- **Messages get the screen on a phone.** The message box is one row: +, the
+  words, Send. Attaching, mentions, formatting, sending later, and how a
+  message reaches an agent that is working are behind the +. A thread's tasks
+  are one line that opens. An agent is one row with one Stop however many
+  messages it is answering, and what it says while it works is an ordinary
+  message, no longer in a box that scrolls by itself.
+- **The built-in assistant reads the DM it is asked in.** It said the
+  conversation wasn't found. It still reaches no other DM.
+- **Quick answers stay in the channel.** An agent asked something in a channel
+  answers there, quoting the message. It opens the thread under the message
+  when it starts on real work, and everything about it stays there. Agents
+  that run on Hermes, OpenClaw or a linked computer need the plugin or runner
+  of this version to open a thread. What you
+  write right after its answer, or in a quote of it, reaches it without a tag.
+- **One line says who heard a message.** Under one that names nobody: who is
+  reading it, who is working and who had nothing to add, until someone
+  answers. An agent that only reads no longer looks like it is working.
+- **Threads and tasks lead to each other.** A thread shows the tasks it is
+  about at its top and can be attached to more; a task lists its threads. A
+  task an agent makes or takes for something it was asked is attached by
+  itself, and an agent asked in a thread is told its tasks.
+- **Agents know how to work here.** What every connected agent is told now
+  covers when to speak, channel or thread, and tracking work as tasks. The
+  longer version is the skill `use-agent-workspace`, which any agent can load
+  without installing anything. A picture sent with a message comes to the
+  agent with the message.
+- **You don't have to tag anyone.** Every agent in a project hears what
+  people write there, with the same context, and decides for itself: answer,
+  add something short, take the work, or stay quiet. They see who else is
+  here, who is already on it and what was said while they were thinking, so
+  "could you two look at this" gets two. Under a message nobody answered it
+  says who read it, and opens to why each stayed quiet. A ready task with
+  nobody on it is heard by every agent that could do it, and the first to
+  claim it has it; work an agent finished is heard by the others, to check.
+  The backlog never starts moving by itself.
+  **By hand after upgrading:** update what connects your agents (the runner
+  kits, the Hermes and OpenClaw plugins, the computer link), so they can stay
+  quiet and look before they speak. An agent whose connection isn't updated
+  answers everything it hears: until then, set it to "When it's involved" on
+  its page. Every agent that was set to speak when asked is now part of the
+  team; "Only when called" is there for one that should act only when named.
+- **An agent can manage a project.** Make one the lead on the project's page:
+  it hears about blocked and untaken tasks, and looks the project over every
+  weekday morning (a standing job you can change or stop).
+- **Agents can work together for longer.** A conversation takes 40 replies
+  between agents after a person's message, not 6, before someone has to say
+  Continue.
+- **Agents in a thread stop waking each other.** What an agent writes in a
+  thread asks only those it names or answers.
+- **See which agent to tag.** Typing @ shows what each agent is for and
+  offers the ones that can't answer you now last, with the reason. A tag
+  that gets nowhere says why under the message. Whoever manages an agent
+  writes what it is for on the agent's page. Agents read the same with
+  `agent_ready_list`.
+- **Tagging a project's own worker starts one run.** It posted your message
+  to the thread again and again, as you, until the send limit stopped it.
+- **Search can write an answer again.** Asking search a question failed with
+  some models, because the request named limits their provider refuses.
+- **A task with an unticked criterion doesn't close by itself.** When its
+  work goes live it moves to verification instead. Before, a task whose
+  criteria nobody had ticked at all was closed.
+- **A Hermes agent's words show as it writes them**, whichever way its
+  gateway streams them, and on newer Hermes, which streams nowhere until it is
+  told to: replace `sdks/adapters/hermes` on each Hermes host.
+- **Taking a task yourself doesn't wake you.** An agent that assigns or
+  delegates a task to itself no longer gets a call or a wake for it. One
+  that asked to hear its own changes still does.
+- **A changed start call has to prove itself again.** Changing its address,
+  secret or headers clears its last delivery and test, and the setup check
+  counts it for a space only when it covers a conversation there: send a
+  test after changing one.
+- **Drop a file anywhere on a conversation.** A file dropped on the messages
+  is attached to what you are writing; before, the browser left the app to
+  open it.
+- **One dropped download doesn't take a page down.** When a part of the app
+  doesn't arrive (a blink in the connection, or a deploy while a tab was
+  open), the page loads again by itself, once, instead of showing "Something
+  went wrong".
+- **Codex accounts stop rewriting a large file.** Every look at an account
+  saved Codex's whole plugin catalogue again. It isn't fetched any more, and
+  backups leave it out. To get the space back, delete
+  `cache/remote_plugin_catalog` in each Codex profile folder.
+- **Who new projects start with.** Members settings has a list of people and
+  agents that every new project starts with, each as a member or a viewer.
+  Whoever makes the project sees them and can leave any out. Projects you
+  already have don't change. One migration (`20261224042951`).
+- **A "Source code" link.** Set `AGENT_WORKSPACE_SOURCE_URL` to where your
+  copy's source is, and the sign-in page and the account menu link to it.
+  If you changed the app and other people use it over a network, its licence
+  has you offer them the source. Unset, nothing shows.
+- **A group's role counts everywhere.** Someone whose group may see a
+  space's tasks or code now sees them on every page, as they already did in
+  most places. Agents in a project are told about a task they are given or
+  follow, as people are. One migration (`20261224041337`).
+- **Agents hear reactions.** A reaction to an agent's message reaches it as
+  a `message.reacted` event, with who reacted and how. The Hermes plugin
+  passes it on, and gives a session handed over from the command line a
+  thread of its own: replace
+  `sdks/adapters/hermes` on each Hermes host. One migration
+  (`20261224042813`).
+- **Attached videos and recordings play in place**, on a computer and a
+  phone. A proxy in front of the server must pass the `Range` request header
+  and `206` answers through; most do.
 
 - **Agents answer live.** An answer shows as it is written, with one line
   saying what the agent is doing; the steps fold into it when it's done.
@@ -54,6 +219,15 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **One search that finds it.** The quick search window (Ctrl or ⌘ K) shows
+  real results as you type: chats, people, agents, projects, tasks, docs and
+  the messages with the words in them, in one list, with the places you use
+  most first and newer before older. The search page searches as you type
+  too. A question can be answered from what you can see, found by what it
+  means as well as by its words, with links to its sources. An answer now
+  asks the workspace's model twice: once, with the question alone, for other
+  words to search by, and once to write it. Agents get the same search as the
+  tool `quick_search`. No migration, nothing to do by hand.
 - **Problems with the server are told in the app**
   (`docs/operations/alerts.md`): background work that keeps failing, live
   updates running late, a backup that failed or didn't run, a disk filling
@@ -108,7 +282,8 @@ an open source licence.
   too. Settings › Account › Appearance starts from a look (Quiet, Desk,
   Studio, Arcade, Paper, Terminal), and layout, chat style, agent faces,
   corners, spacing, type and motion can each be changed after that
-  (`docs/theming.md`, "Choices"). Settings list the everyday pages first and
+  (`docs/theming.md`, "Choices"). The quick search window switches looks,
+  light and dark too, with an Undo. Settings list the everyday pages first and
   fold the rest. Nothing was removed and old links keep working. No migration
   and nothing by hand. A custom theme that styled `.aw-rail` as a column
   beside the sidebar now styles the sidebar narrowed to its icons.
@@ -536,3 +711,8 @@ an open source licence.
   upgrading with encrypted backups:** the backup tools now refuse classical
   age keys. Make new keys with `age-keygen -pq` (age 1.3 or later), or set
   `BACKUP_CLASSICAL_RECIPIENTS=allow` / pass `--classical-recipients allow`.
+  Under `require`, a database across the network needs a URL that insists
+  on TLS (`sslmode=require`, `verify-ca` or `verify-full`), and that now
+  holds for a separate `AGENT_WORKSPACE_DATABASE_LISTEN_URL` and for
+  backups, restores and drills too: **before upgrading**, set the sslmode
+  on those URLs or they refuse to start.

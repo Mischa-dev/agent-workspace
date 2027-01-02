@@ -160,6 +160,10 @@ pub struct Ranking {
 
 /// What the project's run settings say about where agents would work.
 struct RunPlace {
+    /// The project has at least one active repository. A project with none
+    /// is not a code project: its tasks are written, answered or decided,
+    /// so the lack of a repository holds nothing back.
+    has_repositories: bool,
     /// The project has one active repository, or `run.repository` names one.
     project_repository: bool,
     /// `run.environment`, when set.
@@ -234,14 +238,12 @@ async fn load(
     let edges = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, bool)>(
             r#"
+        -- not null: project_id: joined below to its blocked task, whose project is never empty
         SELECT dependency.blocking_work_item_id, dependency.blocked_work_item_id,
                dependency.blocking_project_id, dependency.project_id,
                dependency.blocking_project_id = dependency.project_id
                  OR (actor_can_access_project($2, $3, other.project_id)
-                     AND EXISTS (SELECT 1 FROM project_memberships sees_task
-                         WHERE sees_task.project_id = other.project_id
-                           AND sees_task.actor_id = $2 AND sees_task.enabled
-                           AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view')))
+                     AND space_seat_allows($2, other.project_id, 'tasks.view'))
                  AS visible
         FROM task_dependencies dependency
         -- The end of the dependency outside this project, if any.
@@ -377,6 +379,7 @@ async fn run_place(pool: &PgPool, project_id: Uuid) -> Result<RunPlace, AppError
         None => None,
     };
     Ok(RunPlace {
+        has_repositories: repositories > 0,
         project_repository: repositories == 1
             || (repositories > 1 && effective.string("run.repository").is_some()),
         environment,
@@ -455,16 +458,22 @@ fn readiness(row: &Row, open_blockers: &[&Row], hidden: usize, place: &RunPlace)
             for_agents: true,
         },
     ];
+    // A repository is asked for only where the project has some and the
+    // task can't tell which. In a project with none, a task that says
+    // "write the announcement" was never going to get one, and marking
+    // every such task unready told people and agents something untrue.
     let has_repository = row.repositories > 0 || place.project_repository;
     checks.push(Check {
         id: "repository",
-        ok: has_repository,
+        ok: has_repository || !place.has_repositories,
         label: if row.repositories > 0 {
             "Linked to a repository".to_owned()
         } else if place.project_repository {
             "Uses the project's repository".to_owned()
+        } else if place.has_repositories {
+            "No repository picked to work in".to_owned()
         } else {
-            "No repository to work in".to_owned()
+            "This project has no repository".to_owned()
         },
         for_agents: true,
     });
@@ -718,10 +727,7 @@ pub async fn readiness_of(
           AND item.archived_at IS NULL
           AND status.semantic_category NOT IN ('completed', 'canceled')
           AND (item.project_id = $1 OR (actor_can_access_project($3, $4, item.project_id)
-               AND EXISTS (SELECT 1 FROM project_memberships sees_task
-                   WHERE sees_task.project_id = item.project_id
-                     AND sees_task.actor_id = $3 AND sees_task.enabled
-                     AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view'))))
+               AND space_seat_allows($3, item.project_id, 'tasks.view')))
         "#
         ))
         .bind(project_id)
@@ -1275,5 +1281,45 @@ mod tests {
         assert_eq!(due_score, 30);
         assert_eq!(reasons, vec!["Milestone Beta is due in 4 days"]);
         assert!(natural_key("A-9") < natural_key("A-10"));
+    }
+
+    #[test]
+    fn a_repository_is_asked_for_only_where_the_project_has_some() {
+        let mut task = row(Uuid::from_u128(1), None, false);
+        task.criteria = 1;
+        task.description_length = MIN_DESCRIPTION;
+        let place = |has_repositories, project_repository| RunPlace {
+            has_repositories,
+            project_repository,
+            environment: None,
+        };
+        let check = |readiness: &Readiness| {
+            let check = readiness
+                .checks
+                .iter()
+                .find(|check| check.id == "repository")
+                .expect("the repository check");
+            (check.ok, check.label.clone())
+        };
+
+        // No repository in the project: the task is ready as it is.
+        let none = readiness(&task, &[], 0, &place(false, false));
+        assert!(none.ready_for_agents);
+        assert_eq!(
+            check(&none),
+            (true, "This project has no repository".to_owned())
+        );
+
+        // Several, and nothing says which: that still holds it back.
+        let unpicked = readiness(&task, &[], 0, &place(true, false));
+        assert!(!unpicked.ready_for_agents);
+        assert_eq!(
+            check(&unpicked),
+            (false, "No repository picked to work in".to_owned())
+        );
+
+        // One, so every task uses it.
+        let one = readiness(&task, &[], 0, &place(true, true));
+        assert!(one.ready_for_agents);
     }
 }

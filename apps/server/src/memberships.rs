@@ -1123,6 +1123,10 @@ struct MemberCandidate {
     /// them (ruling R60).
     #[sqlx(skip)]
     managed_by: Vec<String>,
+    /// People outside this workspace manage it too: it belongs to another
+    /// workspace, or to someone who isn't a member here. Said without
+    /// naming them (AWD-261).
+    managed_elsewhere: bool,
 }
 
 async fn member_candidates(
@@ -1141,7 +1145,18 @@ async fn member_candidates(
     )?;
     let candidates = crate::db::scoped_one(&state.pool, async |connection| {
         let mut candidates = sqlx::query_as::<_, MemberCandidate>(r#"
-        SELECT profile.actor_id, actor.kind AS actor_kind, profile.display_name, profile.handle
+        SELECT profile.actor_id, actor.kind AS actor_kind, profile.display_name, profile.handle,
+          COALESCE(actor.owner_workspace_id <> project.organization_id, false)
+          OR (actor.owner_account_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM organization_memberships owner_seat
+                WHERE owner_seat.organization_id = project.organization_id
+                  AND owner_seat.actor_id = actor.owner_account_id AND owner_seat.enabled))
+          OR EXISTS (
+                SELECT 1 FROM account_managers manager
+                WHERE manager.account_id = actor.id AND NOT EXISTS (
+                    SELECT 1 FROM organization_memberships manager_seat
+                    WHERE manager_seat.organization_id = project.organization_id
+                      AND manager_seat.actor_id = manager.manager_account_id)) AS managed_elsewhere
         FROM projects project
         JOIN organization_actor_profiles profile ON profile.organization_id = project.organization_id
         JOIN actors actor ON actor.id = profile.actor_id AND actor.status = 'active'
@@ -1159,7 +1174,8 @@ async fn member_candidates(
             .collect::<Vec<_>>();
         // Everyone `access::may_manage_account` lets manage it: its named
         // managers, the account that owns it, and for one a workspace owns,
-        // whoever manages every agent there.
+        // whoever manages every agent there. Only members of this workspace
+        // are named; `managed_elsewhere` stands for the rest.
         let managers = sqlx::query_as::<_, (Uuid, String)>(
             r#"
             SELECT who.account_id, profile.display_name
@@ -1180,9 +1196,13 @@ async fn member_candidates(
                 WHERE account.id = ANY($2)
             ) who
             JOIN projects project ON project.id = $1
-            JOIN LATERAL account_profile(who.manager_id, project.organization_id)
-              profile ON true
-            WHERE who.manager_id <> $3 AND profile.display_name IS NOT NULL
+            JOIN organization_memberships here
+              ON here.organization_id = project.organization_id
+             AND here.actor_id = who.manager_id AND here.enabled
+            JOIN organization_actor_profiles profile
+              ON profile.organization_id = project.organization_id
+             AND profile.actor_id = who.manager_id
+            WHERE who.manager_id <> $3
             ORDER BY lower(profile.display_name), who.manager_id
             "#,
         )

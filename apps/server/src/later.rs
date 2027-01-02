@@ -970,11 +970,7 @@ async fn remind(state: &AppState, job: &RemindJob) -> Result<(), JobError> {
                      OR (message.removed_at IS NULL
                          AND conversation_visible_to(message.conversation_id, item.actor_id)))
                 -- A saved task only while their role there lets them see tasks.
-                AND (item.work_item_id IS NULL OR EXISTS (
-                    SELECT 1 FROM project_memberships sees_task
-                    WHERE sees_task.project_id = item.project_id
-                      AND sees_task.actor_id = item.actor_id AND sees_task.enabled
-                      AND role_allows(sees_task.role, sees_task.role_id, 'tasks.view'))))
+                AND (item.work_item_id IS NULL OR space_seat_allows(item.actor_id, item.project_id, 'tasks.view')))
                    AS visible
         FROM saved_items item
         JOIN actors actor ON actor.id = item.actor_id

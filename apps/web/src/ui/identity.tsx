@@ -1,4 +1,4 @@
-import { useContext, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { AgentFace } from './AgentFace'
 import { faceColor, type FaceMood } from './faceModel'
@@ -47,7 +47,9 @@ export function Avatar({
   const useAgentMood = useContext(AgentMoods)
   const live = useLivePresence(showPresence ? seed : undefined)
   const shown = presence ?? live
-  const image = src || (seed ? sources(seed) : undefined)
+  const imageSource = src || (seed ? sources(seed) : undefined)
+  const [failedImage, setFailedImage] = useState<string>()
+  const image = imageSource === failedImage ? undefined : imageSource
   const square = kind !== 'person'
   const face = !image && (kind === 'agent' || kind === 'worker')
   const character = useContext(AgentMarks) === 'characters'
@@ -59,6 +61,7 @@ export function Avatar({
     size <= 24 ? 'is-small' : '',
     size >= 56 ? 'is-large' : '',
     working ? 'is-working' : '',
+    image ? 'has-image' : '',
     face ? (character ? 'is-face' : 'is-mark') : '',
     className ?? '',
   ].filter(Boolean).join(' ')
@@ -76,7 +79,7 @@ export function Avatar({
       } as CSSProperties}
     >
       {image ? (
-        <img alt="" src={image} />
+        <img alt="" onError={() => setFailedImage(image)} onLoad={() => setFailedImage(undefined)} src={image} />
       ) : face && character ? (
         <AgentFace mood={mood} seed={seed ?? name} />
       ) : (

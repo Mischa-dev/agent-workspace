@@ -1,0 +1,51 @@
+/* AWD-369: the tasks a thread is about, at its top. */
+.aw-threadtasks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  font: var(--t-small);
+}
+
+.aw-threadtasks__task {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 24px;
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+.aw-threadtasks__task:hover .aw-threadtasks__title {
+  text-decoration: underline;
+}
+
+.aw-threadtasks__key {
+  color: var(--content-fg-muted);
+  white-space: nowrap;
+}
+
+.aw-threadtasks__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-threadtasks__fold {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .aw-threadtasks__task {
+    min-height: 44px;
+  }
+}

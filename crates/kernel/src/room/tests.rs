@@ -982,7 +982,9 @@ impl World {
         }
         if !settling {
             self.may_wake += u32::from(MORE);
-            self.stop_after += u32::from(MORE);
+            // Answers owed from an earlier round may already have gone past
+            // where this one stops: asking for more counts from there.
+            self.stop_after = self.stop_after.max(self.answers) + u32::from(MORE);
         }
     }
 

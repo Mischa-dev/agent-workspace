@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
+import { started } from '../app/clientConfig'
 import { spaceIdOf } from '../app/href'
 import { useWorkspaceId } from '../app/workspace'
 import { clearAuthenticatedQueryCache, logout, SIGNED_OUT, type SessionUser } from '../auth/session'
@@ -84,6 +85,10 @@ export function SidebarAccount({
           },
           { label: 'Appearance', icon: 'palette', onSelect: () => settings('/settings/account/appearance') },
           { label: 'Settings', icon: 'settings', onSelect: () => settings() },
+          // Offered to everyone using the app, where the operator says where it is.
+          ...(started.sourceUrl
+            ? [{ label: 'Source code', icon: 'external' as const, onSelect: () => void window.open(started.sourceUrl ?? '', '_blank', 'noopener,noreferrer') }]
+            : []),
           { separator: true },
           { label: 'Sign out', icon: 'log-out', onSelect: () => void signOut() },
         ]}

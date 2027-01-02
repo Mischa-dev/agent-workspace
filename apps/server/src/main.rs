@@ -73,6 +73,7 @@ async fn main() -> anyhow::Result<()> {
     // Each live connection holds an open file; see `open_files`.
     let open_files = agent_workspace_server::open_files::raise();
     agent_workspace_server::link_previews::set_server_switch(config.link_previews);
+    agent_workspace_server::link_previews::set_own_origins(&config);
     // The link that opens first-run setup with the code filled in. It reads
     // this process's data root and nothing else: no database, no migration.
     // The code goes to whoever ran the command, never to the log.
@@ -260,9 +261,14 @@ async fn main() -> anyhow::Result<()> {
                 .context("parse host-local bootstrap command")?;
             let password =
                 bootstrap::read_password_interactively().context("read administrator password")?;
-            let bootstrapped = bootstrap::bootstrap_admin(&pool, command, password)
-                .await
-                .context("bootstrap administrator")?;
+            let bootstrapped = bootstrap::bootstrap_admin_in_shape(
+                &pool,
+                command,
+                password,
+                Some(agent_workspace_server::packages::first::default_shape()?),
+            )
+            .await
+            .context("bootstrap administrator")?;
             println!("{}", serde_json::to_string_pretty(&bootstrapped)?);
             return Ok(());
         }

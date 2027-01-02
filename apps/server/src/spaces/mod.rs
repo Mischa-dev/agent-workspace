@@ -12,6 +12,7 @@
 //! - `ops`: the space operations (K4.7) over `manage`.
 //! - `members`: joining, leaving, adding and removing members (K4.8).
 //! - `personal`: each account's personal space, made on first use (K4.9).
+//! - `usual`: the accounts new projects start with (AWD-272).
 //! - `workspace`: the workspace's own space (find, make, join).
 
 pub mod access;
@@ -26,6 +27,7 @@ pub mod ops;
 pub mod personal;
 pub mod planning;
 pub mod shape;
+pub mod usual;
 pub mod workspace;
 
 /// Where DMs and groups live (K4.12): not a space but the reserved direct

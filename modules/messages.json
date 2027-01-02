@@ -1,14 +1,14 @@
 {
   "id": "messages",
   "name": "Messages",
-  "description": "Direct messages and group conversations with people and agents, with reactions, replies, scheduling and agents answering on their own.",
+  "description": "Direct messages and group conversations with people and agents, with reactions, replies, scheduling, agents answering on their own, and questions and approvals waiting for an answer.",
   "version": 1,
   "order": 20,
   "kind": "core",
   "switchable": true,
   "needs": [],
   "worksWith": ["agents", "inbox"],
-  "permissions": ["direct.start"],
+  "permissions": ["direct.start", "requests.raise", "requests.answer", "requests.answer_sensitive"],
   "tools": {
     "conversation_list": "query",
     "conversation_get": "describe",
@@ -60,14 +60,19 @@
     "reply_reason_get": "query",
     "reply_stop": "change",
     "reply_stop_all": "change",
-    "reply_retry": "change"
+    "reply_retry": "change",
+    "request_create": "create",
+    "request_respond": "change",
+    "request_cancel": "change",
+    "request_get": "describe",
+    "request_list": "query"
   },
   "routes": [
     "/api/v1/direct*",
     "/api/v1/conversations/*",
     "/api/v1/scheduled-messages*"
   ],
-  "events": { "emits": ["conversation.created", "conversation.updated", "conversation.archived", "conversation.member.removed", "conversation.member.added", "conversation.reply_requests_changed", "conversation.read", "message.created", "comment.created", "message.mentioned", "message.edited", "message.removed", "message.reactions_changed", "conversation.pins_changed", "message_draft.changed", "notification_keywords.changed", "sidebar.changed", "dm_rules.changed"], "listens": [] },
+  "events": { "emits": ["conversation.created", "conversation.updated", "conversation.archived", "conversation.member.removed", "conversation.member.added", "conversation.reply_requests_changed", "conversation.read", "message.created", "comment.created", "message.mentioned", "message.edited", "message.removed", "message.reacted", "message.reactions_changed", "conversation.pins_changed", "message_draft.changed", "notification_keywords.changed", "sidebar.changed", "dm_rules.changed", "request.raised", "request.answered", "request.cancelled", "request.expired"], "listens": [] },
   "notifications": [
     "mention",
     "conversation_message",
@@ -75,7 +80,9 @@
     "thread_reply",
     "keyword",
     "thing_comment",
-    "scheduled_send_failed"
+    "scheduled_send_failed",
+    "request_raised",
+    "request_answered"
   ],
   "search": ["messages"],
   "automations": { "triggers": ["message_posted", "comment_posted"], "actions": ["post_message"] },
@@ -96,7 +103,7 @@
   "web": { "folder": "direct" },
   "slots": {
     "pages": ["/messages", "/messages/new", "/messages/:conversationId", "/dm/:conversationId"],
-    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.live_answers", "talk.while_working", "talk.casual_groups", "talk.typing", "talk.alerts_offer", "thing.comments", "talk.sidebar_sections", "channel.details"],
+    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.live_answers", "talk.while_working", "talk.seen_by", "talk.casual_groups", "talk.typing", "talk.alerts_offer", "thing.comments", "talk.sidebar_sections", "channel.details"],
     "sidebar": ["rail.messages"],
     "home": [],
     "settings": [],

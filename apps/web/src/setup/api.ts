@@ -5,12 +5,11 @@ import type { SessionResponse } from '../auth/session'
 // exists, so they can't be operations; they are the setup page's three
 // hand-written calls, like sign-in's.
 
-/** One shape a new workspace can start in (a built-in workspace template). */
+/** One shape a new workspace can start in (Team first). */
 export type SetupShape = {
   id: string
   name: string
   description: string
-  whatItDoes: string[]
 }
 
 export type SetupStatus = {
