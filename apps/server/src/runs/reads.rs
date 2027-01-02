@@ -242,3 +242,64 @@ pub async fn working_for(
             .await?;
     Ok((rows, total))
 }
+
+/// A run as an agent's home lists it.
+#[derive(Clone, Debug, FromRow)]
+pub struct AgentRun {
+    pub id: Uuid,
+    pub title: String,
+    pub state: String,
+    pub status_line: Option<String>,
+    pub space_id: Option<Uuid>,
+    pub conversation_id: Option<Uuid>,
+    pub work_item_id: Option<Uuid>,
+    pub waiting_on_request_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// The runs `agent` is doing in `workspace` that `viewer` may see
+/// (`run_visible_to`): every unfinished one, then up to `recent` finished
+/// ones, newest first. For an agent's home.
+pub async fn for_agent_home(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    agent: Uuid,
+    viewer: Uuid,
+    reach: &crate::agent_home::Reach,
+    recent: i64,
+) -> Result<Vec<AgentRun>, AppError> {
+    Ok(sqlx::query_as::<_, AgentRun>(&format!(
+        r#"
+        (SELECT run.id, run.title, run.state, run.status_line, run.space_id,
+                run.conversation_id, run.work_item_id, run.waiting_on_request_id,
+                run.created_at, run.finished_at
+         FROM runs run
+         WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NULL
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
+         ORDER BY run.created_at DESC
+         LIMIT 50)
+        UNION ALL
+        (SELECT run.id, run.title, run.state, run.status_line, run.space_id,
+                run.conversation_id, run.work_item_id, run.waiting_on_request_id,
+                run.created_at, run.finished_at
+         FROM runs run
+         WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NOT NULL
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
+         ORDER BY run.finished_at DESC
+         LIMIT $4)
+        "#,
+        reach = crate::agent_home::Reach::condition("run.space_id", "run.conversation_id", 5),
+        requester = crate::runs::store::visible_to_requester("run.id", 8),
+    ))
+    .bind(workspace)
+    .bind(agent)
+    .bind(viewer)
+    .bind(recent.clamp(0, 50))
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
+    .bind(reach.requester)
+    .fetch_all(&mut **transaction)
+    .await?)
+}

@@ -20,6 +20,7 @@
           "sheets",
           "code",
           "runs",
+          "agent_home",
           "automations"
         ]
       }

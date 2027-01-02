@@ -1,5 +1,6 @@
 import type { Experience } from '../experience/layout'
 import type {
+  AgentHomeEntryRegistration,
   CaptureRegistration,
   ComposerExtraRegistration,
   MakerRegistration,
@@ -122,4 +123,9 @@ export function composerExtras(experience: Where, modules: readonly WebModule[] 
 /** What modules add to a space's make menu here, in order (M1.5). */
 export function makers(experience: Where, modules: readonly WebModule[] = WEB_MODULES): (MakerRegistration & { module: string })[] {
   return shown(experience, modules, (module) => module.makers)
+}
+
+/** What modules add to an agent's home here, in order. */
+export function agentHomeEntries(experience: Where, modules: readonly WebModule[] = WEB_MODULES): (AgentHomeEntryRegistration & { module: string })[] {
+  return shown(experience, modules, (module) => module.agentHome)
 }
