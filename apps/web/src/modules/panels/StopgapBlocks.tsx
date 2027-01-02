@@ -262,7 +262,7 @@ function Block({ block, errors, onAction }: { block: PanelBlock; errors: Record<
       const progress = typeof block.progress === 'number' ? block.progress : null
       return (
         <div className="aw-panel-status" data-part="panel-status">
-          <StatusChip dots tone={tone}>
+          <StatusChip dots={state === 'working'} tone={tone}>
             {text(block.label)}
           </StatusChip>
           {block.detail ? <p className="aw-panel-text aw-panel-text--muted">{text(block.detail)}</p> : null}

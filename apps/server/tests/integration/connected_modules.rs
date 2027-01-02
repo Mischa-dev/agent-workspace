@@ -688,6 +688,34 @@ async fn connect(world: &Workspace, app: &Shared, url: &str) -> Connected {
     }
 }
 
+/// Puts the app's own account in a space, as someone there would to let it
+/// read along: until then the app isn't told about the space.
+async fn let_in(world: &Workspace, module: &str, space: &str) {
+    let account: uuid::Uuid =
+        sqlx::query_scalar("SELECT account_id FROM module_apps WHERE module_id = $1::uuid")
+            .bind(module)
+            .fetch_one(world.pool())
+            .await
+            .expect("the app's account");
+    let (status, added) = world
+        .owner
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "space_member_add",
+            json!({"spaceId": space, "account": account, "role": "member"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+}
+
+/// The last thing the app was asked.
+fn last_call(app: &Shared) -> Value {
+    let app = app.lock().expect("app");
+    serde_json::from_str(&app.calls.last().expect("a call").1).expect("its body")
+}
+
 /// An event the app sends in, signed with `secret` at `timestamp`.
 async fn send_event(
     world: &Workspace,
@@ -995,8 +1023,9 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     let connected = connect(&world, &app, &format!("{origin}/manifest.json")).await;
     let helper = &world.agents["helper"];
     let work = world.project("WORK");
+    let_in(&world, &connected.module, work).await;
 
-    // A space's tab lists the panel, as a layout part of its own.
+    // A space's tab lists the panel.
     let listed = tool(
         &world,
         "helper",
@@ -1129,6 +1158,230 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     world.finish().await;
 }
 
+/// AWD-390: an app's own settings are for whoever may manage modules. Anyone
+/// else isn't shown the panel, and opening it, pressing in it or finishing a
+/// frame it opened is refused before the app hears of it.
+#[tokio::test]
+async fn an_apps_own_settings_are_only_for_who_manages_modules() {
+    let app = test_app().await;
+    let origin = app.lock().expect("app").origin.clone();
+    {
+        let mut app = app.lock().expect("app");
+        app.manifest["frameOrigins"] = json!([origin]);
+        app.manifest["panels"].as_array_mut().expect("panels").push(
+            json!({"id": "setup", "slot": "settings.module", "title": "Builds settings",
+                       "entry": "panels/builds"}),
+        );
+    }
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .connected_app("desk")
+        .person("lena", "member")
+        .person("mara", "admin")
+        .config("AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS", origin.clone())
+        .build("awd390_settings_panels")
+        .await
+    else {
+        return;
+    };
+    let connected = connect(&world, &app, &format!("{origin}/manifest.json")).await;
+    let work = world.project("WORK");
+    let op = async |who: &str, name: &str, input: Value| {
+        world.people[who]
+            .browser
+            .op_in(&world.app, world.organization, name, input)
+            .await
+            .1
+    };
+    let listed = |answer: &Value| {
+        answer["panels"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{answer}"))
+            .iter()
+            .map(|panel| panel["panel"].as_str().expect("panel").to_owned())
+            .collect::<Vec<_>>()
+    };
+    let setup = json!({"moduleId": connected.module, "panel": "setup"});
+    let with = |more: Value| {
+        let mut input = setup.clone();
+        input
+            .as_object_mut()
+            .expect("input")
+            .extend(more.as_object().expect("more").clone());
+        input
+    };
+    let keys = with(json!({"action": {"id": "keys"}}));
+
+    let now_a = async |role: &str| {
+        sqlx::query(
+            "UPDATE organization_memberships SET role = $3, role_explicit = true \
+             WHERE organization_id = $1 AND actor_id = $2",
+        )
+        .bind(world.organization)
+        .bind(world.people["mara"].actor)
+        .bind(role)
+        .execute(world.pool())
+        .await
+        .expect("a workspace role");
+    };
+
+    // Running a project isn't managing the workspace's modules.
+    let all = op("mara", "module_panel_list", json!({"spaceId": work})).await;
+    assert_eq!(listed(&all), ["builds"]);
+    let refused = op("mara", "module_panel_get", setup.clone()).await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+
+    // Whoever manages modules sees it, opens it and presses in it.
+    now_a("admin").await;
+    let all = op("mara", "module_panel_list", json!({})).await;
+    assert_eq!(listed(&all), ["builds", "setup"]);
+    let opened = op("mara", "module_panel_get", setup.clone()).await;
+    assert_eq!(opened["answer"]["kind"], "panel", "{opened}");
+    assert_eq!(last_call(&app)["context"]["slot"], "settings.module");
+    let framed = op("mara", "module_panel_press", keys.clone()).await;
+    assert_eq!(framed["answer"]["kind"], "frame", "{framed}");
+    let launch = framed["answer"]["launchId"].clone();
+
+    // A plain member isn't shown it, in a space or out of one, and sees the
+    // app's other panels as before.
+    for input in [json!({}), json!({"spaceId": work})] {
+        let all = op("lena", "module_panel_list", input).await;
+        assert_eq!(listed(&all), ["builds"]);
+    }
+    let none = op(
+        "lena",
+        "module_panel_list",
+        json!({"slot": "settings.module"}),
+    )
+    .await;
+    assert_eq!(listed(&none), Vec::<String>::new());
+
+    // Nor may they ask for it by name, and the app hears nothing.
+    let heard = app.lock().expect("app").calls.len();
+    for (name, input) in [
+        ("module_panel_get", setup.clone()),
+        ("module_panel_get", with(json!({"spaceId": work}))),
+        ("module_panel_press", keys),
+    ] {
+        let refused = op("lena", name, input).await;
+        assert_eq!(refused["outcome"], "permission_denied", "{name}: {refused}");
+    }
+    assert_eq!(app.lock().expect("app").calls.len(), heard);
+
+    // Someone who stopped managing modules can't finish the frame they had
+    // open either.
+    sqlx::query(
+        "UPDATE module_frame_launches SET opened_at = now(), redeemed_at = now() \
+         WHERE id = $1::uuid",
+    )
+    .bind(launch.as_str().expect("launch"))
+    .execute(world.pool())
+    .await
+    .expect("opened and redeemed");
+    now_a("member").await;
+    let refused = op(
+        "mara",
+        "module_frame_check",
+        json!({"launchId": launch, "ref": "saved-1"}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    assert_eq!(app.lock().expect("app").calls.len(), heard);
+    world.finish().await;
+}
+
+/// AWD-390: opening an app's tab in a private project doesn't let the app
+/// in. Until its own account can read the project, the app isn't told its
+/// name or its id, neither when a panel is asked for or pressed in nor when
+/// a frame's token is redeemed.
+#[tokio::test]
+async fn an_app_isnt_told_of_a_space_its_own_account_cant_read() {
+    let app = test_app().await;
+    let origin = app.lock().expect("app").origin.clone();
+    app.lock().expect("app").manifest["frameOrigins"] = json!([origin]);
+    let Some(world) = WorldBuilder::default()
+        .project("QUIET")
+        .connected_app("desk")
+        .person("lena", "member")
+        .config("AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS", origin.clone())
+        .build("awd390_private_space")
+        .await
+    else {
+        return;
+    };
+    let connected = connect(&world, &app, &format!("{origin}/manifest.json")).await;
+    let quiet = world.project("QUIET").to_owned();
+    sqlx::query(
+        "UPDATE projects SET name = 'Quokka merger', visibility = 'members' WHERE id = $1::uuid",
+    )
+    .bind(&quiet)
+    .execute(world.pool())
+    .await
+    .expect("a private project");
+    let lena = &world.people["lena"];
+    let ask = async |name: &str, more: Value| {
+        let mut input = json!({"moduleId": connected.module, "panel": "builds", "spaceId": quiet});
+        input
+            .as_object_mut()
+            .expect("input")
+            .extend(more.as_object().expect("more").clone());
+        let (status, answer) = lena
+            .browser
+            .op_in(&world.app, world.organization, name, input)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name}: {answer}");
+        answer["answer"].clone()
+    };
+    // What the app learns from redeeming the token of a frame it opens.
+    let redeemed = async || {
+        let frame = ask("module_panel_press", json!({"action": {"id": "keys"}})).await;
+        let address = frame["address"].as_str().expect("address").to_owned();
+        let (status, _, page) = raw(
+            &world,
+            lena.browser.request("GET", &address, None, Value::Null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let token = page
+            .split("aw_launch=")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("token");
+        let (status, told) = redeem(&world, &connected.module, &connected.inbound, token).await;
+        assert_eq!(status, StatusCode::OK, "{told}");
+        told
+    };
+    let untold = |what: &str, told: &Value| {
+        assert!(told["space"].is_null(), "{what}: {told}");
+        let text = told.to_string();
+        assert!(!text.contains(&quiet), "{what}: {told}");
+        assert!(!text.contains("Quokka"), "{what}: {told}");
+        // It still learns who it draws for.
+        assert_eq!(told["viewer"]["account"], lena.actor.to_string(), "{what}");
+    };
+
+    // The viewer gets the panel all the same.
+    assert_eq!(ask("module_panel_get", json!({})).await["kind"], "panel");
+    untold("opening", &last_call(&app));
+    ask(
+        "module_panel_press",
+        json!({"action": {"id": "start", "values": {"branch": "main"}}}),
+    )
+    .await;
+    untold("pressing", &last_call(&app));
+    untold("redeeming", &redeemed().await);
+
+    // Once it is let in, it is told.
+    let_in(&world, &connected.module, &quiet).await;
+    ask("module_panel_get", json!({})).await;
+    assert_eq!(
+        last_call(&app)["space"],
+        json!({"id": quiet, "name": "Quokka merger"})
+    );
+    assert_eq!(redeemed().await["space"], json!({"id": quiet}));
+    world.finish().await;
+}
+
 /// A raw response: status, headers and text.
 async fn raw(world: &Workspace, request: Request<Body>) -> (StatusCode, HeaderMap, String) {
     use tower::ServiceExt;
@@ -1188,6 +1441,7 @@ async fn a_framed_panel_opens_once_for_its_viewer_and_finishes_with_the_apps_res
     };
     let connected = connect(&world, &app, &format!("{origin}/manifest.json")).await;
     let work = world.project("WORK").to_owned();
+    let_in(&world, &connected.module, &work).await;
     let lena = &world.people["lena"];
     let op = |name: &str| format!("/api/v2/w/{}/ops/{name}", world.organization);
     let press = |action: &str, key: &str| {
