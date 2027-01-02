@@ -76,7 +76,7 @@ export function TurnedOffPage({ module, personal = false, scope = 'workspace', s
             <Button onClick={() => navigate(href('/home'))} variant="primary">
               Go to Home
             </Button>
-            {manages ? <ButtonLink to={here('/settings/workspace/modules')}>Turn modules on or off</ButtonLink> : null}
+            {manages ? <ButtonLink to={here('/settings/workspace/features')}>Turn features on or off</ButtonLink> : null}
           </>
         }
         icon="info"

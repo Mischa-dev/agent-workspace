@@ -8,7 +8,7 @@ import { uuid, type RealtimeEnvelope } from './realtimeModel'
  * `space.modules_changed`: a space's own module switches changed (M1.2).
  * Refetches exactly what shows them: the project list (each space's
  * modules off), that space's layout (its sidebar and commands), and the
- * workspace's Settings › Modules. Answers whether the event was one.
+ * workspace's Settings › Features. Answers whether the event was one.
  */
 export function modulesChanged(queryClient: QueryClient, envelope: RealtimeEnvelope): boolean {
   if (envelope.type !== 'space.modules_changed') return false

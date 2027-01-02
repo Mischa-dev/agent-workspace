@@ -13,6 +13,10 @@ declare module 'virtual:modules/thing-owners' {
   const owners: Readonly<Partial<Record<string, string>>>
   export default owners
 }
+declare module 'virtual:modules/places' {
+  const places: Readonly<Partial<Record<string, string>>>
+  export default places
+}
 declare module 'virtual:modules/names' {
   const names: Readonly<Record<string, string>>
   export default names
