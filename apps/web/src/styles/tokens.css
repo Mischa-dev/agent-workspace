@@ -2,7 +2,8 @@
    Every color token is a theme slot the Appearance editor can override. */
 
 :root,
-[data-theme="indigo"] {
+[data-theme="indigo"],
+[data-theme="daylight"] {
   color-scheme: light;
   --brand-deep: oklch(0.255 0.075 280);
   --brand: oklch(0.56 0.19 277);
