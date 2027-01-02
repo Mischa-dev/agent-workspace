@@ -62,6 +62,7 @@
     }
   ],
   "web": { "folder": "conversations" },
+  "place": "area.chat",
   "slots": {
     "pages": [
       "/projects/:projectId/channels/:channelId",

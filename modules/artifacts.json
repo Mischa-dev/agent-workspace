@@ -49,6 +49,7 @@
   "links": [{ "kind": "about", "from": "artifact", "to": "sheet" }],
   "embeds": [],
   "web": { "folder": "artifacts" },
+  "place": "area.artifacts",
   "slots": {
     "pages": ["/projects/:projectId/artifacts/*"],
     "parts": ["area.artifacts"],

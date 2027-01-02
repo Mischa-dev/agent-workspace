@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -22,6 +23,13 @@ import type { TaskSave } from './useTaskSave'
 
 // Buttons inside the editor keep the text area focused, so pressing one never counts as leaving it.
 const keepFocus = (event: MouseEvent) => event.preventDefault()
+
+/** The element the page scrolls in around this one. */
+function scrollerOf(element: HTMLElement) {
+  let scroller = element.parentElement
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+  return scroller
+}
 
 /**
  * The description, rendered as Markdown. A click on it (not on a link), its
@@ -53,6 +61,7 @@ export function TaskDescription({
   const open = useRef(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const foot = useRef<HTMLDivElement>(null)
   const returnTo = useRef<HTMLButtonElement>(null)
   const selection = useRef<[number, number] | null>(null)
   const id = useId()
@@ -85,8 +94,13 @@ export function TaskDescription({
     open.current = editing
     const element = textarea.current
     if (!editing || !element) return
+    // Measuring collapses the text for a moment. The page is shorter then, and
+    // the browser moves it up to fit, so put it back where the person had it.
+    const scroller = scrollerOf(element)
+    const top = scroller?.scrollTop ?? 0
     element.style.height = 'auto'
     element.style.height = `${element.scrollHeight + 2}px`
+    if (scroller && scroller.scrollTop !== top) scroller.scrollTop = top
     if (focusOnOpen.current) {
       focusOnOpen.current = false
       element.focus({ preventScroll: true })
@@ -98,6 +112,32 @@ export function TaskDescription({
       selection.current = null
     }
   }, [draft, editing])
+
+  // On a narrow screen the tools wrap above Cancel and Save. The browser
+  // brings only the focused tool into view, and where the page then rests
+  // depends on what else the task shows, so Save could be left under the
+  // tab bar. While focus is in that row, keep the whole row on screen:
+  // when focus arrives, and when the room around it changes (a rotation,
+  // the tab bar appearing, a keyboard). Never on a scroll: that is the
+  // person's own.
+  useEffect(() => {
+    const editor = wrapper.current
+    if (!editing || !editor) return
+    const reveal = () => {
+      const row = foot.current
+      if (row?.contains(document.activeElement)) row.scrollIntoView?.({ block: 'nearest' })
+    }
+    editor.addEventListener('focusin', reveal)
+    window.addEventListener('resize', reveal)
+    const scroller = scrollerOf(editor)
+    const observer = scroller && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reveal) : null
+    if (scroller) observer?.observe(scroller)
+    return () => {
+      editor.removeEventListener('focusin', reveal)
+      window.removeEventListener('resize', reveal)
+      observer?.disconnect()
+    }
+  }, [editing])
 
   const close = (refocus: boolean) => {
     setEditing(false)
@@ -145,6 +185,14 @@ export function TaskDescription({
     if (!inserted || element.value !== next) setDraft(next)
     if (inserted && element.value === next) element.setSelectionRange(edit.selectStart, edit.selectEnd)
     else selection.current = [edit.selectStart, edit.selectEnd]
+  }
+
+  // A pressed tool leaves focus in the text, so the row's own focus handling
+  // never runs: bring Save back into view once the edit has been laid out.
+  // A shortcut doesn't, since the person is looking at the text.
+  const formatFromTools = (action: FormatAction) => {
+    format(action)
+    window.requestAnimationFrame(() => foot.current?.scrollIntoView?.({ block: 'nearest' }))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -271,8 +319,8 @@ export function TaskDescription({
               Someone else just changed the description. Saving asks which version to keep.
             </p>
           ) : null}
-          <div className="aw-taskdesc__foot">
-            <MarkdownToolbar controls={id} onFormat={format} />
+          <div className="aw-taskdesc__foot" ref={foot}>
+            <MarkdownToolbar controls={id} onFormat={formatFromTools} />
             {stopped ? null : (
               <span className="aw-taskdesc__actions">
                 <Button onClick={cancel} onMouseDown={keepFocus} size="sm" variant="ghost">

@@ -114,8 +114,8 @@ connection can call one of those instead of sending signed posts. Set
 - `connection_test` makes a real call carrying a `ping`, so whatever the
   address starts, starts once. `connection_secret_rotate` doesn't apply:
   give a new `startCall.secret`.
-- [`claude-code-projects.md`](claude-code-projects.md) is one setup built
-  on it.
+- [`claude-code-projects.md`](claude-code-projects.md) and
+  [`grok-bot.md`](grok-bot.md) are setups built on it.
 
 ### When an agent is asked
 

@@ -39,8 +39,10 @@ import {
   formatShortcut,
   type IconGlyph,
   type IconName,
+  type MenuEntry,
 } from '../ui'
 import { applyEdit, formatEdit, type FormatAction } from '../ui/markdown/editing'
+import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { useTextareaHeight } from '../ui/useTextareaHeight'
 import {
   activeTrigger,
@@ -67,6 +69,8 @@ import type {
   ReplyTarget,
 } from './types'
 import { ReplyingTo } from './ReplyQuote'
+import { SendModesBar } from './SendModes'
+import { SEND_MODES, type SendModes } from './sendModesModel'
 import { Bold, Code, Italic, Paperclip, SquareCode, TextQuote, Type } from '../files/icons'
 import { useDraftSync } from './draftSync'
 import { useToastOffset } from './toastOffset'
@@ -78,6 +82,7 @@ import { shownStatus, useStatuses } from '../status/api'
 import { StatusText } from '../status/StatusText'
 import { useLiveControls } from '../realtime/realtimeContext'
 import '../styles/conversation.css'
+import './composerRow.css'
 
 type StructuredComposerProps = {
   disabled?: boolean
@@ -93,6 +98,8 @@ type StructuredComposerProps = {
   submitLabel?: string
   /** With an agent at work: how what is written here reaches it. */
   whileWorking?: ComposerSubmission['whileWorking']
+  /** The choice behind `whileWorking`: above the box, or in its + menu on a phone. */
+  modes?: SendModes
   /** Controls above the text box, such as the thread's Message/Run switch. */
   toolbar?: ReactNode
   /** The message this one replies to, shown above the box and sent with it. */
@@ -244,6 +251,7 @@ function ComposerBox({
   searchActors,
   searchWorkItems,
   submitLabel = 'Send message',
+  modes,
   toolbar,
   whileWorking,
   replyTo = null,
@@ -267,6 +275,7 @@ function ComposerBox({
   onEditLast,
   focusOnOpen = false,
 }: StructuredComposerProps) {
+  const phone = usePhoneWidth()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const attachInput = useCallback((input: HTMLTextAreaElement | null) => {
     textareaRef.current = input
@@ -930,6 +939,48 @@ function ComposerBox({
   }
 
   const remaining = MAX_MESSAGE_SCALAR_VALUES - scalarValues
+  const cantSchedule =
+    uploads.items.length > 0 || links.length > 0 ? 'Attachments can’t be scheduled yet' : replyTo ? 'Replies can’t be scheduled yet' : null
+  const scheduleOff = !canSend || busy || cantSchedule !== null || Boolean(matchSlashCommand(text, commands))
+  const scheduleItems: MenuEntry[] = [
+    { heading: 'Send later' },
+    ...whenChoices().map((choice) => ({
+      label: choice.label,
+      icon: 'clock' as const,
+      // The time is worked out when it's picked, not when the menu was drawn.
+      onSelect: () =>
+        void schedule(whenChoices().find((now) => now.id === choice.id)?.at ?? choice.at).catch((reason: unknown) =>
+          showNote(`Not scheduled. ${sentence(describeError(reason).message)}`),
+        ),
+    })),
+    { label: 'Custom time…', icon: 'clock' as const, onSelect: () => setCustomSchedule(true) },
+  ]
+  // A conversation's own box on a phone: everything but the words and Send is behind +.
+  const row = phone && Boolean(draftKey) && !onCancel
+  const mode = modes?.value === 'steer' ? undefined : SEND_MODES.find((choice) => choice.value === modes?.value)
+  const moreItems: MenuEntry[] = [
+    ...(modes ? [{ heading: `While ${modes.who} ${modes.several ? 'work' : 'works'}` }, ...SEND_MODES.map((choice) => ({ label: choice.label, checked: choice.value === modes.value, onSelect: () => modes.onChange(choice.value) })), { separator: true as const }] : []),
+    ...(upload ? [{ label: 'Upload files…', icon: Paperclip, onSelect: () => fileInputRef.current?.click() }] : []),
+    ...(attachLinks ? [{ label: 'Add a link…', icon: 'link' as const, onSelect: () => setAddingLink(true) }] : []),
+    { label: 'Mention someone', icon: 'at-sign', onSelect: () => insertTrigger('@') },
+    ...(searchWorkItems ? [{ label: 'Reference a task', icon: 'work' as const, onSelect: () => insertTrigger('#') }] : []),
+    { label: formatting ? 'Hide formatting' : 'Formatting', icon: Type, onSelect: () => setFormatting((shown) => !shown) },
+    ...(onSchedule && !scheduleOff ? [{ separator: true as const }, ...scheduleItems] : []),
+  ]
+  const fileInput = upload ? (
+    <input
+      aria-label="Choose files to attach"
+      className="visually-hidden"
+      multiple
+      onChange={(event) => {
+        if (event.target.files) attach(event.target.files)
+        event.target.value = ''
+      }}
+      ref={fileInputRef}
+      tabIndex={-1}
+      type="file"
+    />
+  ) : null
 
   return (
     <>
@@ -968,9 +1019,22 @@ function ComposerBox({
           </div>
         </div>
       ) : null}
-      {toolbar ? <div className="aw-composer__toolbar">{toolbar}</div> : null}
+      {toolbar || (modes && !row) ? (
+        <div className="aw-composer__toolbar">
+          {toolbar}
+          {modes && !row ? <SendModesBar modes={modes} /> : null}
+        </div>
+      ) : null}
+      {row && modes && mode ? (
+        // Chosen behind the +, so it says so here, and one tap takes it back.
+        <div className="aw-composer__toolbar">
+          <Button icon="x" onClick={() => modes.onChange('steer')} size="sm" variant="ghost">
+            {mode.label}
+          </Button>
+        </div>
+      ) : null}
       {replyTo && onReplyChange ? <ReplyingTo onCancel={() => onReplyChange(null)} target={replyTo} /> : null}
-      <div className={`aw-composer${busy ? ' is-busy' : ''}${dragging ? ' is-dropping' : ''}`}>
+      <div className={`aw-composer${row ? ' aw-composer--row' : ''}${busy ? ' is-busy' : ''}${dragging ? ' is-dropping' : ''}`}>
         {dragging ? (
           <div aria-hidden="true" className="aw-composer__drop">
             <Icon name={Paperclip} />
@@ -1120,49 +1184,47 @@ function ComposerBox({
         ) : null}
         <div className="aw-composer__bar">
           <div className="aw-composer__tools">
-            {attachLinks && !upload ? (
-              <IconButton disabled={disabled || busy} icon="link" label="Add a link" onClick={() => setAddingLink(true)} size="sm" />
-            ) : null}
-            {upload ? (
+            {row ? (
               <>
-                {attachLinks ? (
-                  <Menu
-                    items={[
-                      { label: 'Upload files…', icon: Paperclip, onSelect: () => fileInputRef.current?.click() },
-                      { label: 'Link…', icon: 'link', onSelect: () => setAddingLink(true) },
-                    ]}
-                    label="Attach"
-                    trigger={<IconButton disabled={disabled || busy} icon={Paperclip} label="Attach" size="sm" />}
-                  />
-                ) : (
-                  <IconButton disabled={disabled || busy} icon={Paperclip} label="Attach files" onClick={() => fileInputRef.current?.click()} size="sm" />
-                )}
-                <input
-                  aria-label="Choose files to attach"
-                  className="visually-hidden"
-                  multiple
-                  onChange={(event) => {
-                    if (event.target.files) attach(event.target.files)
-                    event.target.value = ''
-                  }}
-                  ref={fileInputRef}
-                  tabIndex={-1}
-                  type="file"
+                <Menu items={moreItems} label="Add to your message" placement="top-start" trigger={<IconButton disabled={disabled || busy} icon="plus" label="Add to your message" />} />
+                {fileInput}
+              </>
+            ) : (
+              <>
+                {attachLinks && !upload ? (
+                  <IconButton disabled={disabled || busy} icon="link" label="Add a link" onClick={() => setAddingLink(true)} size="sm" />
+                ) : null}
+                {upload ? (
+                  <>
+                    {attachLinks ? (
+                      <Menu
+                        items={[
+                          { label: 'Upload files…', icon: Paperclip, onSelect: () => fileInputRef.current?.click() },
+                          { label: 'Link…', icon: 'link', onSelect: () => setAddingLink(true) },
+                        ]}
+                        label="Attach"
+                        trigger={<IconButton disabled={disabled || busy} icon={Paperclip} label="Attach" size="sm" />}
+                      />
+                    ) : (
+                      <IconButton disabled={disabled || busy} icon={Paperclip} label="Attach files" onClick={() => fileInputRef.current?.click()} size="sm" />
+                    )}
+                    {fileInput}
+                  </>
+                ) : null}
+                <IconButton disabled={disabled || busy} icon="at-sign" label="Mention someone" onClick={() => insertTrigger('@')} size="sm" />
+                {searchWorkItems ? (
+                  <IconButton disabled={disabled || busy} icon="work" label="Reference a task" onClick={() => insertTrigger('#')} size="sm" />
+                ) : null}
+                <IconButton
+                  disabled={disabled}
+                  icon={Type}
+                  label={formatting ? 'Hide formatting' : 'Formatting'}
+                  onClick={() => setFormatting((shown) => !shown)}
+                  pressed={formatting}
+                  size="sm"
                 />
               </>
-            ) : null}
-            <IconButton disabled={disabled || busy} icon="at-sign" label="Mention someone" onClick={() => insertTrigger('@')} size="sm" />
-            {searchWorkItems ? (
-              <IconButton disabled={disabled || busy} icon="work" label="Reference a task" onClick={() => insertTrigger('#')} size="sm" />
-            ) : null}
-            <IconButton
-              disabled={disabled}
-              icon={Type}
-              label={formatting ? 'Hide formatting' : 'Formatting'}
-              onClick={() => setFormatting((shown) => !shown)}
-              pressed={formatting}
-              size="sm"
-            />
+            )}
           </div>
           <div className="aw-composer__end">
             {remaining < MAX_MESSAGE_SCALAR_VALUES * 0.1 ? (
@@ -1176,37 +1238,12 @@ function ComposerBox({
                 Cancel
               </Button>
             ) : null}
-            {onSchedule ? (
+            {onSchedule && !row ? (
               <Menu
-                items={[
-                  { heading: 'Send later' },
-                  ...whenChoices().map((choice) => ({
-                    label: choice.label,
-                    icon: 'clock' as const,
-                    // The time is worked out when it's picked, not when the menu was drawn.
-                    onSelect: () =>
-                      void schedule(whenChoices().find((now) => now.id === choice.id)?.at ?? choice.at).catch((reason: unknown) =>
-                        showNote(`Not scheduled. ${sentence(describeError(reason).message)}`),
-                      ),
-                  })),
-                  { label: 'Custom time…', icon: 'clock' as const, onSelect: () => setCustomSchedule(true) },
-                ]}
+                items={scheduleItems}
                 label="Schedule message"
                 placement="bottom-end"
-                trigger={
-                  <IconButton
-                    disabled={!canSend || busy || uploads.items.length > 0 || links.length > 0 || Boolean(replyTo) || Boolean(matchSlashCommand(text, commands))}
-                    icon="clock"
-                    label={
-                      uploads.items.length > 0 || links.length > 0
-                        ? 'Attachments can’t be scheduled yet'
-                        : replyTo
-                          ? 'Replies can’t be scheduled yet'
-                          : 'Schedule message'
-                    }
-                    size="sm"
-                  />
-                }
+                trigger={<IconButton disabled={scheduleOff} icon="clock" label={cantSchedule ?? 'Schedule message'} size="sm" />}
               />
             ) : null}
             <button aria-label={submitLabel} className="aw-composer__send" disabled={!canSend || scheduling || (keepDraftWhileSaving && busy)} type="submit">

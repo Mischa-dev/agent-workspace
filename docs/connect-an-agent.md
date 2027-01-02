@@ -73,6 +73,8 @@ in TypeScript and Python.
   the runner answers.
 - [Public API](public-api.md), "Start calls": waking a session in another
   product.
+- [A Grok Bot](grok-bot.md): **Add an agent** walks you through it, its
+  start call included.
 
 ## 4. The server starts the agent
 

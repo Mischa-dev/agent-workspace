@@ -30,7 +30,7 @@ import { PanelHost } from '../../modules/panels/PanelHost'
 import { useModulePanels, type PanelEntry } from '../../modules/panels/usePanels'
 import './modules.css'
 
-// M1.12: Settings › Modules › Installed › Connected. Outside apps installed
+// M1.12: Settings › Features › Add-ons › Connected. Outside apps installed
 // as modules from their manifest's address: see what one asks for before it
 // is connected, approve a manifest that asks for more, check one again, and
 // disconnect it. Agents do the same through the connected_module_* tools.

@@ -18,6 +18,7 @@ use crate::{
     error::AppError,
     idempotency::IdempotencyKey,
     ops::{Idempotency, OpCall, OpError, OpKind, Operation, Perm, Target, Targeted, refs::IdRef},
+    replies,
 };
 
 /// What the person adding it says when they don't choose their own words.
@@ -206,6 +207,31 @@ impl Operation for AgentHelloAsk {
         .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
+        // A new ask wakes nobody while an earlier one here waits unread. This
+        // one is asked to find out whether waking it works, often after
+        // changing how, so it always does.
+        let untold = sqlx::query_as::<_, (Uuid, Uuid)>(
+            "SELECT id, COALESCE(project_id, direct_scope_id()) FROM reply_requests \
+             WHERE message_id = $1 AND agent_actor_id = $2 \
+               AND status = 'pending' AND woken_at IS NULL \
+             FOR UPDATE",
+        )
+        .bind(message_id)
+        .bind(agent)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        if let Some((request, scope)) = untold {
+            replies::wake(
+                tx,
+                scope,
+                conversation_id,
+                agent,
+                request,
+                replies::Wakeup::Requested,
+            )
+            .await?;
+        }
         Ok(AgentHelloView {
             agent,
             conversation_id,
