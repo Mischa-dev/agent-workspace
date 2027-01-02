@@ -9,7 +9,14 @@ vi.mock('../../api/ops', async (original) => ({
   ...(await original<typeof import('../../api/ops')>()),
   callOp: (name: string, input: unknown, options: unknown) => callOp(name, input, options),
 }))
-vi.mock('../../experience/api', () => ({ refreshLayouts: () => Promise.resolve() }))
+const saved = vi.fn()
+const layoutNow = { layout: null, savedPresets: [], version: 3, capabilities: { manageWorkspace: true } }
+vi.mock('../../experience/api', () => ({
+  refreshLayouts: () => Promise.resolve(),
+  useWorkspaceLayout: () => ({ data: layoutNow }),
+  readWorkspaceLayout: () => Promise.resolve(layoutNow),
+  writeWorkspaceLayout: (...args: unknown[]) => Promise.resolve(saved(...args)),
+}))
 
 const manifest = {
   name: 'Helpdesk',
@@ -59,6 +66,8 @@ describe('ConnectedModules', () => {
         case 'connected_module_install':
           if (!options.preview) connected = true
           return installed
+        case 'module_panel_list':
+          return { panels: [] }
         default:
           return null
       }
@@ -86,6 +95,16 @@ describe('ConnectedModules', () => {
       ),
     )
     expect(await screen.findByText('Helpdesk')).toBeInTheDocument()
+  })
+
+  it('offers to show an app’s tabs and cards, which start off', async () => {
+    const draws = { ...installed, panels: [{ id: 'now', slot: 'space.tab', title: 'Now' }] }
+    callOp.mockImplementation(async (name: string) => (name === 'connected_module_list' ? { modules: [draws] } : name === 'module_panel_list' ? { panels: [] } : null))
+    renderPiece(<ConnectedModules workspaceId="w1" />)
+    const shown = await screen.findByLabelText('Show tabs and cards from connected apps')
+    expect(shown).not.toBeChecked()
+    fireEvent.click(shown)
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('w1', { preset: 'software_team', changes: { 'workspace.app_panels': true } }, 3))
   })
 
   it('offers a review where an app’s new manifest asks for more, keeping what was declined off', async () => {

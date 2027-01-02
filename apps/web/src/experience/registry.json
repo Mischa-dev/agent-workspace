@@ -764,6 +764,13 @@
       "default": true
     },
     {
+      "id": "workspace.app_panels",
+      "group": "workspace",
+      "label": "Panels from connected apps",
+      "description": "The tabs a connected app adds to each project's sidebar, and its cards on Home. Off until someone turns it on.",
+      "default": false
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",

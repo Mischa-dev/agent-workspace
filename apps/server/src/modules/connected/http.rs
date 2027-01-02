@@ -437,8 +437,7 @@ async fn redeem_frame(
                 ));
             };
             let redeemed =
-                super::frames::redeem(&mut transaction, workspace, module_id, &request.token)
-                    .await?;
+                super::frames::redeem(&mut transaction, &row, &request.token).await?;
             transaction.commit().await?;
             Ok(match redeemed {
                 Some(redeemed) => (

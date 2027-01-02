@@ -13909,7 +13909,7 @@
             "type": "string"
           },
           "part": {
-            "description": "Its layout part, `panel.<module key>.<panel>`, which layouts and\nroles hide like any other part.",
+            "description": "A name for it that stays the same: `panel.<module key>.<panel>`. It\nisn't a layout part, so a layout can't hide this panel alone: tabs and\nHome cards are all shown or hidden with `workspace.app_panels`.",
             "type": "string"
           },
           "slot": {
@@ -139460,7 +139460,7 @@
     },
     "/api/v2/w/{workspace}/ops/module_panel_list": {
       "post": {
-        "description": "List the panels the outside apps connected here draw, for one slot (a space's tab, a thing's side, the home page, settings) or every slot.",
+        "description": "List the panels the outside apps connected here draw, for one slot (a space's tab, a thing's side, the home page, settings) or every slot. An app's own settings are listed for whoever may manage modules.",
         "operationId": "module_panel_list",
         "parameters": [
           {

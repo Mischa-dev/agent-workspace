@@ -1930,15 +1930,28 @@ mod tests {
 
     #[test]
     fn software_team_shows_everything_and_nothing_chosen_does_too() {
+        // Parts that are off until someone turns them on, by name: a new one
+        // is a choice, never a slip.
+        let off = registry()
+            .parts
+            .iter()
+            .filter(|part| !part.default)
+            .map(|part| part.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(off, ["workspace.app_panels"]);
         let everything = Shape::everything();
-        assert_eq!(everything.visible.len(), registry().parts.len());
+        assert_eq!(everything.visible.len() + off.len(), registry().parts.len());
         let software = builtin("software_team")
             .map(Shape::builtin)
             .expect("software_team");
         assert_eq!(software.visible, everything.visible);
         let effective = effective(&inputs(&[], &[]));
         assert_eq!(effective.source, LayoutSource::Default);
-        assert!(effective.hidden.is_empty() && effective.preset.is_none());
+        assert!(effective.hidden == off && effective.preset.is_none());
+        // Turned on in a layout, it shows.
+        let mut on = Layout::preset("software_team");
+        on.changes.insert(off[0].to_owned(), true);
+        assert!(Shape::layout(&on, &[]).shows(off[0]));
     }
 
     /// The layout new workspaces start with hides details, never a module's
@@ -2073,11 +2086,14 @@ mod tests {
         assert_eq!(effective.words["page"].one, "note");
         let preset = effective.preset.expect("preset");
         assert!(!preset.built_in && preset.removed && preset.name == "Chores");
-        // Another workspace's preset isn't among `saved`: everything shows.
+        // Another workspace's preset isn't among `saved`: it's as if none was chosen.
         let elsewhere = Layout::preset(Uuid::now_v7().to_string());
         let mut chosen = inputs(&[], &[]);
         chosen.project = Some(&elsewhere);
-        assert!(super::effective(&chosen).hidden.is_empty());
+        assert_eq!(
+            super::effective(&chosen).hidden,
+            super::effective(&inputs(&[], &[])).hidden
+        );
     }
 
     #[test]
