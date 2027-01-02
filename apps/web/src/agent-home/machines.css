@@ -19,7 +19,7 @@
 
 .aw-machine__head h2 {
   margin: 0;
-  font: var(--t-ui-strong);
+  font: var(--t-title);
   color: var(--content-fg);
 }
 
