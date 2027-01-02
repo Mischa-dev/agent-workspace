@@ -18,7 +18,7 @@ struct SignInScreen: View {
                         .foregroundStyle(.tint)
                         .accessibilityHidden(true)
                     Text("Agent Workspace").font(.title.bold())
-                    Text("Sign in to your own server.").foregroundStyle(.secondary)
+                    Text("Sign in to your own server.").foregroundStyle(.quiet)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical)

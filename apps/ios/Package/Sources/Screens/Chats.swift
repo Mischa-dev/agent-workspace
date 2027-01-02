@@ -13,11 +13,11 @@ struct ChatsScreen: View {
         Split(hint: "Choose a chat") { chosen in
             List(selection: chosen) {
                 ForEach(sections, id: \.title) { section in
-                    Section(section.title) {
+                    Section {
                         ForEach(section.chats) { chat in
                             NavigationLink(value: Place.conversation(chat.id)) { ChatRow(chat: chat) }
                         }
-                    }
+                    } header: { Heading(section.title) }
                 }
             }
             .overlay { Status(query: chats, isEmpty: sections.isEmpty, empty: onlyUnread ? "All caught up" : "No chats yet", image: "bubble.left") }
@@ -55,19 +55,19 @@ private struct ChatRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: image).foregroundStyle(.secondary).frame(width: 20).accessibilityHidden(true)
+            Image(systemName: image).foregroundStyle(.quiet).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(chat.name).fontWeight(isUnread ? .semibold : .regular).lineLimit(1)
+                    Text(chat.name).foregroundStyle(Color.primary).fontWeight(isUnread ? .semibold : .regular).lineLimit(1)
                     Spacer(minLength: 4)
                     if let at = chat.lastMessage.flatMap({ moment($0.at) }) {
                         Text(at, format: Calendar.current.isDateInToday(at) ? .dateTime.hour().minute() : .dateTime.month().day())
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.quiet)
                     }
                 }
                 if let last = chat.lastMessage {
-                    Text(last.removed == true ? "Message deleted" : "\(last.author): \(last.text)")
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(last.removed == true ? "Message deleted" : "\(name(last.author)): \(Words(last.text).plain)")
+                        .font(.subheadline).foregroundStyle(.quiet).lineLimit(2)
                 }
             }
             if isUnread {

@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 use super::support::{
-    app::{Browser, app, login, send},
+    app::{Browser, login, send},
     world::WorldBuilder,
 };
 

@@ -34,11 +34,18 @@ import Testing
         #expect(text.runs.contains { $0.link?.absoluteString == "https://example.com" })
     }
 
+    @Test func aLineInAList() {
+        #expect(Words("Bring the **peas**\n\n- and string").plain == "Bring the peas and string")
+        #expect(name("Riley Park (@riley)") == "Riley Park")
+        #expect(name("Riley (at home)") == "Riley (at home)")
+    }
+
     @Test func nothingIsNothing() { #expect(Words("").blocks.isEmpty) }
 
     @Test func momentsAsTheServerWritesThem() {
         #expect(moment("2027-01-02T08:24:20.215366Z") != nil)
         #expect(moment("2027-01-02T08:24:20Z") != nil)
+        #expect(moment("2027-01-02 08:24:20.215366+00") == moment("2027-01-02T08:24:20.215366Z"))
         #expect(moment("yesterday") == nil)
     }
 }

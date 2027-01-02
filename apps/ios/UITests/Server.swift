@@ -21,14 +21,26 @@ struct Server: Decodable {
         return server
     }()
 
-    /// Runs an operation in a browser's session of its own.
-    @discardableResult
-    func run(_ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+    /// A browser's session of its own. Kept: the server limits how often
+    /// someone signs in.
+    private static var session: URLSession?
+    private static var workspace = ""
+
+    private func signIn() async throws -> URLSession {
+        if let session = Self.session { return session }
         let session = URLSession(configuration: .ephemeral)
         _ = try await send("api/v1/auth/login", ["loginName": login, "password": password], in: session)
         let me = try await send("api/v1/auth/session", nil, in: session)
-        let workspace = (me["organizations"] as? [[String: Any]])?.first?["id"] as? String ?? ""
-        let answer = try await send("api/v2/w/\(workspace)/ops/\(name)", arguments, in: session)
+        Self.workspace = (me["organizations"] as? [[String: Any]])?.first?["id"] as? String ?? ""
+        Self.session = session
+        return session
+    }
+
+    /// Runs an operation as that other device.
+    @discardableResult
+    func run(_ name: String, _ arguments: [String: Any]) async throws -> [String: Any] {
+        let session = try await signIn()
+        let answer = try await send("api/v2/w/\(Self.workspace)/ops/\(name)", arguments, in: session)
         return answer["value"] as? [String: Any] ?? [:]
     }
 

@@ -30,7 +30,7 @@ struct ConversationScreen: View {
                     MessageRow(message: message, react: react, reply: { replyingTo = message }, openThread: openThread)
                 }
                 ForEach(waiting) { OutboxRow(item: $0) }
-                if let activity { Text(activity).font(.footnote).foregroundStyle(.secondary) }
+                if let activity { Text(activity).font(.footnote).foregroundStyle(.quiet) }
             }
             .padding()
             .frame(maxWidth: 760)
@@ -77,7 +77,7 @@ struct ConversationScreen: View {
 
     private var activity: String? {
         guard let activity = session.live.activity[id.lowercased()], activity.actorId != session.me?.user?.actorId else { return nil }
-        let name = messages.last { $0.authorId == activity.actorId }?.author ?? "Someone"
+        let name = messages.last { $0.authorId == activity.actorId }.map { name($0.author) } ?? "Someone"
         return activity.isWorking ? "\(name) is working on an answer…" : "\(name) is typing…"
     }
 
@@ -129,19 +129,19 @@ private struct MessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(message.author).font(.subheadline.bold())
+                Text(name(message.author)).font(.subheadline.bold())
                 if let at = moment(message.at) {
                     Text(at, format: Calendar.current.isDateInToday(at) ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute())
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.quiet)
                 }
-                if message.editedAt != nil { Text("Edited").font(.caption).foregroundStyle(.secondary) }
+                if message.editedAt != nil { Text("Edited").font(.caption).foregroundStyle(.quiet) }
             }
             if message.removed == true {
-                Text("Message deleted").italic().foregroundStyle(.secondary)
+                Text("Message deleted").italic().foregroundStyle(.quiet)
             } else {
                 if let quote = message.replyTo {
-                    Text("\(quote.author ?? "Someone"): \(quote.text ?? "Message deleted")")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    Text("\(name(quote.author ?? "Someone")): \(quote.text.map { Words($0).plain } ?? "Message deleted")")
+                        .font(.footnote).foregroundStyle(.quiet).lineLimit(2)
                         .padding(.leading, 8)
                         .overlay(alignment: .leading) { Rectangle().fill(.tertiary).frame(width: 2) }
                 }
@@ -207,7 +207,7 @@ struct OutboxRow: View {
                 .buttonStyle(.bordered).controlSize(.small)
             } else if item.messageId == nil {
                 Label(session.live.state == .connected ? "Sending…" : "Waiting for a connection", systemImage: "clock")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(.quiet)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -54,12 +54,12 @@ private struct TaskRows: View {
     var body: some View {
         List(selection: $chosen) {
             ForEach(groups, id: \.status) { group in
-                Section(group.status) {
+                Section {
                     ForEach(group.tasks) { task in NavigationLink(value: Place.task(task.id)) { TaskRow(task: task) } }
-                }
+                } header: { Heading(group.status) }
             }
             if let answer = tasks.answer, answer.total > answer.tasks.count {
-                Text("Showing \(answer.tasks.count) of \(answer.total). Search finds the rest.").font(.footnote).foregroundStyle(.secondary)
+                Text("Showing \(answer.tasks.count) of \(answer.total). Search finds the rest.").font(.footnote).foregroundStyle(.quiet)
             }
         }
         .overlay { Status(query: tasks, isEmpty: groups.isEmpty, empty: "No open tasks", image: "checklist") }
@@ -82,17 +82,17 @@ private struct TaskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(task.title).lineLimit(3)
+            Text(task.title).foregroundStyle(Color.primary).lineLimit(3)
             HStack(spacing: 8) {
                 Text(task.key).monospacedDigit()
                 if task.priority == "urgent" || task.priority == "high" {
                     Label(task.priority.capitalized, systemImage: "exclamationmark").foregroundStyle(.orange)
                 }
                 if task.blocked { Label("Blocked", systemImage: "hand.raised").foregroundStyle(.red) }
-                if let due = task.dueDate { Label(due, systemImage: "calendar").foregroundStyle(task.overdue == true ? .red : .secondary) }
+                if let due = task.dueDate { Label(due, systemImage: "calendar").foregroundStyle(task.overdue == true ? .red : .quiet) }
                 if let assignee = task.assignee { Text(assignee).lineLimit(1) }
             }
-            .font(.caption).foregroundStyle(.secondary).labelStyle(.titleAndIcon)
+            .font(.caption).foregroundStyle(.quiet).labelStyle(.titleAndIcon)
         }
         .accessibilityElement(children: .combine)
     }
@@ -179,34 +179,34 @@ struct TaskScreen: View {
                     if let blocked = answer.task.blocked { Label(blocked.reason, systemImage: "hand.raised").foregroundStyle(.red) }
                 }
                 if !answer.task.description.isEmpty {
-                    Section("Description") { WordsView(answer.task.description) }
+                    Section { WordsView(answer.task.description) } header: { Heading("Description") }
                 }
                 if !answer.task.acceptanceCriteria.isEmpty {
-                    Section("Done when") {
+                    Section {
                         ForEach(answer.task.acceptanceCriteria) { criterion in
                             Label(criterion.text, systemImage: criterion.completed ? "checkmark.circle.fill" : "circle")
                                 .accessibilityValue(criterion.completed ? "Done" : "Not done")
                         }
-                    }
+                    } header: { Heading("Done when") }
                 }
                 if let subtasks = answer.subtasks, !subtasks.isEmpty {
-                    Section("Subtasks") {
+                    Section {
                         ForEach(subtasks) { subtask in Button { go(.task(subtask.id)) } label: { TaskRow(task: subtask) }.foregroundStyle(.primary) }
-                    }
+                    } header: { Heading("Subtasks") }
                 }
-                Section("Comments") {
+                Section {
                     ForEach(answer.comments ?? []) { comment in
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(comment.author).font(.subheadline.bold())
-                                if let at = moment(comment.at) { Text(at, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary) }
+                                Text(name(comment.author)).font(.subheadline.bold())
+                                if let at = moment(comment.at) { Text(at, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.quiet) }
                             }
                             WordsView(comment.text)
                         }
                     }
                     ForEach(waiting) { OutboxRow(item: $0) }
-                    if (answer.comments ?? []).isEmpty && waiting.isEmpty { Text("No comments yet").foregroundStyle(.secondary) }
-                }
+                    if (answer.comments ?? []).isEmpty && waiting.isEmpty { Text("No comments yet").foregroundStyle(.quiet) }
+                } header: { Heading("Comments") }
             }
         }
         .overlay { Status(query: task, isEmpty: task.answer == nil, empty: "", image: "checklist") }

@@ -109,11 +109,36 @@ final class WorkspaceTests: XCTestCase {
     func testShowsTheWholeWebApp() throws {
         open("Everything")
         XCTAssert(app.webViews.links.firstMatch.waitForExistence(timeout: 40), "the web app, signed in")
+        XCTAssert(app.webViews.staticTexts["Overview"].firstMatch.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 3)  // For the picture: its parts come in one by one.
         picture("everything")
+    }
+
+    /// Every place again sideways, in the dark and with very large text.
+    func testFitsTheWayPeopleHoldAndReadIt() throws {
+        XCUIDevice.shared.appearance = .dark
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer {
+            XCUIDevice.shared.appearance = .light
+            XCUIDevice.shared.orientation = .portrait
+        }
+        openChat("planting")
+        XCTAssert(text(containing: "two kinds of squash").waitForExistence(timeout: 15))
+        picture("sideways-dark")
+        XCUIDevice.shared.orientation = .portrait
+
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        openChat("planting")
+        XCTAssert(app.buttons["send"].waitForExistence(timeout: 15))
+        XCTAssert(app.descendants(matching: .any)["composer"].firstMatch.isHittable)
+        picture("large-text")
     }
 
     /// Apple's own check for text too faint, too small to tap or cut off.
     func testIsAccessible() throws {
+        continueAfterFailure = true  // All of them at once.
         for place in ["Chats", "Tasks"] {
             open(place)
             XCTAssert(text(containing: place == "Chats" ? "planting" : "Mend the gate").waitForExistence(timeout: 15))

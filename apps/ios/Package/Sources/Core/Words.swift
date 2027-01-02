@@ -49,6 +49,9 @@ public struct Words: Hashable, Sendable {
         }
     }
 
+    /// The words alone, for a line in a list.
+    public var plain: String { blocks.map { String($0.text.characters) }.joined(separator: " ").replacing("\n", with: " ") }
+
     /// In a chat a new line is a new line, which Markdown says with two
     /// spaces before it. Code keeps its own.
     static func keepingLines(_ markdown: String) -> String {
@@ -98,8 +101,13 @@ public struct Words: Hashable, Sendable {
     }
 }
 
-/// A moment as the server writes it.
+/// An author's name, without the handle the server writes after it.
+public func name(_ author: String) -> String { author.replacing(/\ \(@[\w.-]+\)$/, with: "") }
+
+/// A moment as the server writes it: `2027-01-02T08:24:20Z`, or the way its
+/// database does, `2027-01-02 08:24:20.215+00`.
 public func moment(_ text: String) -> Date? {
-    (try? Date(text, strategy: .iso8601.year().month().day().timeZone(separator: .omitted).time(includingFractionalSeconds: true)))
+    let text = text.replacing(" ", with: "T").replacing(/[+-]00(:?00)?$/, with: "Z")
+    return (try? Date(text, strategy: .iso8601.year().month().day().timeZone(separator: .omitted).time(includingFractionalSeconds: true)))
         ?? (try? Date(text, strategy: .iso8601))
 }

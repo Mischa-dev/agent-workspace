@@ -15,13 +15,13 @@ struct WordsView: View {
                 case .heading(let level): Text(block.text).font(level == 1 ? .title3.bold() : .headline).accessibilityAddTraits(.isHeader)
                 case .item(let marker, let depth):
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(marker).foregroundStyle(.secondary)
+                        Text(marker).foregroundStyle(.quiet)
                         Text(block.text)
                     }
                     .padding(.leading, CGFloat(depth) * 18)
                     .accessibilityElement(children: .combine)
                 case .quote:
-                    Text(block.text).foregroundStyle(.secondary)
+                    Text(block.text).foregroundStyle(.quiet)
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) { Rectangle().fill(.tertiary).frame(width: 3) }
                 case .code:
@@ -32,6 +32,19 @@ struct WordsView: View {
         }
         .textSelection(.enabled)
     }
+}
+
+extension ShapeStyle where Self == Color {
+    /// Text that matters less. The system's own secondary grey is too faint
+    /// to read at the size of a caption, and turns blue in a selected row.
+    static var quiet: Color { Color.primary.opacity(0.65) }
+}
+
+/// The name over a part of a list.
+struct Heading: View {
+    private let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).foregroundStyle(.quiet) }
 }
 
 /// A picture, or a file to open.

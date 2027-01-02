@@ -15,7 +15,7 @@ struct SearchScreen: View {
                     Label {
                         VStack(alignment: .leading) {
                             Text(hit.title).lineLimit(2)
-                            if let detail = hit.snippet ?? hit.detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                            if let detail = hit.snippet ?? hit.detail { Text(detail).font(.subheadline).foregroundStyle(.quiet).lineLimit(2) }
                         }
                     } icon: { Image(systemName: image(forKind: hit.kind)) }
                 }
@@ -80,7 +80,7 @@ private struct DocRows: View {
     var body: some View {
         Group {
             if let entries = docs?.answer?.entries {
-                if entries.isEmpty { Text("Nothing here yet").foregroundStyle(.secondary) }
+                if entries.isEmpty { Text("Nothing here yet").foregroundStyle(.quiet) }
                 ForEach(entries) { entry in
                     if entry.kind == "folder" {
                         DisclosureGroup { DocRows(space: space, folder: entry.id) } label: { Label(entry.title, systemImage: "folder") }
@@ -88,7 +88,7 @@ private struct DocRows: View {
                         NavigationLink(value: Place(kind: entry.kind, id: entry.id)) { Label(entry.title, systemImage: image(forKind: entry.kind)) }
                     }
                 }
-            } else if let problem = docs?.problem { Text(problem).foregroundStyle(.secondary) } else { ProgressView() }
+            } else if let problem = docs?.problem { Text(problem).foregroundStyle(.quiet) } else { ProgressView() }
         }
         .task {
             let query = docs ?? Query(DocList(spaceId: space, folderId: folder), in: session, pause: .seconds(2))
