@@ -2,9 +2,10 @@
 
 Every part of the app's look is a theme: its colors, and a few choices such
 as where the sidebar is and how an agent is drawn. Quiet (light and dark) is
-the default. Desk puts everything on one screen; Studio and Arcade draw agents
-as characters and chats as bubbles; Paper and Terminal are quieter still. The
-rest (Frame, Indigo, Midnight, Daylight, Evergreen, Graphite and the classic
+the default. Workroom is a bright room in a dark frame, made for conversation;
+Ledger is small, tight and ruled by hairlines; Paper is one warm sheet with a
+book's titles. Desk puts everything on one screen; Studio and Arcade draw
+agents as characters and chats as bubbles; Terminal is one typeface. The rest (Frame, Indigo, Midnight, Daylight, Evergreen, Graphite and the classic
 palettes) change colors only. One click in Settings › Account › Appearance
 puts a look on, and every choice below can be changed by itself after that.
 The quick search window does it too: type a look's name, "dark" or "light".

@@ -7,6 +7,8 @@
   // Whole looks, and what each sets besides its colours (presetChoices in slots.ts).
   var studio = { faces: 'characters', chat: 'bubbles', home: 'one', color: 'vivid', corners: 'round', motion: 'lively' }
   var looks = {
+    workroom: {},
+    ledger: { gap: 'none' },
     desk: { shell: 'desk', corners: 'crisp', gap: 'none' },
     studio: studio,
     arcade: Object.assign({}, studio, { gap: 'wide' }),

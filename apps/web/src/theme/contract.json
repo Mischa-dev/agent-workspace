@@ -13,6 +13,32 @@
       "scheme": "dark"
     },
     {
+      "id": "workroom",
+      "name": "Workroom",
+      "scheme": "light"
+    },
+    {
+      "id": "workroom-dark",
+      "name": "Workroom dark",
+      "scheme": "dark"
+    },
+    {
+      "id": "ledger",
+      "name": "Ledger",
+      "scheme": "light",
+      "choices": {
+        "gap": "none"
+      }
+    },
+    {
+      "id": "ledger-dark",
+      "name": "Ledger dark",
+      "scheme": "dark",
+      "choices": {
+        "gap": "none"
+      }
+    },
+    {
       "id": "desk",
       "name": "Desk",
       "scheme": "light",

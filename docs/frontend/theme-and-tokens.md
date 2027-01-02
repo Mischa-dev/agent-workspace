@@ -42,8 +42,8 @@ on it, are in `docs/theming.md`.
 ## Token layers
 
 1. Built-in themes: the `[data-theme]` blocks in `src/styles/tokens.css`
-   (Paper and Frame in `public/themes/paper-frame.css`; Desk, Studio, Arcade and
-   Terminal in `public/themes/looks.css`; the classic palettes in
+   (Paper and Frame in `public/themes/paper-frame.css`; Workroom, Ledger, Desk,
+   Studio, Arcade and Terminal in `public/themes/looks.css`; the classic palettes in
    `public/themes/classic.css`), contrast-checked for every pair.
 2. A custom theme's tokens, inline on `<html>`, then its CSS.
 3. Regions: `--r-*` variables set by `data-region` on the rail, sidebar and

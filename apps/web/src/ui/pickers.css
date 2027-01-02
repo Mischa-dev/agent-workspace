@@ -284,7 +284,7 @@
   display: grid;
   grid-template-columns: var(--aw-table-columns);
   align-items: center;
-  min-height: 36px;
+  min-height: var(--row-default);
   outline: none;
 }
 

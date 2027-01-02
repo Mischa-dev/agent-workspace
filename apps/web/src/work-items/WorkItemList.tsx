@@ -23,6 +23,7 @@ import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent
 import { pageHasFocus, useOpenAsYouGo, useTaskShortcuts } from './shortcutKeys'
 import { editErrorMessage, useApplyPick } from './taskEdits'
 import type { WorkItemCard, WorkItemWorkflow } from './types'
+import { useRowHeight } from '../ui/useRowHeight'
 import { useWindowedRows } from '../ui/useWindowedRows'
 import { PICKER_KEYS } from '../views/viewKeys'
 import '../styles/work.css'
@@ -190,7 +191,7 @@ export function WorkItemList({
     setChoosing(false)
     setSelection(emptySelection)
   }
-  const rowHeight = coarse ? 44 : 36
+  const rowHeight = useRowHeight()
   // Allow a second title line and one status line without upsetting the virtual offsets.
   const taskRowHeight = phone ? 68 : rowHeight
   const heights = useMemo(() => rows.map((row) => (row.kind === 'task' ? taskRowHeight : rowHeight)), [rowHeight, rows, taskRowHeight])

@@ -68,8 +68,9 @@ sales words, emoji in components). The rest is the review each page gets.
 Quiet is the default: "Match system" shows Quiet in light mode and Quiet dark
 in dark mode. It is calm and businesslike, and everything new is designed in it
 first. A look is a theme and a few choices (`docs/theming.md`, "Choices"):
-Desk puts everything on one screen, Studio and Arcade are the playful ones,
-Paper and Terminal the plain ones. A choice changes how a piece is drawn,
+Workroom leads with conversation, Ledger with density and Paper with reading;
+Desk puts everything on one screen, Studio and Arcade are the playful ones and
+Terminal the plain one. A choice changes how a piece is drawn,
 never what it can do, and a new piece has to hold up in every one of them.
 The other built-in themes are Frame, Indigo, Midnight, Daylight, Evergreen and
 Graphite, plus classic editor themes (Nord, Dracula,
@@ -106,7 +107,8 @@ region. Menus, dialogs and the composer always use the content palette.
 ## Typography
 
 Figtree (variable) for everything, JetBrains Mono for code, branches and IDs,
-both self-hosted. Set type with one `font: var(--t-*)` shorthand; each follows
+both self-hosted. Paper sets its titles in Source Serif 4 (`public/fonts`),
+which loads only with Paper. Set type with one `font: var(--t-*)` shorthand; each follows
 the text size setting through `--text-scale`. Sentence case everywhere; no
 uppercase eyebrows.
 

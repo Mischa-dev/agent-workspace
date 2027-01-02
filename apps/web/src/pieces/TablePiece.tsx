@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button, Icon, countLabel } from '../ui'
 import { Table, type TableColumn, type TableRow } from '../ui/Table'
-import { useCoarsePointer } from '../ui/useCoarsePointer'
+import { useRowHeight } from '../ui/useRowHeight'
 import { useWindowedRows } from '../ui/useWindowedRows'
 import './table.css'
 
@@ -62,8 +62,7 @@ export function TablePiece<T>({
   rowLabel,
   summary,
 }: TablePieceProps<T>) {
-  const coarse = useCoarsePointer()
-  const rowHeight = coarse ? 44 : 36
+  const rowHeight = useRowHeight()
   const bodyRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<string | null>(null)
   const rows = useMemo<(TablePieceItem<T> | { kind: 'footer' })[]>(

@@ -1,7 +1,8 @@
 import { useLayoutEffect, type RefObject } from 'react'
 
 /** Fit an editor to its text, including when a sidebar, rotation or panel
- * edge rewraps an unchanged value. Pass null when the editor isn't mounted. */
+ * edge rewraps an unchanged value, or a look's own typeface arrives after the
+ * first paint. Pass null when the editor isn't mounted. */
 export function useTextareaHeight(ref: RefObject<HTMLTextAreaElement | null>, value: string | null) {
   useLayoutEffect(() => {
     const element = ref.current
@@ -12,7 +13,10 @@ export function useTextareaHeight(ref: RefObject<HTMLTextAreaElement | null>, va
       element.style.height = `${element.scrollHeight + border}px`
     }
     resize()
-    if (typeof ResizeObserver === 'undefined') return
+    const fonts = document.fonts as FontFaceSet | undefined
+    fonts?.addEventListener('loadingdone', resize)
+    const forgetFonts = () => fonts?.removeEventListener('loadingdone', resize)
+    if (typeof ResizeObserver === 'undefined') return forgetFonts
     let width = element.clientWidth
     let frame: number | undefined
     const observer = new ResizeObserver(() => {
@@ -28,6 +32,7 @@ export function useTextareaHeight(ref: RefObject<HTMLTextAreaElement | null>, va
     })
     observer.observe(element)
     return () => {
+      forgetFonts()
       if (frame !== undefined) window.cancelAnimationFrame(frame)
       observer.disconnect()
     }

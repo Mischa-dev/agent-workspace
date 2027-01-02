@@ -47,6 +47,10 @@ an open source licence.
   it in `aw_database_connections_discarded_total`.
 - **Tasks don't need a repository to be ready.** In a project with no
   repository, a task no longer counts as not ready for agents for lack of one.
+- **Two new looks, and a new Paper.** Settings › Account › Appearance offers
+  Workroom (a bright room in a dark frame) and Ledger (small type, close rows),
+  and Paper now has black ink, serif titles and no boxes. Anyone using Paper
+  sees the new one. The default stays Quiet.
 - **Save stays in view on a phone.** Tapping a formatting button under a long
   task description no longer jumps the page and hides Save.
 - **One Features page.** Settings › Modules and Settings › Layout are now one
