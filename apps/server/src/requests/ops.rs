@@ -244,7 +244,7 @@ async fn task_in_space(
 impl Operation for RequestOpen {
     const NAME: &'static str = "request_create";
     const KIND: OpKind = OpKind::Create;
-    const MODULE: &'static str = "runs";
+    const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = Some(Perm::RequestsRaise);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["request.raised"];
@@ -417,7 +417,7 @@ impl Targeted for RequestAnswerInput {
 impl Operation for RequestAnswer {
     const NAME: &'static str = "request_respond";
     const KIND: OpKind = OpKind::Change;
-    const MODULE: &'static str = "runs";
+    const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     // A proposal's card decides the proposal (T1.41).
@@ -486,7 +486,7 @@ impl Targeted for RequestCancelInput {
 impl Operation for RequestCancel {
     const NAME: &'static str = "request_cancel";
     const KIND: OpKind = OpKind::Change;
-    const MODULE: &'static str = "runs";
+    const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["request.cancelled"];
@@ -564,7 +564,7 @@ pub struct WorkToCheck {
 impl Operation for RequestGet {
     const NAME: &'static str = "request_get";
     const KIND: OpKind = OpKind::Describe;
-    const MODULE: &'static str = "runs";
+    const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Read a request";
@@ -668,7 +668,7 @@ pub struct RequestListOutput {
 impl Operation for RequestList {
     const NAME: &'static str = "request_list";
     const KIND: OpKind = OpKind::Query;
-    const MODULE: &'static str = "runs";
+    const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List requests";

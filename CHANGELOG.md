@@ -30,6 +30,18 @@ an open source licence.
   shapes do the same and more. In the sidebar, the places across every project
   are "All my tasks" and "All docs", so they no longer look like the Tasks and
   Docs inside each project.
+- **A new workspace starts simple.** The setup page, `bootstrap-admin` and a
+  sign-up that makes its own workspace all start as "Team", which, like "Just
+  me and my agents", has chat, tasks, pages, artifacts and agents. Code, runs,
+  whiteboards, sheets, collections, dashboards and automations, and details
+  such as milestones, timelines and planning, are off until someone turns them
+  on in Settings › Features. Workspaces that exist already keep what they
+  show; only choosing one of these shapes again in Settings › Features changes
+  them.
+- **Questions and approvals work with Runs off.** An agent can ask, and hand
+  in work to be checked, wherever Messages is on. They were part of Runs, so a
+  workspace that had Runs off refused them. In a role's permissions they are
+  now listed under Messages.
 - **Artifacts are kept.** A new artifact stays until someone archives it.
   Before, it was archived after a week and deleted a month later unless
   someone pressed Keep. Making a temporary one is now a choice. Artifacts made

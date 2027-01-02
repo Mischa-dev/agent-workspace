@@ -62,7 +62,7 @@ export function TriageSettings({ projectId, workflow }: { projectId: string; wor
           </Button>
         ) : null
       }
-      description="Tasks from forms, bug report links and imports wait here for someone to accept, decline or snooze them. Rules run in order on each one that arrives, and the first that matches acts."
+      description="Tasks from forms, bug report links and imports wait here for someone to accept, decline or snooze them. Rules are checked in order on each one that arrives, and the first that matches acts."
       id="workflow-triage-heading"
       title="Triage"
     >
