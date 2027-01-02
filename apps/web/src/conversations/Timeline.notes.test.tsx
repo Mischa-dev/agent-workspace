@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { TimelineEntries } from './Timeline'
 import type { ConversationActor, ConversationTimelineEntry } from './types'
@@ -104,12 +104,6 @@ describe('working notes in a timeline', () => {
   })
 })
 
-/** The same entry written a few minutes ago, or `minutes` ago. */
-function recent(item: ConversationTimelineEntry, minutes = 3 - item.sequence * 0.5): ConversationTimelineEntry {
-  const at = new Date(Date.now() - minutes * 60_000).toISOString()
-  return { ...item, createdAt: at, message: item.message ? { ...item.message, createdAt: at } : null }
-}
-
 function step(sequence: number, agentRunId: string, kind: string): ConversationTimelineEntry {
   return {
     id: `e-${sequence}`,
@@ -122,41 +116,22 @@ function step(sequence: number, agentRunId: string, kind: string): ConversationT
 }
 
 describe('an agent’s work in a timeline', () => {
-  // Midday: in the first half hour of a day, "30 minutes ago" is yesterday,
-  // and a new day splits the work in two.
-  beforeEach(() => {
-    vi.useFakeTimers({ now: new Date(2026, 10, 28, 12), toFake: ['Date'] })
-    return () => void vi.useRealTimers()
-  })
-
-  const working = [
-    recent(entry(1, dana, 'Can you fix the build?')),
-    recent(entry(2, rook, 'Reading the failing job.', { interim: true })),
-    recent(entry(3, rook, 'Running the tests.', { interim: true })),
-  ]
-
-  it('keeps its steps open in one box while it works, and closes it once the answer follows', () => {
-    const { rerender } = view(working)
-    const box = screen.getByRole('button', { name: /Rook is working.*2 steps/ })
-    expect(box.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText('Running the tests.')).toBeTruthy()
-
+  it('leaves what an agent says while it works in plain sight, and folds only a run’s steps', () => {
+    const { rerender } = view([entry(1, dana, 'Can you fix the build?'), entry(2, rook, 'I found it: a missing import.', { interim: true })])
+    expect(screen.getByText('I found it: a missing import.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Rook is working|Rook worked/ })).toBeNull()
+    // Nor does it go once the answer follows.
     rerender(
       <MemoryRouter>
-        <TimelineEntries entries={[...working, entry(4, rook, 'Fixed: a missing import.')]} viewerId={dana.id} />
+        <TimelineEntries
+          agentName={() => 'Rook'}
+          entries={[entry(2, rook, 'I found it: a missing import.', { interim: true }), step(3, 'run-1', 'tool_call'), step(4, 'run-1', 'tool_call'), entry(5, rook, 'Fixed.')]}
+          viewerId={dana.id}
+        />
       </MemoryRouter>,
     )
-    const done = screen.getByRole('button', { name: /Rook worked.*2 steps/ })
-    expect(done.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText('Reading the failing job.')).toBeNull()
-    expect(screen.getByText('Fixed: a missing import.')).toBeTruthy()
-    fireEvent.click(done)
-    expect(screen.getByText('Reading the failing job.')).toBeTruthy()
-  })
-
-  it('stops showing an agent as working once its last message is long past', () => {
-    view([entry(1, dana, 'Can you fix the build?'), recent(entry(2, rook, 'Reading the failing job.', { interim: true }), 30), recent(entry(3, rook, 'Running the tests.', { interim: true }), 20)])
-    expect(screen.getByRole('button', { name: /Rook worked.*2 steps/ })).toBeTruthy()
+    expect(screen.getByText('I found it: a missing import.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Rook worked.*2 steps/ }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('shows a run’s steps as work going on only while that run is active', () => {

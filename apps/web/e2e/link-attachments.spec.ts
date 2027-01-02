@@ -63,8 +63,8 @@ for (const width of [1440, 390] as const) {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(PLAN)
 
     // A person attaches a link and a file to one message from the Attach menu.
-    await page.getByRole('button', { name: 'Attach', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Link…' }).click()
+    await page.getByRole('button', { name: /^(Attach|Add to your message)$/ }).click()
+    await page.getByRole('menuitem', { name: /link…$/i }).click()
     await addLink(page, 'status.example.org/incidents?since=2026-12-01', 'Status page', 'links-dialog')
     await page.locator('.aw-composer input[type="file"]').setInputFiles([
       { name: 'checklist.md', mimeType: 'text/markdown', buffer: Buffer.from('# Launch checklist\n') },
