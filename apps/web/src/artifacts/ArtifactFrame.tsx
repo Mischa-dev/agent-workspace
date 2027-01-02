@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 
 import type { ArtifactDependency } from '../api/generated/operations'
@@ -16,6 +17,24 @@ const DEVICE_WIDTH: Record<Device, number | null> = { fit: null, tablet: 820, ph
 const START_HEIGHT = 480
 
 /**
+ * A frame out of its neighbour's reach. Frames on one page can find each
+ * other through the page's list of them and send messages; one in a shadow
+ * tree isn't on that list, so two designs side by side don't know of each
+ * other. Everything else about the frame is as it is anywhere.
+ */
+function Apart({ children }: { children: ReactNode }) {
+  const [root, setRoot] = useState<ShadowRoot | null>(null)
+  const host = useCallback((node: HTMLDivElement | null) => {
+    if (node) setRoot(node.shadowRoot ?? node.attachShadow({ mode: 'open' }))
+  }, [])
+  return (
+    <div className="aw-artifact-frame__apart" ref={host}>
+      {root ? createPortal(children, root) : null}
+    </div>
+  )
+}
+
+/**
  * One design of an artifact, shown in a frame that can do nothing but run its
  * own scripts: the files come from the content site with a pass made for this
  * viewer, and the bundle reaches the workspace only by the requests answered
@@ -23,15 +42,21 @@ const START_HEIGHT = 480
  */
 export function ArtifactFrame({
   artifactId,
+  beside = false,
   dependencies,
   device = 'fit',
+  label,
   revision,
   state,
   title,
 }: {
   artifactId: string
+  /** Shown next to another design: it fills the height it is given, and neither can reach the other. */
+  beside?: boolean
   dependencies: ArtifactDependency[]
   device?: Device
+  /** The frame's name, where the title alone could mean two frames. */
+  label?: string
   revision: number
   /** `frameState(artifact)`: a frame is opened afresh, with a new pass, when this changes. */
   state: string
@@ -39,7 +64,7 @@ export function ArtifactFrame({
 }) {
   const frame = useRef<HTMLIFrameElement | null>(null)
   const port = useRef<MessagePort | null>(null)
-  const [height, setHeight] = useState(START_HEIGHT)
+  const [height, setHeight] = useState<number | null>(null)
   const navigate = useNavigate()
   // A pass is one viewer's, for one design, and is never kept: opening the artifact again makes another.
   const started = useQuery({
@@ -179,19 +204,31 @@ export function ArtifactFrame({
       </EmptyState>
     )
   }
+  const shown = {
+    allow: '',
+    ref: frame,
+    referrerPolicy: 'no-referrer',
+    sandbox: 'allow-scripts',
+    src: url,
+    title: label ?? title,
+  } as const
+  if (beside) {
+    return (
+      <div className="aw-artifact-frame aw-artifact-frame--beside">
+        <Apart>
+          {/* The page's stylesheets don't reach in here; its tokens do. */}
+          <iframe
+            {...shown}
+            style={{ display: 'block', width: '100%', height: height ?? '100%', minHeight: '100%', border: 0, background: 'var(--content-bg)', colorScheme: 'inherit' }}
+          />
+        </Apart>
+      </div>
+    )
+  }
   const width = DEVICE_WIDTH[device]
   return (
     <div className="aw-artifact-frame" data-device={device}>
-      <iframe
-        allow=""
-        className="aw-artifact-frame__window"
-        ref={frame}
-        referrerPolicy="no-referrer"
-        sandbox="allow-scripts"
-        src={url}
-        style={{ height: Math.max(height, MIN_FRAME_HEIGHT), width: width ?? undefined }}
-        title={title}
-      />
+      <iframe {...shown} className="aw-artifact-frame__window" style={{ height: Math.max(height ?? START_HEIGHT, MIN_FRAME_HEIGHT), width: width ?? undefined }} />
     </div>
   )
 }

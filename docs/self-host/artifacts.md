@@ -53,6 +53,9 @@ different hosts to a browser.
   access), lets it load files from the content site only, and lets only the
   app frame it. A request to load a file as a page of its own is refused.
 - The app's own policy lets it frame the content site and nothing else.
+- Two artifacts compared side by side run in two such frames, each with its
+  own pass. Each is kept off the page's list of frames, so neither design can
+  find the other or send it a message.
 
 What a bundle can ask for is a short list, sent as messages to the page
 that frames it and checked on the server for the person looking: read a
