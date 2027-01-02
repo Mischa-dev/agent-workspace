@@ -25,6 +25,13 @@ export function alsoOff(id: string, modules: ModuleView[]): ModuleView[] {
   return modules.filter((module) => module.id !== id && off.has(module.id))
 }
 
+/** What a feature needs, directly or through another, that the workspace has switched off: it can't work until they're on too. */
+export function alsoOn(id: string, modules: ModuleView[]): ModuleView[] {
+  const needed = new Set([id])
+  for (const need of needed) for (const next of modules.find((module) => module.id === need)?.needs ?? []) needed.add(next)
+  return modules.filter((module) => module.id !== id && needed.has(module.id) && !module.switchedOn)
+}
+
 /** Whether turning these off can end share links, which can't be undone. */
 export const canEndLinks = (ids: string[]) => ids.some((id) => WITH_LINKS.has(id))
 
@@ -57,9 +64,12 @@ export function layoutWithPart(layout: Layout | null, saved: SavedPreset[], part
   return withModuleSwitches(layoutFrom(layout?.preset ?? 'software_team', visible, shape.words, saved), moduleSwitches(layout?.changes))
 }
 
-/** The layout a feature needs once it's on: null when the one in use shows its place already. */
-export function layoutShowing(id: string, layout: Layout | null, saved: SavedPreset[]): Layout | null {
-  const place = placeOfFeature(id)
-  if (!place || layoutShape(layout, saved).visible.has(place)) return null
-  return layoutWithPart(layout, saved, place, true)
+/** The layout these features need once they're on: null when the one in use shows their places already. */
+export function layoutShowing(ids: string[], layout: Layout | null, saved: SavedPreset[]): Layout | null {
+  let next: Layout | null = null
+  for (const id of ids) {
+    const place = placeOfFeature(id)
+    if (place && !layoutShape(next ?? layout, saved).visible.has(place)) next = layoutWithPart(next ?? layout, saved, place, true)
+  }
+  return next
 }

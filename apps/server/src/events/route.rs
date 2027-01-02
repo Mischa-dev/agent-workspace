@@ -621,6 +621,23 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
+    /// The first owner of a workspace being made, before they have a
+    /// session or a connection.
+    pub(crate) fn first_run(owner: Uuid) -> Self {
+        Self {
+            actor_id: owner,
+            actor_kind: ActorKind::Human,
+            session_id: None,
+            via_grant_id: None,
+            external_agent_connection_id: None,
+            token_project_id: None,
+            can_write: true,
+            channel: "browser",
+            authentication_class: "password_session",
+            client_name: None,
+        }
+    }
+
     pub(crate) fn browser(principal: &AuthenticatedActor) -> Result<Self, AppError> {
         Ok(Self {
             actor_id: principal.actor_id,

@@ -18,12 +18,14 @@ import {
   PenLine,
   Rocket,
   Sparkles,
+  Sprout,
 } from 'lucide-react'
 
 import type { IconGlyph } from '../ui'
 import { REGISTRY, everything, presetShape, type SavedPreset, type Shape } from './registry'
 
 const PRESET_ICONS: Record<string, IconGlyph> = {
+  essentials: Sprout,
   software_team: CodeXml,
   startup: Rocket,
   personal_life: Heart,
