@@ -6,6 +6,7 @@ pub mod account_security;
 pub mod accounts;
 pub mod addresses;
 pub mod agent_docs;
+pub mod agent_home;
 pub mod agent_parity;
 pub mod agent_plugin;
 pub mod agent_profiles;

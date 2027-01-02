@@ -17,6 +17,7 @@
       "runs",
       "code",
       "agents",
+      "agent_home",
       "inbox",
       "automations",
       "suggestions"
