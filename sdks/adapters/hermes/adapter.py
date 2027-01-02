@@ -81,8 +81,14 @@ HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
 # answer when a turn broke (gateway/run.py).
 _NO_HOME = "📬 No home channel is set"
 _BROKE = re.compile(r"Sorry, I encountered an unexpected error\.(.*?)\s*Try again or use /reset\b", re.DOTALL)
-# Why a request comes back when Hermes restarts in the middle of it.
-_RESTARTED = "Restarted before it finished. Ask again to carry on."
+# What Hermes gives as the answer of a turn it interrupted before the model said
+# anything (agent/conversation_loop.py), and newer Hermes's words, in whichever
+# language it speaks, for one it interrupted before it began.
+_INTERRUPTED = re.compile(r"\s*Operation interrupted\b[^\n]*\s*")
+_INTERRUPTED_BEFORE = "gateway.errors.interrupted_before_start"
+# Why a request comes back when Hermes restarts in the middle of it. Hermes
+# picks some of these turns up again by itself.
+_RESTARTED = "Restarted before it finished. It may carry on by itself; if not, ask again."
 # Workspace's cap on a message; Hermes splits a longer answer at this length.
 MAX_MESSAGE_LENGTH = 20_000
 # A status line (reply_progress_report) is up to this long.
@@ -907,6 +913,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if self._hears_tools and _progress_sender():
             # Tool lines and "still working": the status line says it.
             return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
+        if _gateway_is_stopping(self) and (_interrupted(content) or _failure(content)):
+            # Its words for a turn the restart cut off: the request says so.
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         return await self._post(chat_id, content, metadata=metadata)
 
     async def _post(
@@ -1675,14 +1684,16 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     async def _close(self, held: Held, outcome_name: str, event: Optional[MessageEvent] = None) -> None:
         """A turn is over: its answer closes its request and the follow-ups
         steered into it; then the turns that ran inside it are closed."""
+        # Asked first: a turn that ended before the restart began has its answer.
+        cut_off = _gateway_is_stopping(self)
         if held.reporting is not None and not held.reporting.done():
             # The last steps go before the answer they fold into.
             await asyncio.wait([held.reporting], timeout=5)
+        if cut_off and outcome_name == "success" and held.pending is not None and _asks_restart(held, event):
+            cut_off = False  # asking again would restart again
         if held.pending is None and held.last_said:
             # Nothing came after the last thing said: that was the answer.
             held.pending, held.pending_id = held.last_said, _client_id()
-        # Cut off by a restart, it isn't an error, and no answer is coming.
-        cut_off = _RESTARTED if _gateway_is_stopping(self) else ""
         joined = self._joined(held)
         inner = [other for other in self._held.values() if other.parent == held.request_id]
         async with held.lock:
@@ -1700,6 +1711,13 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             ):
                 await self._pass(held)
                 await self._release_all(joined, "Read together with the message before it.")
+            elif cut_off:
+                # Hermes ends an interrupted turn as a success, with as much as
+                # it had written. That may be half an answer, so it never
+                # closes the request.
+                await self._flush_retrying(held, final=False)
+                await self._finish(held, release=_RESTARTED)
+                await self._release_all(joined, _RESTARTED)
             elif outcome_name == "success" and held.pending is not None:
                 if event is None:
                     held.looks = _reading().LOOKS  # no turn of its own to decide again in
@@ -1730,12 +1748,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                         "Answered together with the message before it.",
                     )
             elif outcome_name == "success":
-                await self._finish(held, release=cut_off or "The agent finished without an answer.")
-                await self._release_all(joined, cut_off or "The agent finished without an answer.")
+                await self._finish(held, release="The agent finished without an answer.")
+                await self._release_all(joined, "The agent finished without an answer.")
             else:
                 await self._flush_retrying(held, final=False)
-                await self._finish(held, release=cut_off or "The agent hit an error and stopped.")
-                await self._release_all(joined, cut_off or "The agent hit an error and stopped.")
+                await self._finish(held, release="The agent hit an error and stopped.")
+                await self._release_all(joined, "The agent hit an error and stopped.")
         self._forget(held)
         for turn in inner:
             turn.parent = None
@@ -2057,6 +2075,25 @@ def _failure(text: Optional[str]) -> str:
         return ""
     hint = " ".join(found.group(1).split())
     return f"Hermes hit an error. {hint or 'What went wrong is in its log, on the computer it runs on.'}"
+
+
+def _interrupted(text: str) -> bool:
+    """Whether Hermes's text only says that a turn was interrupted."""
+    if _INTERRUPTED.fullmatch(text):
+        return True
+    try:
+        from agent.i18n import t
+
+        return text.strip() == t(_INTERRUPTED_BEFORE).strip()
+    except Exception:  # noqa: BLE001  (an older Hermes: it has no such words)
+        return False
+
+
+def _asks_restart(held: Held, event: Optional[MessageEvent]) -> bool:
+    """Whether the turn is /restart itself. No other command counts: /retry,
+    for one, runs the model and still reads /retry when it ends."""
+    words = ((event.text if event is not None else "") or "").split(None, 1)
+    return held.command and bool(words) and words[0].lower() == "/restart"
 
 
 def _gateway_is_stopping(adapter: Any) -> bool:
