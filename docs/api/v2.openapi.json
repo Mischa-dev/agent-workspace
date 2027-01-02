@@ -8196,7 +8196,7 @@
             ]
           },
           "requestedById": {
-            "description": "On whose request it was made, when an agent worked for someone\n(from the change set it belongs to, C1.34).",
+            "description": "On whose request it was made, when an agent worked for someone\n(from the change set it belongs to).",
             "type": [
               "string",
               "null"
@@ -146212,7 +146212,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -146403,7 +146403,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -150004,7 +150004,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
@@ -150195,7 +150195,7 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "What page_create and page_update answer (AWD-228 3.6): the page as\nsaved, without echoing its text back. page_get reads the text.",
+                          "description": "What page_create and page_update answer: the page as\nsaved, without echoing its text back. page_get reads the text.",
                           "properties": {
                             "archived": {
                               "type": "boolean"
