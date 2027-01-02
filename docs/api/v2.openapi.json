@@ -121943,36 +121943,11 @@
                             "about": {
                               "type": "string"
                             },
-                            "body": {
-                              "type": "string"
-                            },
-                            "createdAt": {
-                              "type": "string"
-                            },
                             "id": {
-                              "type": "string"
-                            },
-                            "source": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "topic": {
                               "type": "string"
                             },
                             "updatedAt": {
                               "type": "string"
-                            },
-                            "updatedBy": {
-                              "anyOf": [
-                                {
-                                  "$ref": "#/components/schemas/KnowledgeAccount"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
                             },
                             "version": {
                               "format": "int64",
@@ -121982,13 +121957,10 @@
                           "required": [
                             "id",
                             "about",
-                            "topic",
-                            "body",
                             "version",
-                            "createdAt",
                             "updatedAt"
                           ],
-                          "title": "KnowledgeNote",
+                          "title": "KnowledgeSaved",
                           "type": "object"
                         }
                       },
@@ -122126,36 +122098,11 @@
                             "about": {
                               "type": "string"
                             },
-                            "body": {
-                              "type": "string"
-                            },
-                            "createdAt": {
-                              "type": "string"
-                            },
                             "id": {
-                              "type": "string"
-                            },
-                            "source": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "topic": {
                               "type": "string"
                             },
                             "updatedAt": {
                               "type": "string"
-                            },
-                            "updatedBy": {
-                              "anyOf": [
-                                {
-                                  "$ref": "#/components/schemas/KnowledgeAccount"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ]
                             },
                             "version": {
                               "format": "int64",
@@ -122165,13 +122112,10 @@
                           "required": [
                             "id",
                             "about",
-                            "topic",
-                            "body",
                             "version",
-                            "createdAt",
                             "updatedAt"
                           ],
-                          "title": "KnowledgeNote",
+                          "title": "KnowledgeSaved",
                           "type": "object"
                         }
                       },

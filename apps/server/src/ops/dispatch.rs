@@ -411,6 +411,7 @@ pub(super) struct Shape {
     own_transaction: bool,
     removes_target: bool,
     guard_kind: Option<&'static str>,
+    guarded: bool,
     left_out: &'static [&'static str],
     resolve_refs: ResolveRefs,
     decode: fn(Value) -> Result<Decoded, OpError>,
@@ -460,6 +461,7 @@ impl Shape {
             own_transaction: O::OWN_TRANSACTION,
             removes_target: O::REMOVES_TARGET,
             guard_kind: O::GUARD_KIND,
+            guarded: O::GUARDED,
             left_out: O::LEFT_OUT,
             resolve_refs: resolve_refs_of::<O>,
             decode: decode_of::<O>,
@@ -1070,6 +1072,8 @@ async fn pipeline(
                 return Ok(replay(finished));
             }
         }
+    }
+    if writes && op.guarded && !request.preview {
         // Boxed: every operation's dispatch would otherwise carry the
         // check's whole state on its stack.
         match Box::pin(crate::guards::check(

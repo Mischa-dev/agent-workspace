@@ -5,12 +5,22 @@
 //! corrects and forgets every note, and a forgotten note leaves no row.
 //! The row rules hold the same line under any query run for an account.
 
+use std::io::Read;
+
+use agent_workspace_server::{
+    access,
+    ops::{self, DispatchRequest, Edge, Unkeyed},
+    policy::{ActorKind, AgentLimits},
+};
+use axum::body::to_bytes;
 use serde_json::{Value, json};
+use sqlx::{Executor, PgPool};
+use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::support::{
-    callers::{Agent, Call, Caller, assert_absent},
-    db::row_rules_role,
+    callers::{Agent, Call, Caller, assert_absent, drain_events},
+    db::{MIGRATOR, db_before, row_rules_role},
     world::{Workspace, WorldBuilder},
 };
 
@@ -218,7 +228,8 @@ async fn a_persons_notes_open_only_to_them_and_who_they_let_in() {
     )
     .await);
     assert_eq!(corrected["version"], 2);
-    assert_eq!(corrected["body"], "Black");
+    let own = ok(as_person(&world, "lena", "knowledge_list", json!({"query": "coffee"})).await);
+    assert_eq!(own["notes"][0]["body"], "Black");
     let forgot = ok(as_person(
         &world,
         "lena",
@@ -422,4 +433,360 @@ async fn row_rules_hide_notes_from_any_query_for_another_account() {
     .expect("switch off");
     assert_eq!(seen(lena).await.0, 0);
     world.finish().await;
+}
+
+/// Every table of the database that holds `words` anywhere, in text or in
+/// bytes: where a note's words really are, whatever the code says.
+async fn tables_holding(pool: &PgPool, words: &str) -> Vec<String> {
+    let tables = sqlx::query_scalar::<_, String>(
+        "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema() ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("tables");
+    assert!(tables.len() > 100, "the whole database: {tables:?}");
+    let mut holding = Vec::new();
+    for table in tables {
+        let holds = sqlx::query_scalar::<_, bool>(&format!(
+            "SELECT EXISTS (SELECT 1 FROM \"{table}\" held \
+             WHERE held::text ILIKE '%' || $1 || '%' \
+                OR held::text ILIKE '%' || encode(convert_to($1, 'UTF8'), 'hex') || '%')"
+        ))
+        .bind(words)
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("read {table}: {error}"));
+        if holds {
+            holding.push(table);
+        }
+    }
+    holding
+}
+
+/// What an admin can set up or ask for never shows a note's words: a guard
+/// that holds every change for their review, search, the event feed, the
+/// activity and audit logs, an export. The words are in one table while the
+/// note is kept, and in none once it is forgotten.
+#[tokio::test]
+async fn nothing_an_admin_sets_up_or_asks_for_shows_a_note() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "admin")
+        .agent("rook", "member")
+        .agent("wren", "member")
+        .build("knowledge_admin_paths")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let wren = &world.agents["wren"];
+    let secret = format!("zqsecret{}", &Uuid::now_v7().simple().to_string()[20..]);
+    // The workspace's owner has every change held for their review, and
+    // stops any that says the word.
+    let guard = ok(as_person(
+        &world,
+        "owner",
+        "guard_set",
+        json!({"name": "Show me everything", "action": "review",
+               "reviewers": [world.owner.actor, world.people["mara"].actor]}),
+    )
+    .await);
+    assert!(guard["guard"]["id"].is_string(), "{guard}");
+
+    // Lena writes, corrects and lets an agent write, and nobody is asked.
+    let note = ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": format!("Health {secret}"), "body": format!("Private. {secret}"),
+               "source": format!("told me {secret}")}),
+    )
+    .await);
+    assert!(
+        note["id"].is_string(),
+        "a guard held a private note: {note}"
+    );
+    assert_absent(&note, &[&secret]);
+    let corrected = ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"noteId": note["id"], "expectedVersion": 1,
+               "topic": "Health", "body": format!("Still private. {secret}")}),
+    )
+    .await);
+    assert_eq!(corrected["version"], 2);
+    let let_in = ok(as_person(
+        &world,
+        "lena",
+        "knowledge_reader_set",
+        json!({"readerId": rook.actor.to_string(), "access": "write"}),
+    )
+    .await);
+    assert!(let_in["readers"].is_array(), "{let_in}");
+    let added = ok(as_agent(
+        &world,
+        rook,
+        "knowledge_save",
+        json!({"about": world.people["lena"].actor.to_string(), "topic": "Coffee",
+               "body": format!("Oat milk {secret}"), "clientRequestId": "rook-note-1"}),
+    )
+    .await);
+    assert!(added["id"].is_string(), "{added}");
+    drain_events(&world.state).await;
+
+    // Its words are in the notes table and nowhere else: not in a review
+    // request, a kept answer, an event, an audit row, a job or an index.
+    assert_eq!(
+        tables_holding(world.pool(), &secret).await,
+        ["knowledge_notes"]
+    );
+
+    // Nobody else finds them by looking.
+    for (op, input) in [
+        ("workspace_search", json!({"query": secret})),
+        ("quick_search", json!({"query": secret})),
+        ("event_list", json!({})),
+        ("activity_list", json!({})),
+        ("inbox_list", json!({})),
+        ("people_search", json!({"query": "lena"})),
+    ] {
+        for who in ["owner", "mara", "lena"] {
+            let body = as_person(&world, who, op, input.clone()).await;
+            // Searching repeats the words asked for; a note would bring
+            // its own.
+            assert_absent(&body, &["Still private", "Oat milk"]);
+            if who != "lena" && op != "workspace_search" && op != "quick_search" {
+                assert_absent(&body, &[&secret, note["id"].as_str().expect("id")]);
+            }
+        }
+        if op != "activity_list" && op != "quick_search" {
+            let body = as_agent(&world, wren, op, input).await;
+            assert_absent(&body, &["Still private", "Oat milk"]);
+        }
+    }
+
+    // Nor in the workspace's export, which its owner runs and downloads.
+    let started = ok(as_person(&world, "owner", "workspace_export_start", json!({})).await);
+    // The owner's own guard holds that change too: they let it through by
+    // dropping the guard for it.
+    let started = if started["id"].is_string() {
+        started
+    } else {
+        ok(as_person(
+            &world,
+            "owner",
+            "guard_set",
+            json!({"guardId": guard["guard"]["id"], "enabled": false}),
+        )
+        .await);
+        ok(as_person(&world, "owner", "workspace_export_start", json!({})).await)
+    };
+    let transfer = started["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("an export: {started}"))
+        .parse::<Uuid>()
+        .expect("uuid");
+    crate::support::run_export(&world.state, transfer)
+        .await
+        .expect("export runs");
+    let shown = ok(as_person(
+        &world,
+        "owner",
+        "workspace_transfer_get",
+        json!({"transferId": transfer}),
+    )
+    .await);
+    let url = shown["downloadUrl"]
+        .as_str()
+        .expect("a download")
+        .to_owned();
+    let response = world
+        .app
+        .clone()
+        .oneshot(world.owner.browser.request("GET", &url, None, Value::Null))
+        .await
+        .expect("download");
+    let bytes = to_bytes(response.into_body(), 64_000_000)
+        .await
+        .expect("archive");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).expect("zip");
+    assert!(archive.len() > 3, "a whole export");
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).expect("entry");
+        let name = entry.name().expect("entry name").into_owned();
+        let mut contents = Vec::new();
+        entry.read_to_end(&mut contents).expect("read entry");
+        assert!(
+            !String::from_utf8_lossy(&contents).contains(&secret),
+            "{name} in the export holds a private note"
+        );
+    }
+
+    // A guard that stops every change doesn't keep Lena from forgetting.
+    ok(as_person(
+        &world,
+        "owner",
+        "guard_set",
+        json!({"name": "Nothing changes", "action": "deny"}),
+    )
+    .await);
+    let gone = ok(as_person(
+        &world,
+        "lena",
+        "knowledge_forget",
+        json!({"everything": true}),
+    )
+    .await);
+    assert_eq!(gone["forgotten"], 2, "{gone}");
+    assert!(
+        tables_holding(world.pool(), &secret).await.is_empty(),
+        "a forgotten note's words were kept"
+    );
+    // The same call made again says it was done, and brings no words back.
+    let again = as_agent(
+        &world,
+        rook,
+        "knowledge_save",
+        json!({"about": world.people["lena"].actor.to_string(), "topic": "Coffee",
+               "body": format!("Oat milk {secret}"), "clientRequestId": "rook-note-1"}),
+    )
+    .await;
+    assert_eq!(again["replayed"], true, "{again}");
+    assert_absent(&again, &[&secret]);
+    world.finish().await;
+}
+
+/// A connection held to less than its account reads no notes, as it reads
+/// no DM: one tied to a single project, and one let in to other workspaces
+/// only. The account's own full connection does.
+#[tokio::test]
+async fn a_connection_held_to_less_opens_no_notes() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .build("knowledge_connections")
+        .await
+    else {
+        return;
+    };
+    let lena = world.people["lena"].actor;
+    let rook = world.agents["rook"].actor;
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_save",
+        json!({"topic": "Health", "body": "Peanuts"}),
+    )
+    .await);
+    ok(as_person(
+        &world,
+        "lena",
+        "knowledge_reader_set",
+        json!({"readerId": rook.to_string(), "access": "write"}),
+    )
+    .await);
+    let space = world.project("WORK").parse::<Uuid>().expect("space");
+    let ask = async |caller: access::Caller, op: &'static str, input: Value| {
+        let account = caller.account_id;
+        super::support::as_member(account, async {
+            ops::dispatch(
+                &world.state,
+                DispatchRequest {
+                    caller,
+                    edge: Edge::Job {
+                        job_id: Uuid::now_v7(),
+                        source: "test",
+                    },
+                    trace_id: None,
+                    workspace: Some(world.organization),
+                    on_screen: None,
+                    request_id: Some(Uuid::now_v7().to_string()),
+                    unkeyed: Unkeyed::RunOnce,
+                    preview: false,
+                    defer_long: false,
+                },
+                op,
+                input,
+            )
+            .await
+            .body
+        })
+        .await
+    };
+    for (account, kind) in [(lena, ActorKind::Human), (rook, ActorKind::ExternalAgent)] {
+        let whole = access::Caller::person(account, kind);
+        let mut one_project = whole.clone();
+        one_project.confined_space = Some(space);
+        let mut elsewhere = whole.clone();
+        elsewhere.limits = Some(AgentLimits {
+            actor_id: account,
+            ..Default::default()
+        });
+        for (op, input) in [
+            ("knowledge_list", json!({"about": lena})),
+            ("knowledge_list", json!({})),
+            (
+                "knowledge_save",
+                json!({"about": lena, "topic": "Planted", "body": "x"}),
+            ),
+            (
+                "knowledge_forget",
+                json!({"about": lena, "everything": true}),
+            ),
+            (
+                "knowledge_reader_set",
+                json!({"readerId": world.owner.actor, "access": "read"}),
+            ),
+        ] {
+            for (held, caller) in [("one project", &one_project), ("elsewhere", &elsewhere)] {
+                let body = ask(caller.clone(), op, input.clone()).await;
+                assert!(refused(&body), "{held}: {op} went through: {body}");
+                assert_absent(&body, &["Peanuts", "Health"]);
+            }
+        }
+        let body = ask(whole, "knowledge_list", json!({"about": lena})).await;
+        assert_eq!(body["outcome"], "ok", "{body}");
+        assert_eq!(topics(&body["value"]), ["Health"]);
+    }
+    world.finish().await;
+}
+
+/// A module with no row of its own counts as on, so the upgrade that brings
+/// private notes writes one for every workspace there is: off, until
+/// someone who manages the workspace turns it on.
+#[tokio::test]
+async fn an_upgrade_leaves_private_notes_off_in_every_workspace_there_is() {
+    const NOTES: i64 = 20261216032747;
+    let Some(db) = db_before("knowledge_off", NOTES).await else {
+        return;
+    };
+    for slug in ["acme", "globex"] {
+        db.pool
+            .execute(
+                format!(
+                    "INSERT INTO organizations (id, name, slug) \
+                     VALUES (gen_random_uuid(), '{slug}', '{slug}')"
+                )
+                .as_str(),
+            )
+            .await
+            .expect("a workspace from before");
+    }
+    MIGRATOR.run(&db.pool).await.expect("upgrade");
+    let states = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT organization.slug, install.state FROM organizations organization \
+         LEFT JOIN module_installs install ON install.workspace_id = organization.id \
+          AND install.space_id IS NULL AND install.module_key = 'knowledge' \
+         WHERE organization.id <> direct_scope_id() ORDER BY 1",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .expect("states");
+    let off = |slug: &str| (slug.to_owned(), Some("off".to_owned()));
+    assert_eq!(states, [off("acme"), off("globex")]);
+    db.finish().await;
 }

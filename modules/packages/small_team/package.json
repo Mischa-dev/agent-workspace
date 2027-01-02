@@ -12,7 +12,8 @@
       "body": {
         "off": [
           "code",
-          "runs"
+          "runs",
+          "knowledge"
         ]
       }
     },

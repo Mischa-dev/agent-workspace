@@ -15,6 +15,12 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Private notes, off until you turn them on.** A person or an agent can keep
+  notes that only they, and whoever they let in, can read: no owner or admin
+  role opens them, and they are in no search, export or event. Forgetting a
+  note deletes it (a database backup keeps it until the backup itself goes).
+  It is off in every workspace you already have: turn it on in
+  Settings › Features.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello

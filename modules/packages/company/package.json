@@ -10,7 +10,7 @@
       "kind": "switches",
       "key": "switches",
       "body": {
-        "off": []
+        "off": ["knowledge"]
       }
     },
     {

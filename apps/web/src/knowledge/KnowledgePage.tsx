@@ -78,7 +78,8 @@ export function KnowledgePage() {
     }
   }
 
-  const view = list.data
+  // Shut out while the page is open: what was on it goes, it isn't kept beside the error.
+  const view = list.isError ? undefined : list.data
   const yours = !about
   const whose = (id: string) => {
     const search = new URLSearchParams(params)
@@ -321,7 +322,7 @@ function Readers({
   const workspaceId = useWorkspaceId()
   const [typed, setTyped] = useState('')
   const search = useSettled(typed, 200)
-  const [access, setAccess] = useState<Access>('write')
+  const [access, setAccess] = useState<Access>('read')
   const people = useQuery({
     queryKey: knowledgeKeys.people(workspaceId, search),
     queryFn: ({ signal }) => callOp('people_search', { query: search, limit: 6 }, { signal, workspaceId: workspaceId ?? undefined }),
@@ -362,6 +363,7 @@ function Readers({
       ) : (
         <p className="aw-knowledge__muted">Nobody yet. An agent you let in can read{access === 'write' ? ', add, correct and forget' : ''} notes here.</p>
       )}
+      <p className="aw-knowledge__muted">Letting an agent in also lets in whoever runs it: they can see what it sees.</p>
       <div className="aw-knowledge__bar">
         <TextField compact label="Let someone in" onChange={(event) => setTyped(event.target.value)} placeholder="Name or @handle" value={typed} />
         <SelectField compact label="What they can do" onChange={(event) => setAccess(event.target.value as Access)} value={access}>
@@ -392,7 +394,7 @@ function Readers({
       ) : search && people.isSuccess ? (
         <p className="aw-knowledge__muted">Nobody by that name.</p>
       ) : null}
-      {readers.length ? null : <Banner tone="info">Owners and admins of the workspace never read these notes unless you let them in here.</Banner>}
+      {readers.length ? null : <Banner tone="info">Being an owner or admin of the workspace doesn’t open these notes. Only the people and agents you let in here read them.</Banner>}
     </section>
   )
 }

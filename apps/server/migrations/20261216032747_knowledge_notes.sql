@@ -114,3 +114,12 @@ CREATE POLICY knowledge_holder ON knowledge_readers AS RESTRICTIVE
                     SELECT 1 FROM actors account
                     WHERE account.id = owner_id
                       AND account.owner_account_id = (SELECT tenancy_viewer())));
+
+-- Off to begin with: a module with no row of its own counts as on, so every
+-- workspace there is gets a row that says off, and someone who manages it
+-- turns Private notes on.
+INSERT INTO module_installs (id, workspace_id, module_key, state)
+SELECT gen_random_uuid(), organization.id, 'knowledge', 'off'
+FROM organizations organization
+WHERE organization.id <> direct_scope_id()
+ON CONFLICT (workspace_id, module_key) WHERE space_id IS NULL DO NOTHING;

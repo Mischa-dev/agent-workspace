@@ -1924,8 +1924,11 @@ async fn module_switches_carry_across_to_their_table() {
         let pool = pool.clone();
         async move {
             sqlx::query_as::<_, (String, String, i64)>(
+                // Switches somebody made: a later migration can bring in a
+                // module switched off, in a row that names nobody.
                 "SELECT module_key, state, version FROM module_installs \
-                 WHERE workspace_id = $1 AND space_id IS NULL ORDER BY module_key",
+                 WHERE workspace_id = $1 AND space_id IS NULL \
+                   AND changed_by_actor_id IS NOT NULL ORDER BY module_key",
             )
             .bind(organization)
             .fetch_all(&pool)

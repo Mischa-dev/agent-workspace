@@ -14,7 +14,15 @@
 //! its owner, and readers let in to write. Who may let someone in: the
 //! account and its owner.
 //!
-//! Forgetting deletes the row; nothing of a forgotten note is kept. Audit
+//! No admin path reaches them by another way either: the workspace's guards
+//! don't see these operations (`Operation::GUARDED`), an export leaves the
+//! tables behind, and a connection held to one project or to other
+//! workspaces opens none (`ops::here`), as it opens no DM. What is left is
+//! acting as an account: whoever may act as an agent reads what it reads,
+//! so letting an agent in lets in whoever runs it, as adding it to a DM does.
+//!
+//! Forgetting deletes the row; nothing of a forgotten note is kept (a save
+//! answers without the note's words, since answers are kept for retries). Audit
 //! rows and the `knowledge.changed` event name ids only (rule 10), and the
 //! event is heard by the account the notes are about and each account it
 //! let in, one by one: never by a workspace or a space.
@@ -303,11 +311,13 @@ pub async fn also_open(
 }
 
 /// Tells the account the notes are about, and each account it let in, that
-/// they changed: `change` is saved, forgotten or readers. Ids only.
+/// they changed: `change` is saved, forgotten or readers. `also` is someone
+/// who was let in until now. Ids only.
 pub async fn tell(
     connection: &mut PgConnection,
     workspace: Uuid,
     owner: Uuid,
+    also: Option<Uuid>,
     note: Option<Uuid>,
     change: &'static str,
 ) -> Result<(), AppError> {
@@ -319,6 +329,7 @@ pub async fn tell(
     .fetch_all(&mut *connection)
     .await?;
     heard.push(owner);
+    heard.extend(also.filter(|account| !heard.contains(account)));
     for account in heard {
         crate::events::emit(
             &mut *connection,

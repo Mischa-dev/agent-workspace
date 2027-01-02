@@ -22,6 +22,7 @@
           "artifacts",
           "code",
           "runs",
+          "knowledge",
           "automations"
         ]
       }

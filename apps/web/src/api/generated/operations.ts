@@ -2188,7 +2188,7 @@ export type KnowledgeReaderSetOutput = { readers: KnowledgeReaderLine[] }
 
 export type KnowledgeSaveInput = { about?: string | null; body: string; expectedVersion?: number | null; noteId?: string | null; source?: string | null; topic: string }
 
-export type KnowledgeSaveOutput = { about: string; body: string; createdAt: string; id: string; source?: string | null; topic: string; updatedAt: string; updatedBy?: KnowledgeAccount | null; version: number }
+export type KnowledgeSaveOutput = { about: string; id: string; updatedAt: string; version: number }
 
 export type LabelCreateInput = { color?: string | null; description?: string | null; name?: string | null; projectId: string }
 

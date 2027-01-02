@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::{KnowledgeAccount, KnowledgeNote, KnowledgeReaderLine, Standing};
 use crate::{
+    access::Reach,
     error::AppError,
     ops::{
         ConflictReason, DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm,
@@ -29,6 +30,28 @@ const MODULE: &str = "knowledge";
 /// Whose notes: the account named, else the caller's own.
 fn whose(call: &OpCall<'_>, about: Option<IdRef>) -> Uuid {
     about.map_or_else(|| call.account_id(), IdRef::id)
+}
+
+/// The workspace the call acts in, when the connection it came through may
+/// open private notes there. As with a DM (`access::holding::load_direct`):
+/// one held to a single project opens none, a run's included, since what it
+/// reads is answered there; and one let in to other workspaces opens none
+/// here. `Target::Account` checks neither.
+fn here(call: &OpCall<'_>) -> Result<Uuid, OpError> {
+    let workspace = call.ctx.workspace_id;
+    let caller = &call.ctx.caller;
+    if let Some(limits) = &caller.limits
+        && limits.in_direct(workspace).is_none()
+    {
+        return Err(OpError::not_found("That workspace"));
+    }
+    if matches!(caller.reach(), Reach::Space(_)) {
+        return Err(OpError::Denied {
+            reason: DenyReason::Delegation,
+            message: "This connection is held to one project, so it opens no private notes.".into(),
+        });
+    }
+    Ok(workspace)
 }
 
 fn cannot_write() -> OpError {
@@ -120,7 +143,7 @@ impl Operation for KnowledgeList {
     ) -> Result<KnowledgeListView, OpError> {
         let viewer = call.account_id();
         let owner = whose(call, input.about);
-        let workspace = call.ctx.workspace_id;
+        let workspace = here(call)?;
         let tx = call.tx().await?;
         let standing = super::standing(tx, workspace, owner, viewer).await?;
         let about = super::account_line(tx, workspace, owner)
@@ -182,12 +205,28 @@ impl Targeted for KnowledgeSaveInput {
     }
 }
 
+// What a save answers: which note and version it is now, never its words.
+// The answer is kept for a day for a retry to hear again, and a note's
+// words are kept nowhere but in the note, so forgetting it leaves nothing.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KnowledgeSaved {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    // Whose notes it is in.
+    #[schemars(with = "String")]
+    pub about: Uuid,
+    pub version: i64,
+    pub updated_at: String,
+}
+
 impl Operation for KnowledgeSave {
     const NAME: &'static str = "knowledge_save";
     const KIND: OpKind = OpKind::Create;
     const MODULE: &'static str = MODULE;
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const GUARDED: bool = false;
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Save knowledge note";
     const DESCRIPTION: &'static str = "Add a private note to your own notes, or (about) to \
@@ -195,15 +234,15 @@ impl Operation for KnowledgeSave {
         or theme per note, with where you learned it (source).";
 
     type Input = KnowledgeSaveInput;
-    type Output = KnowledgeNote;
+    type Output = KnowledgeSaved;
 
     async fn run(
         call: &mut OpCall<'_>,
         input: KnowledgeSaveInput,
-    ) -> Result<KnowledgeNote, OpError> {
+    ) -> Result<KnowledgeSaved, OpError> {
         let viewer = call.account_id();
         let owner = whose(call, input.about);
-        let workspace = call.ctx.workspace_id;
+        let workspace = here(call)?;
         let topic = one_line(
             "topic",
             &input.topic,
@@ -314,9 +353,14 @@ impl Operation for KnowledgeSave {
         let note = super::get(tx, workspace, owner, id, viewer)
             .await?
             .ok_or(OpError::Unavailable)?;
-        super::tell(tx, workspace, owner, Some(id), "saved").await?;
+        super::tell(tx, workspace, owner, None, Some(id), "saved").await?;
         call.audit_target("knowledge_note", id, json!({}));
-        Ok(note)
+        Ok(KnowledgeSaved {
+            id: note.id,
+            about: note.about,
+            version: note.version,
+            updated_at: note.updated_at,
+        })
     }
 }
 
@@ -357,6 +401,7 @@ impl Operation for KnowledgeForget {
     const MODULE: &'static str = MODULE;
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const GUARDED: bool = false;
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Forget knowledge notes";
     const DESCRIPTION: &'static str = "Delete a private note for good (noteId), or all of an \
@@ -371,7 +416,7 @@ impl Operation for KnowledgeForget {
     ) -> Result<KnowledgeForgetView, OpError> {
         let viewer = call.account_id();
         let owner = whose(call, input.about);
-        let workspace = call.ctx.workspace_id;
+        let workspace = here(call)?;
         let note = input.note_id.map(IdRef::id);
         if note.is_none() == !input.everything {
             return Err(OpError::invalid(
@@ -395,7 +440,7 @@ impl Operation for KnowledgeForget {
         .await
         .map_err(AppError::from)?;
         if !forgotten.is_empty() {
-            super::tell(tx, workspace, owner, note, "forgotten").await?;
+            super::tell(tx, workspace, owner, None, note, "forgotten").await?;
         }
         if let Some(note) = note {
             if forgotten.is_empty() {
@@ -457,6 +502,7 @@ impl Operation for KnowledgeReaderSet {
     const MODULE: &'static str = MODULE;
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const GUARDED: bool = false;
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Let someone read knowledge notes";
     const DESCRIPTION: &'static str = "Say who else reads your private notes (or an agent's you \
@@ -472,7 +518,7 @@ impl Operation for KnowledgeReaderSet {
         let viewer = call.account_id();
         let owner = whose(call, input.about);
         let reader = input.reader_id.id();
-        let workspace = call.ctx.workspace_id;
+        let workspace = here(call)?;
         if reader == owner {
             return Err(OpError::invalid(
                 "readerId",
@@ -483,9 +529,10 @@ impl Operation for KnowledgeReaderSet {
         if !super::standing(tx, workspace, owner, viewer).await?.manages {
             return Err(cannot_manage());
         }
+        let mut shut_out = None;
         match input.access {
             ReaderAccess::None => {
-                sqlx::query(
+                let gone = sqlx::query(
                     "DELETE FROM knowledge_readers \
                      WHERE workspace_id = $1 AND owner_id = $2 AND reader_id = $3",
                 )
@@ -495,6 +542,8 @@ impl Operation for KnowledgeReaderSet {
                 .execute(&mut **tx)
                 .await
                 .map_err(AppError::from)?;
+                // They hear it too, so a page they have open closes.
+                shut_out = (gone.rows_affected() > 0).then_some(reader);
             }
             access => {
                 let here = sqlx::query_scalar::<_, bool>(
@@ -530,7 +579,7 @@ impl Operation for KnowledgeReaderSet {
                 .map_err(AppError::from)?;
             }
         }
-        super::tell(tx, workspace, owner, None, "readers").await?;
+        super::tell(tx, workspace, owner, shut_out, None, "readers").await?;
         call.audit_target("account", owner, json!({ "reader": reader }));
         let tx = call.tx().await?;
         Ok(KnowledgeReadersView {
