@@ -20,6 +20,8 @@ an open source licence.
   then the page asks for the routine's webhook address and key and says hello
   by calling it. Setup is done when the Bot answers. Several Bots can each
   have their own agent (`docs/grok-bot.md`).
+- **Tasks don't need a repository to be ready.** In a project with no
+  repository, a task no longer counts as not ready for agents for lack of one.
 - **One Features page.** Settings › Modules and Settings › Layout are now one
   page, Settings › Features: a switch for each feature, with the smaller parts
   of it (milestones under Tasks, say) folded beneath. Presets, words and your

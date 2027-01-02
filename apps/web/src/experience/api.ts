@@ -75,6 +75,11 @@ export function useWorkspaceLayout(organizationId: string) {
   })
 }
 
+/** The workspace's layout as it is now, past the cache: for a change worked out from it. */
+export async function readWorkspaceLayout(organizationId: string): Promise<WorkspaceLayoutView> {
+  return asWorkspaceView(await fetchLayout(workspaceLayoutPath(organizationId)))
+}
+
 /**
  * A layout as `layout_update` takes it: the preset, with its parts shown or
  * hidden and its nouns renamed; nothing to follow the next one down.
@@ -99,12 +104,17 @@ export async function saveProjectRules(projectId: string, rules: { role?: RuleRo
   return fetchLayout(projectLayoutPath(projectId))
 }
 
-export async function saveWorkspaceLayout(organizationId: string, layout: Layout | null, expectedVersion: number) {
+/** The write alone, for a caller that refreshes the layouts itself: a read that fails afterwards doesn't make the save look failed. */
+export async function writeWorkspaceLayout(organizationId: string, layout: Layout | null, expectedVersion: number) {
   await callOp(
     'layout_update',
     { projectId: 'workspace', wholeWorkspace: true, ...layoutInput(layout) },
     { workspaceId: organizationId, expectedVersion },
   )
+}
+
+export async function saveWorkspaceLayout(organizationId: string, layout: Layout | null, expectedVersion: number) {
+  await writeWorkspaceLayout(organizationId, layout, expectedVersion)
   return fetchLayout(workspaceLayoutPath(organizationId))
 }
 
