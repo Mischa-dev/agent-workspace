@@ -13,7 +13,7 @@ const TITLES = [
   'Check the board on a phone',
 ]
 const STATUSES = ['Backlog', 'In progress', 'Review', 'Done']
-const PEOPLE = ['Mischa Nelson', 'Rook', 'Wren Alexandria Montgomery-Smith', 'Mara (agent)']
+const PEOPLE = ['Robin Vale', 'Rook', 'Wren Alexandria Montgomery-Smith', 'Mara (agent)']
 
 function sampleValue(field: FieldDecl, index: number): FieldValue {
   switch (field.type) {
