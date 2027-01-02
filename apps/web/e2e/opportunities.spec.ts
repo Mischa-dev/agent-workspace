@@ -18,6 +18,8 @@ const shoot = async (page: Page, name: string) => {
     await page.waitForTimeout(500)
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme })
+      // Colors fade from one scheme to the other.
+      await page.waitForTimeout(300)
       await page.screenshot({ path: path.join(screenshotDir, `opportunities-${name}-${width}-${scheme}.png`) })
     }
   }
@@ -56,8 +58,10 @@ test('an agent’s finds are on the agenda, and a person teaches it, answers it 
   await expect(main.getByRole('list', { name: 'Curious about' })).toContainText('Two pages describe the same setup steps')
   await shoot(page, 'agenda')
 
-  await main.getByRole('button', { name: 'The nightly build has failed three times' }).click()
+  await main.getByRole('button', { name: 'The nightly build has failed three times', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('A real failure would go unseen behind it.')
+  // By name, though it joined after the page opened.
+  await expect(page.getByRole('dialog')).toContainText('Scout')
   await shoot(page, 'details')
   await page.getByRole('dialog').getByRole('button', { name: 'Give feedback' }).click()
   await page.getByLabel('Worth bringing up?').selectOption('yes')

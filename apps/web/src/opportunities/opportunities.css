@@ -13,6 +13,18 @@
   text-decoration: underline;
 }
 
+/* One small menu a row: on a phone it stays beside the title. */
+@media (max-width: 640px) {
+  .aw-opps .aw-row {
+    flex-wrap: nowrap;
+  }
+
+  .aw-opps .aw-row .aw-row__actions {
+    width: auto;
+    padding-left: 0;
+  }
+}
+
 .aw-opps__task {
   font-size: var(--text-sm);
 }

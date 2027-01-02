@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
@@ -63,6 +63,12 @@ export function OpportunitiesPage() {
   })
   const members = useQuery({ ...opQuery('space_member_list', { projectId, limit: 200 }), enabled: Boolean(projectId) })
   const names = useMemo(() => new Map((members.data?.members ?? []).map((member) => [member.actorId, member.name])), [members.data])
+  // An agent connected since the members were read (nothing announces that) is asked for by name once.
+  const { dataUpdatedAt: namedAt, isSuccess: named, refetch: readNames } = members
+  const stranger = named && list.dataUpdatedAt > namedAt && (list.data?.opportunities ?? []).some((one) => !names.has(one.createdBy) || (one.holderId && !names.has(one.holderId)))
+  useEffect(() => {
+    if (stranger) void readNames()
+  }, [readNames, stranger])
   const update = useOp('opportunity_update', { invalidates: [...INVALIDATES] })
   const promote = useOp('opportunity_promote', { invalidates: [...INVALIDATES] })
 
@@ -110,7 +116,7 @@ export function OpportunitiesPage() {
     const meta = [
       holder ? `On ${holder}’s agenda` : null,
       teacher ? `Taught by ${teacher}` : null,
-      opportunity.wait?.until ? `Waits until ${formatRelative(opportunity.wait.until)}` : opportunity.wait?.note || null,
+      opportunity.wait?.until ? `Comes back ${formatRelative(opportunity.wait.until)}` : opportunity.wait?.note || null,
       opportunity.kind || null,
       opportunity.private ? 'Private' : null,
       `changed ${formatRelative(opportunity.updatedAt)}`,
@@ -121,7 +127,7 @@ export function OpportunitiesPage() {
       <Row
         actions={
           writable ? (
-            <Menu items={actions(opportunity)} label={`Actions for ${opportunity.title}`} trigger={<IconButton icon="more" label="Actions" />} />
+            <Menu items={actions(opportunity)} label={`Actions for ${opportunity.title}`} trigger={<IconButton icon="more" label={`Actions for ${opportunity.title}`} size="sm" tooltip={false} />} />
           ) : null
         }
         aside={
