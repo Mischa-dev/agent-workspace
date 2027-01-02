@@ -80,6 +80,9 @@ impl Reach {
 pub const MAX_PINS: i64 = 50;
 /// The most views an agent declares for its home (the table's CHECK too).
 pub const MAX_VIEWS: usize = 20;
+/// Their length together, as JSON. The table's CHECK allows 16,384 as
+/// PostgreSQL writes it, with a space after each comma and colon.
+const MAX_VIEWS_BYTES: usize = 16_000;
 /// The newest facts an Activity read looks through for one page.
 const SCAN: i64 = 1_000;
 
@@ -195,6 +198,12 @@ pub fn validate_views(views: &[AgentHomeView]) -> Result<(), (&'static str, &'st
                 ));
             }
         }
+    }
+    if serde_json::to_vec(views).map_or(usize::MAX, |json| json.len()) > MAX_VIEWS_BYTES {
+        return Err((
+            "views",
+            "Together these views are too long. Use fewer, or shorter addresses.",
+        ));
     }
     Ok(())
 }
@@ -799,5 +808,11 @@ mod tests {
             .map(|i| link(&format!("v{i}"), "/x"))
             .collect::<Vec<_>>();
         assert!(validate_views(&many).is_err());
+        // Each is allowed alone, but together they pass what the table takes.
+        let long = (0..MAX_VIEWS)
+            .map(|i| link(&format!("v{i}"), &format!("/{}", "x".repeat(900))))
+            .collect::<Vec<_>>();
+        assert!(validate_views(&long[..1]).is_ok());
+        assert!(validate_views(&long).is_err());
     }
 }

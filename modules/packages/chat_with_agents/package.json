@@ -22,8 +22,8 @@
           "artifacts",
           "code",
           "runs",
-          "automations",
-          "agent_home"
+          "agent_home",
+          "automations"
         ]
       }
     }
