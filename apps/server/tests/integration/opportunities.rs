@@ -611,3 +611,67 @@ async fn data_too_big_as_kept_is_refused() {
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     world.finish().await;
 }
+
+/// Switched off, in the whole workspace or in one space, every operation
+/// refuses with the reason, for a person and for an agent alike, and
+/// nothing is lost: on again, what was there is there.
+#[tokio::test]
+async fn switched_off_every_operation_refuses() {
+    let Some(world) = world("opp_off").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let mine = op(
+        &world,
+        "rook",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Kept while it is off", "holder": "me"}),
+    )
+    .await;
+    let id = ok(&mine)["id"].as_str().expect("id").to_owned();
+    for (only_here, place) in [(false, "the workspace"), (true, "the space")] {
+        let switch = async |on: bool| {
+            let input = json!({
+                "projectId": work, "modules": {"opportunities": on}, "inProjectOnly": only_here,
+            });
+            ok(&op(&world, "owner", "workspace_update", input).await);
+        };
+        switch(false).await;
+        for (name, input) in [
+            (
+                "opportunity_record",
+                json!({"spaceId": work, "title": "New"}),
+            ),
+            (
+                "opportunity_teach",
+                json!({"spaceId": work, "holder": "@pike", "title": "New"}),
+            ),
+            ("opportunity_list", json!({"spaceId": work})),
+            ("opportunity_get", json!({"opportunityId": id})),
+            (
+                "opportunity_update",
+                json!({"opportunityId": id, "stage": "checked"}),
+            ),
+            (
+                "opportunity_respond",
+                json!({"opportunityId": id, "note": "Seen"}),
+            ),
+            ("opportunity_promote", json!({"opportunityId": id})),
+        ] {
+            for who in ["lena", "rook"] {
+                let refused = op(&world, who, name, input.clone()).await;
+                assert_eq!(
+                    (&refused["outcome"], &refused["retryCategory"]),
+                    (&json!("permission_denied"), &json!("module")),
+                    "{name} by {who}, off in {place}: {refused}"
+                );
+                assert!(!refused.to_string().contains("Kept while"), "{refused}");
+            }
+        }
+        switch(true).await;
+        let list = op(&world, "rook", "opportunity_list", json!({"spaceId": work})).await;
+        assert_eq!(ids(&list), vec![id.clone()], "on again in {place}");
+        assert_eq!(ok(&list)["opportunities"][0]["stage"], "noticed");
+    }
+    world.finish().await;
+}
