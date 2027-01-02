@@ -2280,7 +2280,7 @@ export type MachineListOutput = { machines: MachineView[] }
 
 export type MachineReportInput = { machine: string; report: unknown }
 
-export type MachineReportOutput = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+export type MachineReportOutput = { id: string; name: string; reportedAt: string }
 
 export type MemoryPageGetInput = { conversation?: string | null; space?: string | null }
 

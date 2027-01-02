@@ -129901,32 +129901,25 @@
                           "type": "string"
                         },
                         "value": {
+                          "description": "What machine_report answers: which row it kept, never the report back, so\nneither the agent's context nor the request receipts hold a copy.",
                           "properties": {
-                            "accountId": {
-                              "type": "string"
-                            },
                             "id": {
                               "type": "string"
                             },
                             "name": {
                               "type": "string"
                             },
-                            "report": {
-                              "description": "The report as the agent sent it (machine-report/1)."
-                            },
                             "reportedAt": {
-                              "description": "When it was last reported, as RFC 3339.",
+                              "description": "When it was reported, as RFC 3339.",
                               "type": "string"
                             }
                           },
                           "required": [
                             "id",
-                            "accountId",
                             "name",
-                            "report",
                             "reportedAt"
                           ],
-                          "title": "MachineView",
+                          "title": "MachineReported",
                           "type": "object"
                         }
                       },
@@ -130060,32 +130053,25 @@
                           "type": "string"
                         },
                         "value": {
+                          "description": "What machine_report answers: which row it kept, never the report back, so\nneither the agent's context nor the request receipts hold a copy.",
                           "properties": {
-                            "accountId": {
-                              "type": "string"
-                            },
                             "id": {
                               "type": "string"
                             },
                             "name": {
                               "type": "string"
                             },
-                            "report": {
-                              "description": "The report as the agent sent it (machine-report/1)."
-                            },
                             "reportedAt": {
-                              "description": "When it was last reported, as RFC 3339.",
+                              "description": "When it was reported, as RFC 3339.",
                               "type": "string"
                             }
                           },
                           "required": [
                             "id",
-                            "accountId",
                             "name",
-                            "report",
                             "reportedAt"
                           ],
-                          "title": "MachineView",
+                          "title": "MachineReported",
                           "type": "object"
                         }
                       },

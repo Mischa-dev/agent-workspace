@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
+import { isApiError } from '../api/errors'
+import { useWorkspaceId } from '../app/workspace'
 import type { AgentHomeViewProps } from '../modules/define'
 import {
   Banner,
@@ -22,6 +24,7 @@ import {
   MACHINE_REFRESH_MS,
   STALE_AFTER_MS,
   forgetMachine,
+  linkableUrl,
   listMachines,
   machineKeys,
   readReport,
@@ -38,10 +41,14 @@ import './machines.css'
  * machine can report one; an agent without shows how to start.
  */
 export default function MachineView({ agentId }: AgentHomeViewProps) {
+  const workspaceId = useWorkspaceId()
   const machines = useQuery({
-    queryKey: machineKeys.list(agentId),
-    queryFn: () => listMachines(agentId),
+    queryKey: machineKeys.list(agentId, workspaceId),
+    queryFn: ({ signal }) => listMachines(agentId, workspaceId, signal),
+    enabled: Boolean(workspaceId),
     refetchInterval: MACHINE_REFRESH_MS,
+    // Someone who doesn't manage the agent is told not found; asking again won't change that.
+    retry: (failures, error) => !notManaged(error) && failures < 2,
   })
   return (
     <div className="aw-machines">
@@ -51,10 +58,15 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
       </PageHeader>
       {machines.isPending ? (
         <ListSkeleton label="Loading machines" rows={3} />
+      ) : machines.isError && notManaged(machines.error) ? (
+        <EmptyState icon="lock" title="Only its managers see this">
+          An agent’s machine report shows to the agent and the people who manage it. Ask one of them if you need to know how it
+          runs.
+        </EmptyState>
       ) : machines.isError ? (
         <ErrorState error={machines.error} onRetry={() => void machines.refetch()} title="The machine report didn’t load" />
       ) : machines.data.machines.length ? (
-        machines.data.machines.map((machine) => <MachineCard agentId={agentId} key={machine.id} loadedAt={machines.dataUpdatedAt} machine={machine} />)
+        machines.data.machines.map((machine) => <MachineCard agentId={agentId} key={machine.id} workspaceId={workspaceId} loadedAt={machines.dataUpdatedAt} machine={machine} />)
       ) : (
         <EmptyState icon="terminal" title="No machine reported yet">
           An agent that runs on a machine of its own can show it here by sending a machine report (the machine_report tool)
@@ -65,13 +77,28 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
   )
 }
 
-function MachineCard({ agentId, loadedAt, machine }: { agentId: string; loadedAt: number; machine: Machine }) {
+/** machine_list answers not found to someone who can't manage the agent. */
+function notManaged(error: unknown): boolean {
+  return isApiError(error) && (error.code === 'not_found' || error.status === 404)
+}
+
+function MachineCard({
+  agentId,
+  loadedAt,
+  machine,
+  workspaceId,
+}: {
+  agentId: string
+  loadedAt: number
+  machine: Machine
+  workspaceId: string | null | undefined
+}) {
   const queryClient = useQueryClient()
   const [forgetting, setForgetting] = useState(false)
   const forget = useMutation({
-    mutationFn: () => forgetMachine(agentId, machine.name),
+    mutationFn: () => forgetMachine(agentId, machine.name, workspaceId),
     onSuccess: () => setForgetting(false),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: machineKeys.list(agentId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: machineKeys.list(agentId, workspaceId) }),
   })
   const r = readReport(machine.report)
   const m = r.machine
@@ -158,12 +185,12 @@ function MachineCard({ agentId, loadedAt, machine }: { agentId: string; loadedAt
                 key={`t-${tunnel.name}`}
                 meta={`port ${tunnel.port ?? '?'}${tunnel.via ? ` through ${tunnel.via}` : ''}`}
                 title={
-                  tunnel.url ? (
+                  linkableUrl(tunnel.url) ? (
                     <a href={tunnel.url} rel="noreferrer" target="_blank">
                       {tunnel.url}
                     </a>
                   ) : (
-                    `${tunnel.name} (no address yet)`
+                    tunnel.url ?? `${tunnel.name} (no address yet)`
                   )
                 }
               />

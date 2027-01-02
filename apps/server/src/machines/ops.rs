@@ -48,6 +48,18 @@ pub struct MachineView {
     pub reported_at: String,
 }
 
+/// What machine_report answers: which row it kept, never the report back, so
+/// neither the agent's context nor the request receipts hold a copy.
+#[derive(Debug, Serialize, JsonSchema, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineReported {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub name: String,
+    /// When it was reported, as RFC 3339.
+    pub reported_at: String,
+}
+
 const SELECT: &str = "SELECT id, account_id, name, report, \
     to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS reported_at \
     FROM agent_machines";
@@ -138,9 +150,12 @@ impl Operation for MachineReport {
         Send it every few minutes while you run, and once after a change. Leave secrets out.";
 
     type Input = MachineReportInput;
-    type Output = MachineView;
+    type Output = MachineReported;
 
-    async fn run(call: &mut OpCall<'_>, input: MachineReportInput) -> Result<MachineView, OpError> {
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: MachineReportInput,
+    ) -> Result<MachineReported, OpError> {
         let name = machine_name(&input.machine)?;
         let Some(object) = input.report.as_object() else {
             return Err(OpError::invalid(
@@ -203,11 +218,15 @@ impl Operation for MachineReport {
         changed(tx, workspace_id, account, account, id).await?;
         call.audit_target("agent_machine", id, json!({ "reported": true }));
         let tx = call.tx().await?;
-        let row = sqlx::query_as::<_, MachineView>(&format!("{SELECT} WHERE id = $1"))
-            .bind(id)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(AppError::from)?;
+        let row = sqlx::query_as::<_, MachineReported>(
+            "SELECT id, name, \
+             to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS reported_at \
+             FROM agent_machines WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
         Ok(row)
     }
 }

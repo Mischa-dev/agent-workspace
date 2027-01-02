@@ -63,6 +63,10 @@ async fn an_agent_reports_its_machine_and_only_it_and_its_managers_read_it() {
     )
     .await;
     assert_eq!(sent["outcome"], "ok", "{sent}");
+    // The answer says which row was kept, never the report back.
+    assert!(sent["value"]["id"].is_string(), "{sent}");
+    assert_eq!(sent["value"]["name"], "studio");
+    assert!(sent["value"].get("report").is_none(), "{sent}");
     // A second report replaces the first: one row per machine name, case aside.
     let again = tool(
         &world.app,
