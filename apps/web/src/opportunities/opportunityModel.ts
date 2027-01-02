@@ -65,6 +65,11 @@ export function nextStages(stage: Stage): Stage[] {
   return all.filter((next) => next !== stage)
 }
 
+/** Whether a person can put one in this stage: promoting makes a task, and only the server expires. */
+export function canMoveTo(stage: Stage): boolean {
+  return stage !== 'promoted' && stage !== 'expired'
+}
+
 /** A move's menu words. */
 export const MOVE_LABELS: Record<Stage, string> = {
   noticed: 'Open again',

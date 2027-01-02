@@ -27,7 +27,8 @@
           "agents",
           "inbox",
           "automations",
-          "suggestions"
+          "suggestions",
+          "opportunities"
         ]
       }
     },

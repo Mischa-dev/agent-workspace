@@ -520,7 +520,8 @@ pub fn register_jobs(registry: &mut JobRegistry) {
 
 /// Ends the waits that are due (telling each addressee) and expires the
 /// open opportunities whose time ran out, at most `limit` of each; returns
-/// how many rows it changed.
+/// the larger of the two counts, for a caller that goes on while a round is
+/// full.
 pub async fn sweep(pool: &sqlx::PgPool, limit: i64) -> Result<usize, AppError> {
     // Due rows are found across every workspace.
     crate::tenancy::system("opportunities.sweep", Box::pin(sweep_here(pool, limit))).await
@@ -528,53 +529,67 @@ pub async fn sweep(pool: &sqlx::PgPool, limit: i64) -> Result<usize, AppError> {
 
 async fn sweep_here(pool: &sqlx::PgPool, limit: i64) -> Result<usize, AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let woken = sqlx::query_as::<_, Row>(&format!(
-        "WITH due AS ( \
-             SELECT id FROM opportunities \
-             WHERE wait_until <= now() AND closed_at IS NULL \
-             ORDER BY wait_until LIMIT $1 FOR UPDATE SKIP LOCKED) \
-         UPDATE opportunities o SET wait_until = NULL, version = o.version + 1, \
-             updated_at = now() \
-         FROM due WHERE o.id = due.id RETURNING {COLUMNS}"
-    ))
+    // Expiry first: one whose time ran out while it waited is over, and
+    // nobody is woken for it. Each row is apart from the others, so one
+    // that fails doesn't keep every workspace's from ending.
+    let expired = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM opportunities \
+         WHERE expires_at <= now() AND closed_at IS NULL \
+         ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
     .bind(limit)
     .fetch_all(&mut *transaction)
     .await?;
-    for row in &woken {
-        address(&mut transaction, row, &catalog::OPPORTUNITY_DUE, None).await?;
-        announce(
-            &mut transaction,
-            row,
-            &catalog::OPPORTUNITY_UPDATED,
-            &["waitUntil"],
-            None,
-        )
+    let mut moved_out = 0;
+    for id in expired {
+        let done = crate::jobs::row_apart(&mut transaction, SWEEP_KIND, id, async |apart| {
+            let row = sqlx::query_as::<_, Row>(&format!(
+                "UPDATE opportunities o SET stage = 'expired', closed_at = now(), \
+                     wait_until = NULL, version = o.version + 1, updated_at = now() \
+                 WHERE o.id = $1 RETURNING {COLUMNS}"
+            ))
+            .bind(id)
+            .fetch_one(&mut **apart)
+            .await?;
+            announce(apart, &row, &catalog::OPPORTUNITY_UPDATED, &["stage"], None).await
+        })
         .await?;
+        moved_out += usize::from(done.is_some());
     }
-    let expired = sqlx::query_as::<_, Row>(&format!(
-        "WITH due AS ( \
-             SELECT id FROM opportunities \
-             WHERE expires_at <= now() AND closed_at IS NULL \
-             ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED) \
-         UPDATE opportunities o SET stage = 'expired', closed_at = now(), wait_until = NULL, \
-             version = o.version + 1, updated_at = now() \
-         FROM due WHERE o.id = due.id RETURNING {COLUMNS}"
-    ))
+    let waited = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM opportunities \
+         WHERE wait_until <= now() AND closed_at IS NULL \
+         ORDER BY wait_until LIMIT $1 FOR UPDATE SKIP LOCKED",
+    )
     .bind(limit)
     .fetch_all(&mut *transaction)
     .await?;
-    for row in &expired {
-        announce(
-            &mut transaction,
-            row,
-            &catalog::OPPORTUNITY_UPDATED,
-            &["stage"],
-            None,
-        )
+    let mut woken = 0;
+    for id in waited {
+        let done = crate::jobs::row_apart(&mut transaction, SWEEP_KIND, id, async |apart| {
+            let row = sqlx::query_as::<_, Row>(&format!(
+                "UPDATE opportunities o SET wait_until = NULL, version = o.version + 1, \
+                     updated_at = now() \
+                 WHERE o.id = $1 RETURNING {COLUMNS}"
+            ))
+            .bind(id)
+            .fetch_one(&mut **apart)
+            .await?;
+            address(apart, &row, &catalog::OPPORTUNITY_DUE, None).await?;
+            announce(
+                apart,
+                &row,
+                &catalog::OPPORTUNITY_UPDATED,
+                &["waitUntil"],
+                None,
+            )
+            .await
+        })
         .await?;
+        woken += usize::from(done.is_some());
     }
     transaction.commit().await?;
-    Ok(woken.len().max(expired.len()))
+    Ok(moved_out.max(woken))
 }
 
 // ---------------------------------------------------------------------------

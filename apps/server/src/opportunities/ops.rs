@@ -21,8 +21,8 @@ use crate::{
     error::AppError,
     events::catalog,
     ops::{
-        Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
-        refs::IdRef,
+        DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
+        Targeted, refs::IdRef,
     },
     work_item_commands::{
         AllocatedNumberMetadata, CommandActor, CreateWorkItemCommand, CreateWorkItemOutcome,
@@ -999,6 +999,21 @@ impl Operation for OpportunityUpdate {
         let current = locked(call, input.opportunity_id.id()).await?;
         check_version(&current, input.expected_version)?;
         let viewer = call.account_id();
+        // Anyone who changes tasks here may move a shared one on, but not
+        // hide it from everybody else.
+        if input
+            .private
+            .is_some_and(|private| private != current.private)
+            && !current.audience().contains(&viewer)
+        {
+            return Err(OpError::Denied {
+                reason: DenyReason::Rule,
+                message: Cow::Borrowed(
+                    "Only who noticed it, whose agenda it is on and who it is for choose \
+                     whether it is private.",
+                ),
+            });
+        }
         let space = current.space_id;
         let tx = call.tx().await?;
         let holder = match input.holder.as_deref().map(str::trim) {
@@ -1033,6 +1048,10 @@ impl Operation for OpportunityUpdate {
             return Err(invalid("stage", "Say what to change."));
         }
         let before = super::audiences(&current);
+        // Opened again: a wait or an expiry already past is over, or the
+        // next round of the sweep would close it once more.
+        let reopened =
+            current.closed_at.is_some() && input.stage.is_some_and(|stage| !stage.closed());
         sqlx::query(
             "UPDATE opportunities SET \
                  stage = COALESCE($2, stage), \
@@ -1043,11 +1062,15 @@ impl Operation for OpportunityUpdate {
                  confidence = COALESCE($8, confidence), \
                  holder_account_id = CASE WHEN $9 THEN $10 ELSE holder_account_id END, \
                  private = COALESCE($11, private), \
-                 wait_until = CASE WHEN $12 THEN $13 ELSE wait_until END, \
+                 wait_until = CASE WHEN $12 THEN $13 \
+                                   WHEN $24 AND wait_until <= now() THEN NULL \
+                                   ELSE wait_until END, \
                  wait_event = CASE WHEN $14 THEN $15 ELSE wait_event END, \
                  wait_thing_id = CASE WHEN $16 THEN $17 ELSE wait_thing_id END, \
                  wait_note = COALESCE($18, wait_note), \
-                 expires_at = CASE WHEN $19 THEN $20 ELSE expires_at END, \
+                 expires_at = CASE WHEN $19 THEN $20 \
+                                   WHEN $24 AND expires_at <= now() THEN NULL \
+                                   ELSE expires_at END, \
                  outcome = COALESCE($21, outcome), \
                  outcome_note = COALESCE($22, outcome_note), \
                  data = COALESCE($23, data), \
@@ -1077,11 +1100,12 @@ impl Operation for OpportunityUpdate {
         .bind(input.outcome.map(Outcome::key))
         .bind(outcome_note)
         .bind(data)
+        .bind(reopened)
         .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        // The updater may have taken it out of their own sight (made it
-        // private on someone else's agenda): read it back as written.
+        // The updater may have taken it out of their own sight (moved a
+        // private one to someone else's agenda): read it back as written.
         let row = sqlx::query_as::<_, Row>(&format!(
             "SELECT {} FROM opportunities o WHERE o.id = $1",
             super::COLUMNS
@@ -1249,7 +1273,7 @@ impl Operation for OpportunityPromote {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Make a task of an opportunity";
     const DESCRIPTION: &'static str = "Make a task from the opportunity, link the two, and close \
-        it as promoted.";
+        it as promoted. Everyone in the space sees the task, a private one's too.";
     const EMITS: &'static [&'static str] = &["task.created", "opportunity.updated"];
 
     type Input = OpportunityPromoteInput;

@@ -16,10 +16,12 @@ type Respond = OpInput<'opportunity_respond'>
  * you wish they had noticed or suggested. It goes on their agenda as an
  * example, private to the two of you unless shared.
  */
-export function TeachDialog({ members, onClose, projectId }: { members: MemberLine[]; onClose: () => void; projectId: string }) {
-  // Agents first: they are who most often learns from this. Anyone in the space can be taught.
-  const choices = [...members].filter((member) => member.active).sort((a, b) => Number(b.kind === 'agent') - Number(a.kind === 'agent') || a.name.localeCompare(b.name))
-  const [holder, setHolder] = useState(choices.find((member) => member.kind === 'agent')?.actorId ?? choices[0]?.actorId ?? '')
+export function TeachDialog({ me, members, onClose, projectId }: { me?: string; members: MemberLine[]; onClose: () => void; projectId: string }) {
+  // Agents first: they are who most often learns from this. Anyone else in the space can be taught.
+  const choices = [...members].filter((member) => member.active && member.actorId !== me).sort((a, b) => Number(b.kind === 'agent') - Number(a.kind === 'agent') || a.name.localeCompare(b.name))
+  // The first of them until someone is chosen: the members may still be loading when this opens.
+  const [chosen, setChosen] = useState('')
+  const holder = chosen || choices[0]?.actorId || ''
   const [title, setTitle] = useState('')
   const [why, setWhy] = useState('')
   const [permission, setPermission] = useState<Permission | ''>('')
@@ -28,7 +30,7 @@ export function TeachDialog({ members, onClose, projectId }: { members: MemberLi
   const teach = useOp('opportunity_teach', { invalidates: [...INVALIDATES] })
   const submit = async () => {
     setProblem(null)
-    if (!holder) return setProblem('Choose who to teach.')
+    if (!holder) return setProblem('There is nobody else here to teach yet. Add an agent to the project first.')
     if (!title.trim()) return setProblem('Say what you wish they had brought up.')
     try {
       await teach.mutateAsync({
@@ -66,7 +68,7 @@ export function TeachDialog({ members, onClose, projectId }: { members: MemberLi
       title="Teach"
     >
       {problem ? <Banner tone="danger">{problem}</Banner> : null}
-      <SelectField label="Who" onChange={(event) => setHolder(event.target.value)} required value={holder}>
+      <SelectField label="Who" onChange={(event) => setChosen(event.target.value)} required value={holder}>
         {choices.map((member) => (
           <option key={member.actorId} value={member.actorId}>
             {member.name}
@@ -174,7 +176,8 @@ export function OpportunityDialog({
   id: string
   names: Map<string, string>
   onClose: () => void
-  onFeedback: (opportunity: Opportunity) => void
+  /** Left out when the viewer may not give feedback. */
+  onFeedback?: (opportunity: Opportunity) => void
 }) {
   const one = useQuery(opQuery('opportunity_get', { opportunityId: id }))
   const name = (account?: string | null) => (account ? (names.get(account) ?? 'Someone') : null)
@@ -187,9 +190,11 @@ export function OpportunityDialog({
             <Button onClick={onClose} variant="ghost">
               Close
             </Button>
-            <Button icon="star" onClick={() => onFeedback(opportunity)}>
-              Give feedback
-            </Button>
+            {onFeedback ? (
+              <Button icon="star" onClick={() => onFeedback(opportunity)}>
+                Give feedback
+              </Button>
+            ) : null}
           </>
         ) : null
       }

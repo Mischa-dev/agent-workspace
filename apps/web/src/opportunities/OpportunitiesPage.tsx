@@ -5,6 +5,8 @@ import { Link, useParams } from 'react-router-dom'
 import { opQuery, useOp } from '../api/ops'
 import { thingHref } from '../app/thingHref'
 import { toastError } from '../app/toastError'
+import { can } from '../auth/can'
+import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
@@ -28,7 +30,7 @@ import {
   type MenuEntry,
 } from '../ui'
 import { FeedbackDialog, OpportunityDialog, TeachDialog } from './OpportunityDialogs'
-import { MOVE_LABELS, STAGE_LABELS, groupAgenda, nextStages, type Opportunity, type Stage } from './opportunityModel'
+import { MOVE_LABELS, STAGE_LABELS, canMoveTo, groupAgenda, nextStages, type Opportunity, type Stage } from './opportunityModel'
 import './opportunities.css'
 
 type Tab = 'agenda' | 'taught' | 'closed'
@@ -44,6 +46,7 @@ const INVALIDATES = ['opportunity_list', 'opportunity_get'] as const
 export function OpportunitiesPage() {
   const { projectId = '' } = useParams()
   const project = useProject(projectId)
+  const me = useAuthenticatedSession().user.actorId
   const experience = useProjectExperience(projectId)
   const [tab, setTab] = useState<Tab>('agenda')
   const [teaching, setTeaching] = useState(false)
@@ -68,7 +71,8 @@ export function OpportunitiesPage() {
   if (project.isError) return <ProjectPageError error={project.error} onRetry={() => void project.refetch()} />
   if (!experience.shows('area.opportunities')) return <EmptyState icon="star" title="Opportunities are hidden in this project’s layout" />
 
-  const writable = !project.data.archivedAt
+  const writable = !project.data.archivedAt && can(project.data, 'tasks.suggest')
+  const makesTasks = writable && can(project.data, 'tasks.create')
   const opportunities = list.data?.opportunities ?? []
 
   const move = async (opportunity: Opportunity, stage: Stage) => {
@@ -77,7 +81,8 @@ export function OpportunitiesPage() {
       const back = opportunity.stage
       showToast({
         title: `${MOVE_LABELS[stage].replace(/ it$/, '')}: ${opportunity.title}`,
-        onUndo: () => update.mutateAsync({ opportunityId: opportunity.id, stage: back }),
+        // An expired one can't be put back to expired: only the server expires.
+        onUndo: canMoveTo(back) ? () => update.mutateAsync({ opportunityId: opportunity.id, stage: back }) : undefined,
       })
     } catch (error) {
       toastError('The opportunity didn’t move', error)
@@ -95,7 +100,7 @@ export function OpportunitiesPage() {
 
   const actions = (opportunity: Opportunity): MenuEntry[] => [
     ...nextStages(opportunity.stage).map((stage) => ({ label: MOVE_LABELS[stage], onSelect: () => void move(opportunity, stage) })),
-    ...(opportunity.closed ? [] : [{ label: 'Make a task', icon: 'checklist' as const, onSelect: () => void makeTask(opportunity) }]),
+    ...(opportunity.closed || !makesTasks ? [] : [{ label: opportunity.private ? 'Make a task everyone here sees' : 'Make a task', icon: 'checklist' as const, onSelect: () => void makeTask(opportunity) }]),
     { label: 'Give feedback', icon: 'star' as const, onSelect: () => setRating(opportunity) },
   ]
 
@@ -121,7 +126,7 @@ export function OpportunitiesPage() {
         }
         aside={
           opportunity.stage === 'suggested' ? (
-            <StatusChip tone="warning">Needs you</StatusChip>
+            <StatusChip tone="warning">{opportunity.forAccountId && opportunity.forAccountId !== me ? 'Suggested' : 'Needs you'}</StatusChip>
           ) : opportunity.closed ? (
             <StatusChip tone="muted">{STAGE_LABELS[opportunity.stage]}</StatusChip>
           ) : null
@@ -199,16 +204,20 @@ export function OpportunitiesPage() {
           </RowList>
         ),
       )}
-      {teaching ? <TeachDialog members={members.data?.members ?? []} onClose={() => setTeaching(false)} projectId={projectId} /> : null}
+      {teaching ? <TeachDialog me={me} members={members.data?.members ?? []} onClose={() => setTeaching(false)} projectId={projectId} /> : null}
       {open ? (
         <OpportunityDialog
           id={open}
           names={names}
           onClose={() => setOpen(null)}
-          onFeedback={(opportunity) => {
-            setOpen(null)
-            setRating(opportunity)
-          }}
+          onFeedback={
+            writable
+              ? (opportunity) => {
+                  setOpen(null)
+                  setRating(opportunity)
+                }
+              : undefined
+          }
         />
       ) : null}
       {rating ? <FeedbackDialog onClose={() => setRating(null)} opportunity={rating} /> : null}

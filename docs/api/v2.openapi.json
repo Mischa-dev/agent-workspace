@@ -142852,7 +142852,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_promote": {
       "post": {
-        "description": "Make a task from the opportunity, link the two, and close it as promoted. Needs \"Create tasks\" where it acts.",
+        "description": "Make a task from the opportunity, link the two, and close it as promoted. Everyone in the space sees the task, a private one's too. Needs \"Create tasks\" where it acts.",
         "operationId": "opportunity_promote",
         "parameters": [
           {

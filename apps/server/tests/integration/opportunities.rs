@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::support::{
     app::{send, tool},
     callers::drain_events,
+    db::{MIGRATOR, db_before},
     world::{Workspace, WorldBuilder},
 };
 
@@ -54,6 +55,7 @@ async fn world(name: &str) -> Option<Workspace> {
         .person("mara", "member")
         .person("vera", "viewer")
         .agent("rook", "member")
+        .agent("pike", "member")
         .build(name)
         .await
 }
@@ -148,6 +150,94 @@ async fn a_taught_opportunity_is_private_to_its_teacher_and_holder() {
             .iter()
             .any(|(kind, _, account, _)| kind == "opportunity.taught" && *account == Some(rook))
     );
+    // And it reaches the agent where it listens; another agent in the same
+    // space hears nothing of it.
+    let heard = heard(&world, "rook").await;
+    assert!(heard.contains("opportunity.taught"), "{heard}");
+    let other = self::heard(&world, "pike").await;
+    assert!(!other.contains(&id), "{other}");
+    world.finish().await;
+}
+
+/// What an agent's event feed answers, as text.
+async fn heard(world: &Workspace, who: &str) -> String {
+    let feed = op(
+        world,
+        who,
+        "event_list",
+        json!({"limit": 50, "waitSeconds": 0}),
+    )
+    .await;
+    assert_eq!(feed["outcome"], "ok", "{feed}");
+    feed.to_string()
+}
+
+/// The workspaces there are when the module arrives keep it off until
+/// someone turns it on: a module with no switch counts as on.
+#[tokio::test]
+async fn a_workspace_that_was_there_before_starts_with_it_off() {
+    let Some(db) = db_before("opp_off", 20261216025917).await else {
+        return;
+    };
+    let workspace = Uuid::now_v7();
+    sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ($1, 'Acme', 'acme')")
+        .bind(workspace)
+        .execute(&db.pool)
+        .await
+        .expect("workspace");
+    MIGRATOR.run(&db.pool).await.expect("the rest");
+    let mut connection = db.pool.acquire().await.expect("connection");
+    let on = agent_workspace_server::modules::state::workspace(&mut connection, workspace)
+        .await
+        .expect("modules");
+    assert!(!on.contains("opportunities"));
+    assert!(on.contains("tasks"), "nothing else is switched");
+    drop(connection);
+    db.finish().await;
+}
+
+/// Anyone who changes tasks may move a shared one on; only its own people
+/// choose who sees it.
+#[tokio::test]
+async fn only_its_own_people_hide_a_shared_one() {
+    let Some(world) = world("opp_hide").await else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let shared = op(
+        &world,
+        "rook",
+        "opportunity_record",
+        json!({"spaceId": work, "title": "Tidy the old branches", "holder": "me"}),
+    )
+    .await;
+    let id = ok(&shared)["id"].as_str().expect("id").to_owned();
+    let refused = op(
+        &world,
+        "mara",
+        "opportunity_update",
+        json!({"opportunityId": id, "private": true}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    let moved = op(
+        &world,
+        "mara",
+        "opportunity_update",
+        json!({"opportunityId": id, "stage": "checked", "private": false}),
+    )
+    .await;
+    assert_eq!(ok(&moved)["stage"], "checked");
+    let hidden = op(
+        &world,
+        "rook",
+        "opportunity_update",
+        json!({"opportunityId": id, "private": true}),
+    )
+    .await;
+    assert_eq!(ok(&hidden)["private"], true);
+    let list = op(&world, "mara", "opportunity_list", json!({"spaceId": work})).await;
+    assert!(ids(&list).is_empty(), "{list}");
     world.finish().await;
 }
 
@@ -349,11 +439,30 @@ async fn waits_end_and_open_ones_expire() {
     let woke = read(waiting.clone()).await;
     assert!(ok(&woke).get("wait").is_none(), "{woke}");
     assert_eq!(ok(&woke)["stage"], "revisit");
-    let expired = read(expiring).await;
+    let expired = read(expiring.clone()).await;
     assert_eq!(ok(&expired)["stage"], "expired");
     // A closed one doesn't expire again.
-    let still = read(dismissed).await;
+    let still = read(dismissed.clone()).await;
     assert_eq!(ok(&still)["stage"], "dismissed");
+
+    // Opened again, it stays open: the time that already passed is over.
+    for id in [&expiring, &dismissed] {
+        let reopened = op(
+            &world,
+            "rook",
+            "opportunity_update",
+            json!({"opportunityId": id, "stage": "noticed"}),
+        )
+        .await;
+        assert!(ok(&reopened).get("expiresAt").is_none(), "{reopened}");
+    }
+    agent_workspace_server::opportunities::sweep(world.pool(), 100)
+        .await
+        .expect("sweep again");
+    for id in [&expiring, &dismissed] {
+        let open = read(id.clone()).await;
+        assert_eq!(ok(&open)["stage"], "noticed", "{open}");
+    }
 
     // Its holder was told the wait ended.
     drain_events(&world.state).await;
@@ -366,5 +475,7 @@ async fn waits_end_and_open_ones_expire() {
     .await
     .expect("events");
     assert_eq!(due, vec![Some(world.agents["rook"].actor)]);
+    let heard = heard(&world, "rook").await;
+    assert!(heard.contains("opportunity.due"), "{heard}");
     world.finish().await;
 }

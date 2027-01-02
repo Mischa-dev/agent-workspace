@@ -26,7 +26,8 @@
           "runs",
           "agents",
           "automations",
-          "suggestions"
+          "suggestions",
+          "opportunities"
         ]
       }
     },

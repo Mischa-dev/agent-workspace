@@ -15,6 +15,12 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries both texts, `/app/LICENSE` and `/app/LICENSE-APACHE-2.0`.
 
+- **Opportunities (off until you turn it on).** A feature for things that
+  might be worth doing and aren't tasks yet: agents and people note them, let
+  them wait, suggest them, and turn one into a task. **Teach** tells an agent
+  "I wish you'd brought this up". It is off in every workspace, old and new,
+  except a new one that starts with everything on: turn it on in Settings ›
+  Features.
 - **Grok Bots can be agents.** **Add an agent** and **Run it somewhere
   else** offer Grok Bot: one message sets up its connection and its routine,
   then the page asks for the routine's webhook address and key and says hello

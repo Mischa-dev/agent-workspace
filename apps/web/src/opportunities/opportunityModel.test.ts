@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { agendaGroup, feedbackSummary, groupAgenda, nextStages } from './opportunityModel'
+import { agendaGroup, canMoveTo, feedbackSummary, groupAgenda, nextStages } from './opportunityModel'
 
 const NOW = Date.parse('2026-12-16T12:00:00Z')
 
@@ -37,6 +37,12 @@ describe('moves and feedback', () => {
     expect(nextStages('promoted')).toEqual([])
     expect(nextStages('noticed')).toContain('investigating')
     expect(nextStages('suggested')).not.toContain('suggested')
+  })
+
+  it('never offers to put one back to expired or promoted', () => {
+    expect(canMoveTo('expired')).toBe(false)
+    expect(canMoveTo('promoted')).toBe(false)
+    expect(canMoveTo('dismissed')).toBe(true)
   })
 
   it('says feedback in a line', () => {

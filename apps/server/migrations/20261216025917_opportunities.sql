@@ -114,3 +114,11 @@ RETURNS BOOLEAN LANGUAGE sql STABLE AS $$
         OR viewer = opportunity.holder_account_id
         OR viewer = opportunity.for_account_id
 $$;
+
+-- Off until someone turns it on. A module without a switch counts as on, so
+-- every workspace there is gets one that says off; a new workspace's shape
+-- leaves it off too (modules/packages).
+INSERT INTO module_installs (id, workspace_id, module_key, state)
+SELECT gen_random_uuid(), workspace.id, 'opportunities', 'off'
+FROM organizations workspace
+ON CONFLICT DO NOTHING;
