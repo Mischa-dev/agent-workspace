@@ -521,7 +521,8 @@ impl Operation for KnowledgeReaderSet {
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Let someone read knowledge notes";
     const DESCRIPTION: &'static str = "Say who else reads your private notes (or an agent's you \
-        own): access read, write, or none. Nobody else reads them, whatever their role.";
+        own): access read, write, or none. No role opens them by itself; letting an \
+        agent in also lets in whoever can manage it.";
 
     type Input = KnowledgeReaderSetInput;
     type Output = KnowledgeReadersView;

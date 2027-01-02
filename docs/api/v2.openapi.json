@@ -124393,7 +124393,7 @@
     },
     "/api/v2/w/{workspace}/ops/knowledge_reader_set": {
       "post": {
-        "description": "Say who else reads your private notes (or an agent's you own): access read, write, or none. Nobody else reads them, whatever their role.",
+        "description": "Say who else reads your private notes (or an agent's you own): access read, write, or none. No role opens them by itself; letting an agent in also lets in whoever can manage it.",
         "operationId": "knowledge_reader_set",
         "parameters": [
           {
