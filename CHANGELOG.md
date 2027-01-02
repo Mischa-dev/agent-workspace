@@ -106,6 +106,8 @@ an open source licence.
   says who read it, and opens to why each stayed quiet. A ready task with
   nobody on it is heard by every agent that could do it, and the first to
   claim it has it; work an agent finished is heard by the others, to check.
+  The task shows that on one line, with who was told and who is looking, and
+  nothing is posted in its comments; notes an earlier build posted there go.
   The backlog never starts moving by itself.
   **By hand after upgrading:** update what connects your agents (the runner
   kits, the Hermes and OpenClaw plugins, the computer link), so they can stay

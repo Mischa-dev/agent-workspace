@@ -840,7 +840,8 @@ async fn new_spaces(
           -- visibility: only whether the caller wrote here; their own messages, no text read.
           AND NOT EXISTS (SELECT 1 FROM messages message
                           WHERE message.project_id = project.id
-                            AND message.author_actor_id = $1)
+                            AND message.author_actor_id = $1
+                            AND message.register <> 'status')
           AND NOT EXISTS (SELECT 1 FROM work_item_claims claim
                           WHERE claim.project_id = project.id AND claim.actor_id = $1)
         ORDER BY membership.created_at DESC

@@ -872,7 +872,7 @@ const MESSAGES_SQL: &str = r#"
           -- IS TRUE keeps this a lookup in a hash, never a join in an order of
           -- the planner's choosing.
           AND (message.conversation_id IN (SELECT open.id FROM open)) IS TRUE
-          AND message.removed_at IS NULL
+          AND message.removed_at IS NULL AND message.register <> 'status'
           AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
           AND ($4::uuid[] IS NULL OR message.author_actor_id = ANY($4))
           AND ($5::timestamptz IS NULL OR message.created_at >= $5)

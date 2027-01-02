@@ -540,6 +540,10 @@ export type LiveSource = { address?: string | null; checkedAt?: string | null; f
 
 export type LiveWork = { commit?: string | null; name?: string | null; since: string }
 
+export type Look = { id: string; name: string; state: LookState; words?: string | null }
+
+export type LookState = "told" | "looking" | "answered" | "left_it" | "missed"
+
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 
 export type ManifestSummary = { accountName: string; description: string; digest: string; events: string[]; fileSource?: boolean; frameOrigins: string[]; key: string; kinds: string[]; name: string; operations: OperationSummary[]; panels: PanelSummary[]; publisher?: string | null; scopes: ScopeView[]; version: string }
@@ -1042,6 +1046,8 @@ export type TaskRef = { finished: boolean; id: string; key: string; status: stri
 
 export type TaskSummary = { archived?: boolean; assignee?: string | null; blocked: boolean; boardPosition: number; claimedBy?: string | null; criteriaDone?: number | null; criteriaTotal?: number | null; dueDate?: string | null; fields?: Record<string, unknown> | null; id: string; key: string; labels?: string[]; milestone?: string | null; openBlockerCount?: number; overdue?: boolean; priority: string; project: string; ready?: boolean; status: string; statusGroup: string; title: string; type: string; updatedAt: string; version: number }
 
+export type TeamLook = { agents: Look[]; since: string; wantedFor: OfferFor }
+
 export type Teammate = { handle: string; id: string; instructions: string; name: string; plansProjects?: boolean; starters: string[]; summary: string; title: string }
 
 export type TemplateEntry = { id: string; inputs?: unknown; kind: ThingKind; library: TemplateLibrary; module: string; spaceId?: string | null; spaceName?: string | null; startWith: string; summary: string; title: string; updatedAt?: string | null; usable: boolean; version: number; whyNot?: string | null }
@@ -1134,7 +1140,7 @@ export type WaitingPerson = { id: string; name: string }
 
 export type WaitingPullRequest = { checks: string; id: string; number: number; url: string }
 
-export type WaitingTask = { live?: LiveWork | null; openCriteria: number; openSubtasks: number; person?: WaitingPerson | null; pullRequest?: WaitingPullRequest | null; since: string; taskId: string; waitingOn?: WaitingOn | null }
+export type WaitingTask = { live?: LiveWork | null; openCriteria: number; openSubtasks: number; person?: WaitingPerson | null; pullRequest?: WaitingPullRequest | null; since: string; taskId: string; team?: TeamLook | null; waitingOn?: WaitingOn | null }
 
 export type WakeAccount = { id: string; name: string }
 

@@ -57,8 +57,8 @@ impl Operation for TaskOffer {
     const MODULE: &'static str = "tasks";
     const PERMISSION: Option<Perm> = Some(Perm::TasksEdit);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
-    /// The note on the task that agents are asked under, a moment later.
-    const EMITS: &'static [&'static str] = &["message.created"];
+    /// The asks on the task, a moment later.
+    const EMITS: &'static [&'static str] = &["conversation.reply_requests_changed"];
     const TITLE: &'static str = "Tell the team about a task";
     const DESCRIPTION: &'static str = "Tell every agent of a task's space about it at once, so \
         one of them takes it: to do it when it is ready or started with nobody on it, to check \

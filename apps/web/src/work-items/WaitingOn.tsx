@@ -1,13 +1,14 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { opQuery, useOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
-import { Button, StatusChip, formatFullDate } from '../ui'
+import { Button, Dots, Icon, StatusChip, formatFullDate } from '../ui'
 import { relativeDay } from '../ui/time'
 import type { WorkItemCard } from './types'
-import { waitingWords, type WaitingTask } from './waitingModel'
+import { lookWords, teamWords, waitingWords, type TeamLook, type WaitingTask } from './waitingModel'
 import './waitingOn.css'
 
 /**
@@ -38,25 +39,69 @@ export function TaskWaitingLine({ taskId }: { taskId: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const answer = useQuery({ ...opQuery('task_waiting_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
   const task = answer.data?.tasks[0]
-  return task ? <WaitingLine me={me} task={task} /> : null
+  if (!task) return null
+  return (
+    <>
+      {task.waitingOn === 'nobody' && task.team ? null : <WaitingLine me={me} task={task} />}
+      {task.team ? <TeamLine team={task.team} /> : null}
+    </>
+  )
+}
+
+/**
+ * What the agents here were told about a task, on one quiet line that opens
+ * to where each of them is with it (AWD-400). It stands in for the comments
+ * that would say the same.
+ */
+function TeamLine({ team }: { team: TeamLook }) {
+  const [open, setOpen] = useState(false)
+  const { sentence } = teamWords(team)
+  return (
+    <div className="aw-teamline" data-part="team-line">
+      <button aria-expanded={open} className="aw-teamline__toggle" onClick={() => setOpen(!open)} title={formatFullDate(team.since)} type="button">
+        <span role="status">{sentence}</span>
+        {team.agents.some((agent) => agent.state === 'looking') ? <Dots /> : null}
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+      </button>
+      {open ? (
+        <ul className="aw-teamline__agents">
+          {team.agents.map((agent) => (
+            <li key={agent.id}>
+              <strong>{agent.name}</strong> {lookWords(agent)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  )
 }
 
 /**
  * A ready task nobody has (AWD-365). The agents here heard of it when it
- * became ready; this tells them again.
+ * became ready; this says how that went and, once none of them is still
+ * deciding, tells them again.
  */
 export function TaskTeamLine({ taskId }: { taskId: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
+  const answer = useQuery({ ...opQuery('task_waiting_list', { task: taskId }, { workspaceId }), staleTime: 30_000 })
   const offer = useOp('task_offer', { workspaceId })
+  const team = answer.data?.tasks[0]?.team
+  if (answer.isPending) return null
   return (
-    <p className="aw-waitingline aw-offerline" role="status">
-      <span>{offer.isSuccess ? 'The agents here were told' : 'Nobody has this yet'}</span>
-      {offer.isSuccess ? null : (
+    <div className="aw-offerline">
+      {team && !offer.isSuccess ? (
+        <TeamLine team={team} />
+      ) : (
+        <p className="aw-waitingline" role="status">
+          {offer.isSuccess ? 'The agents here are being told' : 'Nobody has this yet'}
+        </p>
+      )}
+      {offer.isSuccess || (team && teamWords(team).open) ? null : (
         <Button busy={offer.isPending} onClick={() => offer.mutate({ taskId }, { onError: (error) => toastError('The agents weren’t told', error) })} size="sm" variant="ghost">
-          Tell the agents
+          {team ? 'Tell them again' : 'Tell the agents'}
         </Button>
       )}
-    </p>
+    </div>
   )
 }
 

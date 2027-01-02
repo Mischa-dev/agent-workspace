@@ -4,28 +4,33 @@
 //! the backlog, so turning this on never sets a board going.
 //!
 //! Each is a job a moment later (`tell`), so whoever made the task can still
-//! give it to someone. The job looks at the task as it is then, writes one
-//! working note in its comments and asks everyone who could take it at
-//! once. Who takes it is settled by `task_claim`, which one of them gets.
+//! give it to someone. The job looks at the task as it is then, writes down
+//! how it stands and asks everyone who could take it at once. Who takes it is
+//! settled by `task_claim`, which one of them gets.
+//!
+//! None of this is said in the task's comments (AWD-400). What agents are
+//! asked about is a `status` (`conversations::record_status`): a message only
+//! they are shown. People see one line on the task, read from the same asks
+//! (`looks`), which changes as the agents make up their minds and goes when
+//! the matter is settled.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use agent_workspace_kernel::wakes::{self as rules, Because, Place, SpeaksUp};
+use rmcp::schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{Acquire, FromRow, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
     AppState,
-    conversations::{MessageCommandActor, threads::ThreadCreator},
-    discussion::{CommentBody, CommentPlace, SubjectKind},
+    conversations::threads::ThreadCreator,
+    discussion::SubjectKind,
     error::AppError,
-    idempotency::IdempotencyKey,
     jobs::{self, Enqueued, JobContext, JobError, JobRegistry, NewJob},
     launch,
     replies::{self, NewMessage, Wakeup, reach::Reach, reach::reach_of},
     settings,
-    tenancy::{self, Tenancy},
     work_item_commands::{LockedWorkItem, claims, wakes},
 };
 
@@ -73,8 +78,9 @@ impl News {
         }
     }
 
-    /// The note it is told with, for everyone who reads the task.
-    const fn note(self) -> &'static str {
+    /// What the agents it is for are told. Agents' own instructions may quote
+    /// these, so they are changed with care.
+    const fn status(self) -> &'static str {
         match self {
             Self::Ready => "This is ready to start, and nobody has it.",
             Self::StillNobody => "This is ready, and still nobody has it.",
@@ -93,7 +99,7 @@ impl News {
 struct Tell {
     task_id: Uuid,
     news: News,
-    /// Whoever made it so: the note is written in their name.
+    /// Whoever made it so: who may ask whom is decided by who they are.
     by: Uuid,
     /// The one account it is for. None: everyone who could take it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -685,11 +691,16 @@ async fn still_so(
         })
 }
 
-/// Says it: a working note on the task, and an ask to each account it is for.
-/// The note is written first, in a transaction of its own by the one send
-/// pipeline, and found again by its key if this stops half way.
+/// Says it: how the task stands, and an ask about that to each account it is
+/// for, in one transaction. What is written carries the job's id, so a job
+/// that runs twice says it once; where nobody is asked, nothing is written.
 async fn tell_now(state: &AppState, job: Uuid, tell: Tell) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    let Some(task) = facts(&mut transaction, tell.task_id).await? else {
+        return Ok(());
+    };
+    claims::lock(&mut transaction, task.space_id, task.id).await?;
+    // How it stands under its lock is what counts.
     let Some(task) = facts(&mut transaction, tell.task_id).await? else {
         return Ok(());
     };
@@ -700,40 +711,26 @@ async fn tell_now(state: &AppState, job: Uuid, tell: Tell) -> Result<(), AppErro
         News::StillNobody => tell.to.or(task.manager),
         _ => tell.to,
     };
-    let nobody_yet = if members(&mut transaction, &task, to, tell.except)
-        .await?
-        .is_empty()
-    {
+    let members = members(&mut transaction, &task, to, tell.except).await?;
+    let nobody_yet = if members.is_empty() {
         true
     } else {
-        transaction.commit().await?;
-        let (message_id, conversation_id) = note(state, job, &task, &tell).await?;
-        transaction = crate::db::scoped_tx(&state.pool).await?;
-        // The task may have moved while the note was written: what counts is
-        // how it stands under its lock.
-        claims::lock(&mut transaction, task.space_id, task.id).await?;
-        let Some(task) = facts(&mut transaction, tell.task_id).await? else {
+        let mut telling = transaction.begin().await?;
+        let Some(about) = record(&mut telling, job, &task, &tell).await? else {
             return Ok(());
         };
-        if !still_so(&mut transaction, &task, tell.news).await? {
-            return Ok(());
-        }
-        let members = members(&mut transaction, &task, to, tell.except).await?;
         let because = match (to, tell.news) {
             (Some(_), _) => Because::Notice,
             (None, News::Check) => Because::Check,
             (None, _) => Because::Ready,
         };
-        ask(
-            &mut transaction,
-            &task,
-            tell.by,
-            (message_id, conversation_id),
-            &members,
-            because,
-        )
-        .await?
-            == 0
+        let asked = ask(&mut telling, &task, tell.by, about, &members, because).await?;
+        if asked == 0 {
+            telling.rollback().await?;
+        } else {
+            telling.commit().await?;
+        }
+        asked == 0
     };
     // A ready task is brought up once more if nobody takes it, at once when
     // there was nobody to tell and someone manages the project.
@@ -753,53 +750,33 @@ async fn tell_now(state: &AppState, job: Uuid, tell: Tell) -> Result<(), AppErro
     Ok(())
 }
 
-/// Posts the note in the task's comments in the name of whoever made it so.
-/// It taps nobody: who is asked is decided after.
-async fn note(
-    state: &AppState,
+/// Writes down how the task stands beside its comments, where the agents
+/// asked about it can read it. None when this job did that before.
+async fn record(
+    transaction: &mut Transaction<'_, Postgres>,
     job: Uuid,
     task: &Facts,
     tell: &Tell,
-) -> Result<(Uuid, Uuid), AppError> {
-    let (workspace, kind) = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT space.organization_id, author.kind FROM projects space, actors author \
-         WHERE space.id = $1 AND author.id = $2",
-    )
-    .bind(task.space_id)
-    .bind(tell.by)
-    .fetch_one(crate::db::scoped(&state.pool))
-    .await?;
-    let scope = Tenancy::Workspace {
-        account: Some(tell.by),
-        workspace,
-    };
-    let posted = tenancy::scoped(
-        scope,
-        crate::discussion::post_in_register(
-            state,
-            MessageCommandActor {
-                automated: true,
-                actor_id: tell.by,
-                actor_kind: kind,
-                mcp_credential: None,
-                via_grant_id: None,
-                run_id: None,
-                spoken_for: true,
-            },
-            ThreadCreator::plain(tell.by, None, "automation", None),
-            SubjectKind::Task,
-            task.id,
-            CommentPlace::Stream,
-            IdempotencyKey::parse(&format!("team-{job}"))?,
-            CommentBody::Text(tell.news.note().to_owned()),
-            &[],
-            Vec::new(),
-            None,
-            Some(true),
-        ),
+) -> Result<Option<(Uuid, Uuid)>, AppError> {
+    crate::workspace::lifecycle::ensure_open_for_space(transaction, task.space_id, "team_tell")
+        .await?;
+    let (conversation_id, _) = crate::discussion::open_for(
+        transaction,
+        &ThreadCreator::plain(tell.by, None, "automation", None),
+        SubjectKind::Task,
+        task.id,
     )
     .await?;
-    Ok((posted.message_id, posted.conversation_id))
+    let written = crate::conversations::record_status(
+        transaction,
+        job,
+        task.space_id,
+        conversation_id,
+        tell.by,
+        tell.news.status(),
+    )
+    .await?;
+    Ok(written.then_some((job, conversation_id)))
 }
 
 /// Who could be told about a task: those who work in the space, take
@@ -842,7 +819,7 @@ async fn members(
         .collect())
 }
 
-/// Asks each of `accounts` about the note, where its own settings let
+/// Asks each of `accounts` about it, where its own settings let
 /// whoever this comes from ask it. Gives how many were asked.
 async fn ask(
     transaction: &mut Transaction<'_, Postgres>,
@@ -1055,7 +1032,7 @@ pub(crate) async fn attach_where_asked(
     Ok(())
 }
 
-/// What a run started for a task's note is to do, and which task. None for
+/// What a run started for a task's status is to do, and which task. None for
 /// any other message: that is asked in its own words.
 pub(crate) async fn for_a_run(
     connection: &mut PgConnection,
@@ -1092,3 +1069,132 @@ const ABOUT_TASK: &str = r#"
     JOIN projects space ON space.id = task.project_id
     WHERE asked.message_id = $1 AND asked.agent_actor_id = $2
       AND asked.asked_because IN ('ready', 'check', 'notice')"#;
+
+/// Where one agent is with a task it was told about.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[schemars(crate = "rmcp::schemars")]
+pub enum LookState {
+    /// It was told and hasn't looked yet.
+    Told,
+    /// It is on it: reading, or at work.
+    Looking,
+    /// It said something about it on the task.
+    Answered,
+    /// It looked and leaves it to others.
+    LeftIt,
+    /// It didn't look in time.
+    Missed,
+}
+
+/// An agent the team's news of a task reached.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(crate = "rmcp::schemars")]
+pub struct Look {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub name: String,
+    pub state: LookState,
+    /// What it says it is doing, or why it left it, in its own words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+}
+
+/// What the team was last told about a task, while it still holds.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(crate = "rmcp::schemars")]
+pub struct TeamLook {
+    /// work: someone is wanted to do it. check: someone is wanted to look at
+    /// what was done.
+    pub wanted_for: super::ops::OfferFor,
+    pub since: chrono::DateTime<chrono::Utc>,
+    /// Who was told, by name.
+    pub agents: Vec<Look>,
+}
+
+#[derive(FromRow)]
+struct LookRow {
+    task_id: Uuid,
+    because: String,
+    since: chrono::DateTime<chrono::Utc>,
+    account: Uuid,
+    name: String,
+    status: String,
+    words: Option<String>,
+}
+
+/// What the team was last told about each of `tasks`, and where each agent
+/// is with it: only what still holds (a ready task nobody has, finished work
+/// nobody sent back), and only for a viewer who reads the task's comments,
+/// where the agents answer.
+pub(crate) async fn looks(
+    connection: &mut PgConnection,
+    tasks: &[Uuid],
+    viewer: Uuid,
+) -> Result<HashMap<Uuid, TeamLook>, AppError> {
+    let rows = sqlx::query_as::<_, LookRow>(
+        r#"
+        SELECT task.id AS task_id, last.because, last.since, asked.agent_actor_id AS account,
+               named.display_name AS name, asked.status,
+               CASE WHEN asked.status = 'claimed' THEN asked.progress_text
+                    WHEN asked.status = 'passed' THEN asked.reason END AS words
+        FROM task_rows task
+        JOIN work_item_statuses status ON status.id = task.status_id
+        JOIN conversations comments
+          ON comments.kind = 'comments' AND comments.subject_kind = 'task'
+         AND comments.subject_id = task.id AND conversation_visible_to(comments.id, $2)
+        CROSS JOIN LATERAL (
+            SELECT newest.message_id, newest.asked_because AS because, newest.created_at AS since
+            FROM reply_requests newest
+            WHERE newest.conversation_id = comments.id
+              AND newest.asked_because IN ('ready', 'check')
+            ORDER BY newest.created_at DESC, newest.id DESC LIMIT 1
+        ) last
+        JOIN reply_requests asked ON asked.message_id = last.message_id
+        CROSS JOIN LATERAL place_profile(task.project_id, asked.agent_actor_id) named
+        WHERE task.id = ANY($1) AND task.archived_at IS NULL
+          AND CASE last.because
+                  WHEN 'ready' THEN status.semantic_category IN ('unstarted', 'started')
+                       AND task.assignee_actor_id IS NULL AND task.delegate_actor_id IS NULL
+                       AND task.blocked_reason IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM work_item_claims claim
+                                       WHERE claim.work_item_id = task.id
+                                         AND claim.expires_at > now())
+                  ELSE status.semantic_category IN ('review', 'verification', 'completed') END
+          -- Settled before it looked: it has nothing to do with it.
+          AND asked.status NOT IN ('superseded', 'cancelled')
+        ORDER BY lower(named.display_name), asked.agent_actor_id
+        "#,
+    )
+    .bind(tasks)
+    .bind(viewer)
+    .fetch_all(connection)
+    .await?;
+    let mut looks = HashMap::new();
+    for row in rows {
+        let look: &mut TeamLook = looks.entry(row.task_id).or_insert_with(|| TeamLook {
+            wanted_for: if row.because == Because::Check.key() {
+                super::ops::OfferFor::Check
+            } else {
+                super::ops::OfferFor::Work
+            },
+            since: row.since,
+            agents: Vec::new(),
+        });
+        look.agents.push(Look {
+            id: row.account,
+            name: row.name,
+            state: match row.status.as_str() {
+                "claimed" => LookState::Looking,
+                "replied" => LookState::Answered,
+                "pending" => LookState::Told,
+                "expired" => LookState::Missed,
+                _ => LookState::LeftIt,
+            },
+            words: row.words,
+        });
+    }
+    Ok(looks)
+}

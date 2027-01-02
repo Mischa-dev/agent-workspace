@@ -220,7 +220,7 @@ pub async fn task(
              AND membership.actor_id = comment.author_actor_id
             WHERE comments.kind = 'comments' AND comments.subject_kind = 'task'
               AND comments.subject_id = $2 AND comments.project_id = $1
-              AND comment.removed_at IS NULL
+              AND comment.removed_at IS NULL AND comment.register <> 'status'
         ) history
         ORDER BY at DESC
         LIMIT $3

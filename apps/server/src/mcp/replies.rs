@@ -783,6 +783,18 @@ pub(crate) async fn reply_claim(
             WHERE thread.id = $1 AND thread.kind = 'thread'
               AND conversation_visible_to(message.conversation_id, $3)
             UNION ALL
+            -- How a task stands is no part of its comments: the agent asked
+            -- about it reads it here, after what was said.
+            SELECT message.id::text, membership.display_name, membership.handle, actor.kind,
+                   actor.id::text, message.plain_text, message.created_at::text,
+                   false, false, false, NULL::uuid, NULL::text, 9223372036854775807::bigint
+            FROM reply_requests request
+            JOIN messages message ON message.id = request.message_id
+             AND message.register = 'status'
+            JOIN actors actor ON actor.id = message.author_actor_id
+            CROSS JOIN LATERAL place_profile(message.project_id, message.author_actor_id) membership
+            WHERE request.id = $4 AND request.conversation_id = $1
+            UNION ALL
             SELECT * FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
@@ -814,6 +826,7 @@ pub(crate) async fn reply_claim(
     .bind(context_id)
     .bind(CONTEXT_MESSAGES)
     .bind(principal.actor_id)
+    .bind(request_id)
     .fetch_all(&mut *transaction)
     .await;
     let in_a_channel = thread_id.is_some_and(|thread| thread != conversation_id);
@@ -1359,7 +1372,6 @@ pub(crate) async fn reply_send(
             }),
             via_grant_id: None,
             run_id: None,
-            spoken_for: false,
         },
         conversation_id,
         None,
@@ -1529,11 +1541,13 @@ async fn weigh(
         // Not held any more: posting says why.
         return Ok(Weighed::Post);
     };
-    if required {
-        return Ok(Weighed::Post);
-    }
+    // Also for one that was named: whoever asked sees that it passed, never
+    // the code word.
     if quiet {
         return Ok(Weighed::StaysQuiet);
+    }
+    if required {
+        return Ok(Weighed::Post);
     }
     let said = crate::team::said_since(&mut transaction, request_id, principal.actor_id).await?;
     if said.is_empty() {

@@ -7361,7 +7361,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "message.created"
+      "conversation.reply_requests_changed"
     ],
     "idempotent": true,
     "kind": "change",

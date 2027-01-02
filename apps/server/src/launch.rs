@@ -2463,7 +2463,6 @@ async fn hand_off(
             mcp_credential: caller.mcp_credential,
             via_grant_id: launch.via_oauth_grant_id,
             run_id: None,
-            spoken_for: false,
         },
         thread_id,
         None,

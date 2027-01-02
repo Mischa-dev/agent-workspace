@@ -47,6 +47,49 @@
 .aw-offerline {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: start;
   gap: var(--space-2);
+}
+
+/* What the agents were told, and where each is with it. */
+.aw-teamline {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-teamline__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aw-teamline__toggle:hover {
+  color: var(--content-fg);
+}
+
+.aw-teamline__agents {
+  display: grid;
+  gap: var(--space-half);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-teamline__agents strong {
+  font-weight: var(--weight-semibold);
+  color: var(--content-fg);
+}
+
+@media (pointer: coarse) {
+  .aw-teamline__toggle {
+    min-height: 44px;
+  }
 }
