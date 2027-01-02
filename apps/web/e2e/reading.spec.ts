@@ -335,6 +335,38 @@ test.describe('task list with a hardware keyboard and touch controls', () => {
     expect(await errors.jsonValue()).toEqual([])
   })
 
+  test('Save stays in view when a formatting tool is tapped under a long description', async ({ page }) => {
+    const { op, projectId } = await freshSpace(page, 'Tapping')
+    const description = Array.from({ length: 18 }, (_, index) => `Paragraph ${index + 1}: keep the older export until both files have been compared.`).join('\n\n')
+    const { workItemId } = await op('task_create', { projectId, title: 'Compare the long exports', description })
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto(spaceHref(projectId, `/tasks/${workItemId}`, 'smoke-org'))
+      await page.getByRole('button', { name: 'Edit description' }).tap()
+      const text = page.getByRole('textbox', { name: 'Description', exact: true })
+      await expect(text).toBeFocused()
+      const save = page.getByRole('button', { name: 'Save', exact: true })
+      for (const tool of await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button').all()) {
+        const before = await text.inputValue()
+        // Only the tools are on screen, with Save still under the tab bar.
+        await tool.evaluate((element) => element.scrollIntoView({ block: 'end' }))
+        await tool.tap()
+        await expect(text).not.toHaveValue(before)
+        await expect(text).toBeFocused()
+        await expect(save).toBeInViewport({ ratio: 1 })
+        // In the viewport isn't enough: the tab bar must not be over it.
+        expect(
+          await save.evaluate((element) => {
+            const { bottom, left, width } = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(left + width / 2, bottom - 2))
+          }),
+        ).toBe(true)
+      }
+      await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
+      await expect(text).toHaveCount(0)
+    }
+  })
+
   test('a wrapping title and checklist keep their place when editing a compact task', async ({ page }) => {
     const { op, projectId } = await freshSpace(page, 'Handoff')
     const title = 'Reconcile the credits in each regional ledger before releasing the November invoice summary to the import team'

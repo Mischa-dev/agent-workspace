@@ -32,8 +32,23 @@ pub struct Recipe {
     pub title: String,
     #[serde(skip)]
     pub order: i64,
+    /// For an app that only runs when it's called: where a person finds the
+    /// address and the key of the start call in it. The setup then has a
+    /// step for them, and isn't done until a call has started the agent.
+    #[serde(skip)]
+    pub start_call: Option<String>,
     #[serde(skip)]
     pub body: String,
+}
+
+/// What a recipe's steps are filled in with.
+pub struct Filling<'a> {
+    pub origin: &'a str,
+    pub token: &'a str,
+    pub handle: &'a str,
+    /// What the agent saves as the instruction of whatever a start call
+    /// starts.
+    pub start_prompt: &'a str,
 }
 
 /// Splits `---` front matter from a file: its `key: value` lines and the
@@ -69,6 +84,7 @@ pub fn recipes() -> Vec<Recipe> {
                 order: field(&fields, "order")
                     .and_then(|order| order.parse().ok())
                     .unwrap_or(100),
+                start_call: field(&fields, "startCall").map(str::to_owned),
                 body: body.to_owned(),
             })
         })
@@ -82,13 +98,17 @@ pub fn recipe(id: &str) -> Option<Recipe> {
     recipes().into_iter().find(|recipe| recipe.id == id)
 }
 
-/// A recipe's steps for `origin`, with `token` in them.
-pub fn steps(recipe: &Recipe, origin: &str, token: &str) -> String {
+/// A recipe's steps for one agent, with its token in them.
+pub fn steps(recipe: &Recipe, with: &Filling<'_>) -> String {
+    let Filling { origin, .. } = with;
     recipe
         .body
         .replace("{mcp}", &format!("{origin}/api/v1/mcp"))
         .replace("{origin}", origin)
-        .replace("{token}", token)
+        .replace("{token}", with.token)
+        .replace("{handle}", with.handle)
+        // Last: it has the agent's name in it, which someone chose.
+        .replace("{start_prompt}", with.start_prompt)
 }
 
 /// The skills in the plugin: each folder's name and its text.
@@ -240,10 +260,28 @@ mod tests {
         assert!(recipes.iter().any(|recipe| recipe.id == "other"));
         for recipe in &recipes {
             assert!(!recipe.title.is_empty(), "{} has a title", recipe.id);
-            let filled = steps(recipe, "https://w.test", "aw_ext_x");
+            let filled = steps(
+                recipe,
+                &Filling {
+                    origin: "https://w.test",
+                    token: "aw_ext_x",
+                    handle: "scout",
+                    start_prompt: "Start with briefing_get.",
+                },
+            );
             assert!(filled.contains("aw_ext_x"), "{} uses the token", recipe.id);
-            assert!(!filled.contains("{mcp}") && !filled.contains("{origin}"));
+            for mark in ["{mcp}", "{origin}", "{token}", "{handle}", "{start_prompt}"] {
+                assert!(!filled.contains(mark), "{} leaves {mark}", recipe.id);
+            }
+            // An app that is started by a call is told what to do with one.
+            assert_eq!(
+                recipe.start_call.is_some(),
+                filled.contains("Start with briefing_get."),
+                "{}",
+                recipe.id
+            );
         }
+        assert!(recipes.iter().any(|recipe| recipe.start_call.is_some()));
     }
 
     #[test]

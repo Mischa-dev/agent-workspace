@@ -206,6 +206,14 @@ async function seed(password: string, databaseUrl: string) {
         what,
       )
     }
+    // `bootstrap-admin` starts a workspace with the few things everyone uses;
+    // the specs cover all of the app.
+    await write(`/api/v2/w/${organizationId}/ops/workspace_update`, { projectId: 'workspace', preset: 'everything' }, 'turn every module on')
+    await write(
+      `/api/v2/w/${organizationId}/ops/layout_update`,
+      { projectId: 'workspace', wholeWorkspace: true },
+      'show every part of the app',
+    )
     const project = (
       await write(
         `/api/v2/w/${organizationId}/ops/space_create`,

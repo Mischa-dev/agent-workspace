@@ -355,7 +355,7 @@
       "id": "talk.agent_work",
       "group": "talk",
       "label": "Agent work folded",
-      "description": "An agent's progress messages and run steps while it works, folded into one box under its name.",
+      "description": "A run's steps, folded into one box under the agent's name.",
       "default": true
     },
     {
@@ -841,6 +841,41 @@
     { "id": "channel", "label": "Channel", "one": "channel", "many": "channels" }
   ],
   "presets": [
+    {
+      "id": "essentials",
+      "name": "Essentials",
+      "description": "Chat, tasks, pages and agents, without the finer planning and technical details. A good place to start.",
+      "tone": "People who may be new to this app. Use plain words, keep it short, and explain a term the first time.",
+      "hide": [
+        "area.timeline",
+        "area.milestones",
+        "area.planning",
+        "area.decisions",
+        "area.bug_reports",
+        "area.subprojects",
+        "task.type",
+        "task.estimate",
+        "task.milestone",
+        "task.custom_fields",
+        "task.dependencies",
+        "task.delegate",
+        "task.wakes",
+        "task.suggestions",
+        "page.freshness",
+        "tech.task_keys",
+        "tech.run_usage",
+        "tech.run_files",
+        "tech.ids",
+        "workspace.initiatives",
+        "workspace.project_updates",
+        "workspace.jobs",
+        "workspace.inbox_views",
+        "workspace.budgets",
+        "workspace.spend_limits",
+        "workspace.usual_members",
+        "home.capacity"
+      ]
+    },
     {
       "id": "software_team",
       "name": "Software team",

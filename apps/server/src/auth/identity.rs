@@ -186,7 +186,7 @@ pub enum SignUp<'a> {
 /// name joined on a first link. `true` beside it when the identity was
 /// linked just now.
 pub(crate) async fn resolve(
-    transaction: &mut Transaction<'_, Postgres>,
+    transaction: &mut Transaction<'static, Postgres>,
     provider: &Provider,
     verified: &Verified,
     linking_session: Option<Uuid>,
@@ -309,7 +309,7 @@ pub(crate) async fn resolve(
                             .fetch_one(&mut **transaction)
                             .await?;
                     // A readable slug from the name, with a numeric suffix (K4.5).
-                    crate::workspace::lifecycle::create(
+                    let workspace = crate::workspace::lifecycle::create(
                         transaction,
                         account,
                         crate::workspace::lifecycle::NewWorkspace {
@@ -317,6 +317,17 @@ pub(crate) async fn resolve(
                             slug: None,
                             id: None,
                         },
+                    )
+                    .await?;
+                    crate::packages::first::start_in(
+                        transaction,
+                        &crate::roles::Auditor::Server {
+                            account,
+                            authentication_class: "provider_session",
+                        },
+                        workspace,
+                        account,
+                        crate::packages::first::default_shape()?,
                     )
                     .await?;
                     user_id

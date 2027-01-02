@@ -135,7 +135,7 @@ pub struct HistoryEntry {
     /// Keys of what changed ("title", "body", a field id, a cell).
     pub changed: Vec<String>,
     /// On whose request it was made, when an agent worked for someone
-    /// (from the change set it belongs to, C1.34).
+    /// (from the change set it belongs to).
     #[schemars(with = "Option<String>")]
     pub requested_by_id: Option<Uuid>,
     pub requested_by: Option<String>,
